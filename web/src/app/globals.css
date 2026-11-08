@@ -80,6 +80,7 @@ html {
 }
 
 body {
+  overflow-x: clip;
   color: var(--text);
   font-family: var(--font-sans);
   min-height: 100dvh;
@@ -221,6 +222,13 @@ input[type="range"] { accent-color: var(--lagoon); }
 .fade-in { animation: fade 1200ms ease both; animation-delay: calc(var(--d, 0) * 90ms); }
 .float-slow { animation: float 6s ease-in-out infinite alternate; }
 .live-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--glow); animation: pulse-glow 2.4s ease-in-out infinite; }
+.scene-fade { -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent); mask-image: linear-gradient(180deg, #000 78%, transparent); }
+@media (min-width: 1024px) {
+  .scene-fade {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 100%);
+  }
+}
 .hero-text { color: var(--hero-text); text-shadow: 0 1px 2px rgba(30, 42, 36, 0.10), 0 10px 40px rgba(30, 42, 36, 0.28); }
 .progress-line { background: linear-gradient(90deg, var(--glow), color-mix(in srgb, var(--glow) 40%, transparent), var(--glow)); background-size: 200% 100%; animation: shimmer 3.5s linear infinite; }
 

@@ -44,7 +44,7 @@ export default async function Dashboard() {
     <div className="space-y-8">
       <section className="relative grid items-center gap-2 lg:min-h-[520px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <StationScene cards={orbitCards}
-          className="pointer-events-none order-first -mx-4 h-[34vh] min-h-[240px] md:-mx-8 lg:absolute lg:-right-8 lg:top-0 lg:bottom-[-20px] lg:left-[38%] lg:order-none lg:mx-0 lg:h-auto" />
+          className="scene-fade pointer-events-none order-first -mx-4 h-[34vh] min-h-[240px] md:-mx-8 lg:absolute lg:right-[calc(50%-50vw)] lg:top-0 lg:bottom-[-20px] lg:left-[33%] lg:order-none lg:mx-0 lg:h-auto" />
         <div className="relative z-10 max-w-[620px] pb-2">
           <p className="reveal flex items-center gap-2.5 text-sm text-muted" style={{ "--d": 1 } as React.CSSProperties}>
             <span className="live-dot" /> {greeting()}{firstName ? `, ${firstName}` : ""}. Last scan {timeAgo(s.last_run?.started_at) || "pending"}

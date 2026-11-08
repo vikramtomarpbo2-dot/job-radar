@@ -35,7 +35,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
       <div className="relative grid flex-1 items-center gap-6 pb-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <StationScene cards={SAMPLE}
-          className="pointer-events-none order-first -mx-5 h-[38vh] min-h-[260px] lg:absolute lg:inset-y-0 lg:-right-8 lg:left-[38%] lg:order-none lg:mx-0 lg:h-auto" />
+          className="scene-fade pointer-events-none order-first -mx-5 h-[38vh] min-h-[260px] lg:absolute lg:inset-y-0 lg:left-[33%] lg:right-[calc(50%-50vw)] lg:order-none lg:mx-0 lg:h-auto" />
 
         <div className="relative z-10 max-w-[560px]">
           <p className="reveal flex items-center gap-2.5 text-sm text-muted" style={{ "--d": 1 } as React.CSSProperties}>

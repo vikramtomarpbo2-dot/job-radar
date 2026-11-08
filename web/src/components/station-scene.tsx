@@ -230,10 +230,12 @@ export function StationScene({ cards, className }: { cards: StationCard[]; class
         return tex;
       };
       const orbit = cards.slice(0, 4).map((c, i, arr) => {
-        const sp = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: cardTex(c), transparent: true })));
+        // cards float above the building: never clipped by walls or mullions
+        const sp = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: cardTex(c), transparent: true, depthTest: false, depthWrite: false })));
+        sp.renderOrder = 10 + i;
         sp.scale.set(2.3, 0.79, 1);
         scene.add(sp);
-        return { sp, phase: (i / Math.max(1, arr.length)) * Math.PI * 2 + 0.4, h: 0.9 + (i % 2) * 1.5, r: 3.45 + (i % 2) * 0.3 };
+        return { sp, phase: (i / Math.max(1, arr.length)) * Math.PI * 2 + 0.4, h: 0.7 + (i % 2) * 1.7, r: 2.9 + (i % 2) * 0.25 };
       });
 
       // sizing, pointer parallax, visibility
@@ -252,7 +254,7 @@ export function StationScene({ cards, className }: { cards: StationCard[]; class
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         const narrow = w / h < 1.05;
-        camera.zoom = narrow ? 0.86 : 1.2;
+        camera.zoom = narrow ? 0.8 : 1.08;
         camera.updateProjectionMatrix();
       };
       const ro = new ResizeObserver(resize);
