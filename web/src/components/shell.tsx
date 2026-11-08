@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, Sun, Moon, LogOut, ChartNoAxesColumn } from "lucide-react";
 import { cn, timeAgo } from "@/lib/format";
+import { Bell, type BellData } from "./bell";
 
 const NAV = [
   { href: "/", label: "Dashboard", short: "Home", icon: LayoutDashboard },
@@ -23,7 +24,7 @@ function SyncPill({ scan, className }: { scan: LastScan; className?: string }) {
   const label = scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan";
   return (
     <span title={scan ? `Last scan ${new Date(scan.at).toLocaleString()}${scan.errors ? ` · ${scan.errors} source error(s)` : ""}. Scans run every hour; the full scan is at 8 AM Oman time.` : undefined}
-      className={cn("glass-flat inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-xs text-muted", className)}>
+      className={cn("glass-flat items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-xs text-muted", className ?? "inline-flex")}>
       <span className={cn("live-dot", scan?.errors ? "live-dot-warn" : "")} />
       <span suppressHydrationWarning>{label}</span>
     </span>
@@ -64,7 +65,7 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
-export function Shell({ children, newCount, lastScan }: { children: React.ReactNode; newCount: number; lastScan: LastScan }) {
+export function Shell({ children, newCount, lastScan, bell }: { children: React.ReactNode; newCount: number; lastScan: LastScan; bell: BellData }) {
   const path = usePathname();
   return (
     <div className="mx-auto min-h-dvh max-w-[1320px] px-4 pb-28 md:px-8 lg:pb-12">
@@ -92,6 +93,7 @@ export function Shell({ children, newCount, lastScan }: { children: React.ReactN
         </nav>
         <div className="flex items-center gap-1">
           <SyncPill scan={lastScan} className="hidden min-[380px]:inline-flex lg:hidden" />
+          <Bell initial={bell} />
           <ThemeToggle />
           <form action="/auth/signout" method="post" className="hidden md:block">
             <button aria-label="Sign out" title="Sign out"

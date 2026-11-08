@@ -223,6 +223,10 @@ input[type="range"] { accent-color: var(--lagoon); }
 .float-slow { animation: float 6s ease-in-out infinite alternate; }
 .live-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--glow); animation: pulse-glow 2.4s ease-in-out infinite; flex-shrink: 0; }
 .live-dot-warn { background: var(--rose); }
+.pop-in { animation: pop-in 180ms cubic-bezier(.2,.8,.2,1) both; transform-origin: top right; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+.bell-ring { transform-origin: 50% 10%; animation: bell-ring 4s ease-in-out infinite; }
+@keyframes bell-ring { 0%, 86%, 100% { transform: rotate(0); } 88% { transform: rotate(14deg); } 91% { transform: rotate(-12deg); } 94% { transform: rotate(8deg); } 97% { transform: rotate(-4deg); } }
 .scene-fade { -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent); mask-image: linear-gradient(180deg, #000 78%, transparent); }
 @media (min-width: 1024px) {
   .scene-fade {
@@ -235,7 +239,7 @@ input[type="range"] { accent-color: var(--lagoon); }
 
 @media (prefers-reduced-motion: reduce) {
   .aurora span { animation: none; }
-  .reveal, .fade-in, .float-slow, .live-dot, .progress-line { animation: none !important; opacity: 1; transform: none; filter: none; }
+  .reveal, .fade-in, .float-slow, .live-dot, .progress-line, .bell-ring, .pop-in { animation: none !important; opacity: 1; transform: none; filter: none; }
   .orb { animation: none; }
   .hover-lift:hover { transform: none; }
   .orb { transition: none; }
