@@ -5,6 +5,7 @@ import imaplib
 import logging
 import os
 import re
+import time
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 
@@ -30,18 +31,34 @@ def _err(source: str, msg: str):
         ERRORS.append(line)
 
 
+def _short(text: str) -> str:
+    head = (text or "")[:300].lower()
+    if "<html" in head or "<!doctype" in head:
+        return "server error page (site-side problem, usually temporary)"
+    return re.sub(r"\s+", " ", text or "")[:150]
+
+
 def _get_json(url, **kw):
-    """GET returning JSON; error messages never include keys from the URL."""
-    try:
-        r = requests.get(url, timeout=TIMEOUT, **kw)
-    except requests.RequestException as ex:
-        raise SourceError(f"network error ({type(ex).__name__})") from None
-    if r.status_code != 200:
-        raise SourceError(f"HTTP {r.status_code}: {r.text[:150]}")
-    try:
-        return r.json()
-    except ValueError:
-        raise SourceError("response was not JSON") from None
+    """GET returning JSON, retrying temporary failures. Errors never include keys from the URL."""
+    last = ""
+    for attempt in range(3):
+        try:
+            r = requests.get(url, timeout=TIMEOUT, **kw)
+        except requests.RequestException as ex:
+            last = f"network error ({type(ex).__name__})"
+            time.sleep(3 * (attempt + 1))
+            continue
+        if r.status_code == 200:
+            try:
+                return r.json()
+            except ValueError:
+                raise SourceError("response was not JSON") from None
+        last = f"HTTP {r.status_code}: {_short(r.text)}"
+        if r.status_code in (429, 500, 502, 503, 504):
+            time.sleep(3 * (attempt + 1))
+            continue
+        break
+    raise SourceError(last)
 
 
 def _salary(lo, hi, cur=""):
@@ -66,17 +83,17 @@ def fetch_jsearch(cfg) -> list[Job]:
     for q in cfg.get("queries", []):
         params = {
             "query": q["q"],
-            "page": 1,
             "num_pages": 1,
             "country": q.get("country", "in"),
             "date_posted": cfg.get("date_posted", "3days"),
         }
         try:
-            data = _get_json("https://jsearch.p.rapidapi.com/search", headers=headers, params=params)
+            data = _get_json("https://jsearch.p.rapidapi.com/search-v2", headers=headers, params=params)
         except SourceError as ex:
             _err("JSearch", str(ex))
             continue
-        rows = data.get("data") or []
+        payload = data.get("data")  # v2: {"jobs": [...], "cursor": ...}; v1: [...]
+        rows = (payload.get("jobs") or []) if isinstance(payload, dict) else (payload or [])
         for d in rows:
             loc = ", ".join(x for x in (d.get("job_city"), d.get("job_state"), d.get("job_country")) if x)
             exp = (d.get("job_required_experience") or {}).get("required_experience_in_months")
