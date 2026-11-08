@@ -40,6 +40,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: msg.includes("535") ? "Gmail rejected the app password. Create a new one." : `Sending failed: ${msg}` }, { status: 502 });
   }
 
+  const { data: prev } = await supabase.from("outbox").select("mode").eq("job_id", jobId).maybeSingle();
+  await supabase.from("outbox").upsert({
+    job_id: jobId, to_email: String(to), subject: String(subject), body: String(body), state: "sent",
+    mode: prev?.mode ?? "manual", sent_at: new Date().toISOString(), error: null,
+  });
   const { data: job } = await supabase.from("jobs").select("notes").eq("id", jobId).maybeSingle();
   const stamp = new Date().toLocaleString("en-GB", { timeZone: "Asia/Muscat", dateStyle: "medium", timeStyle: "short" });
   await supabase.from("jobs").update({

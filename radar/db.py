@@ -37,7 +37,7 @@ def _req(method, path, **kw):
 
 
 def get_settings():
-    rows = _req("GET", "settings?id=eq.1&select=config,min_alert_score")
+    rows = _req("GET", "settings?id=eq.1&select=config,min_alert_score,apply_mode")
     return rows[0] if rows else None
 
 
@@ -122,3 +122,22 @@ def count(query):
 
 def rows(query):
     return _req("GET", query) or []
+
+
+def post(path, body, prefer="return=minimal"):
+    return _req("POST", path, json=body, headers={"Prefer": prefer})
+
+
+def patch(path, body):
+    return _req("PATCH", path, json=body, headers={"Prefer": "return=minimal"})
+
+
+def download(bucket, path):
+    """File bytes from Supabase Storage (service key), or None."""
+    from urllib.parse import quote
+    url = os.getenv("SUPABASE_URL", "").rstrip("/") + f"/storage/v1/object/{bucket}/{quote(path)}"
+    try:
+        r = requests.get(url, headers=_headers(), timeout=60)
+    except requests.RequestException:
+        return None
+    return r.content if r.status_code == 200 else None

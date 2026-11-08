@@ -10,7 +10,7 @@ export const metadata = { title: "Settings" };
 export default async function SettingsPage() {
   const supabase = await createClient();
   const [{ data }, { data: watch }] = await Promise.all([
-    supabase.from("settings").select("config,apply_mode,min_alert_score").eq("id", 1).single(),
+    supabase.from("settings").select("config,apply_mode,min_alert_score,mail_ok,mail_checked_at,mail_error").eq("id", 1).single(),
     supabase.from("watchlist").select("*").order("created_at", { ascending: false }),
   ]);
   const status = {

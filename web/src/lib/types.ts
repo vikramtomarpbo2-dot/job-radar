@@ -101,6 +101,7 @@ export type SearchConfig = {
     priority_keywords?: Record<string, number>;
   };
   digest?: { max_jobs?: number; notify_when_empty?: boolean };
+  apply?: { min_score?: number; daily_cap?: number };
   [k: string]: unknown;
 };
 
@@ -108,6 +109,15 @@ export type Settings = {
   config: SearchConfig;
   apply_mode: "approve" | "auto_score" | "full_auto";
   min_alert_score: number;
+  mail_ok: boolean | null;
+  mail_checked_at: string | null;
+  mail_error: string | null;
+};
+
+export type Outbox = {
+  job_id: string; to_email: string; subject: string; body: string;
+  state: "draft" | "approved" | "sent" | "failed" | "skipped"; mode: "review" | "auto" | "manual";
+  error: string | null; created_at: string; approved_at: string | null; sent_at: string | null;
 };
 
 export type Stats = {

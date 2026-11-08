@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Sparkles, LoaderCircle, Send, ArrowUpRight, RefreshCw, CircleCheck, FileText, UserRound, Users, Mic } from "lucide-react";
-import type { ApplyKit } from "@/lib/types";
+import { Sparkles, LoaderCircle, Send, ArrowUpRight, RefreshCw, CircleCheck, FileText, UserRound, Users, Mic, Clock, TriangleAlert, Inbox } from "lucide-react";
+import type { ApplyKit, Outbox } from "@/lib/types";
+import { createClient } from "@/lib/supabase/client";
 import { Panel, Chip, btn } from "@/components/ui";
-import { cn, gmailComposeUrl, recruiterSearchUrl } from "@/lib/format";
+import { cn, gmailComposeUrl, recruiterSearchUrl, timeAgo } from "@/lib/format";
 import { CopyButton } from "./job-actions";
 
 const TABS = [
@@ -16,8 +17,8 @@ const TABS = [
 export type KitTab = (typeof TABS)[number]["k"];
 type Extra = "cv" | "outreach" | "followup" | "form";
 
-export function KitPanel({ jobId, company, initialKit, initialTab, recruiterEmail, aiReady, mailReady, hasCv, hasCvText, appliedDays }: {
-  jobId: string; company: string; initialKit: ApplyKit | null; initialTab?: string; recruiterEmail: string;
+export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab, recruiterEmail, aiReady, mailReady, hasCv, hasCvText, appliedDays }: {
+  jobId: string; company: string; initialKit: ApplyKit | null; initialOutbox: Outbox | null; initialTab?: string; recruiterEmail: string;
   aiReady: boolean; mailReady: boolean; hasCv: boolean; hasCvText: boolean; appliedDays: number | null;
 }) {
   const router = useRouter();
@@ -25,14 +26,27 @@ export function KitPanel({ jobId, company, initialKit, initialTab, recruiterEmai
   const [tab, setTab] = useState<KitTab>(TABS.some((t) => t.k === initialTab) ? (initialTab as KitTab) : "email");
   const [busy, setBusy] = useState<"" | "kit" | Extra>("");
   const [err, setErr] = useState("");
-  const [to, setTo] = useState(recruiterEmail);
-  const [subject, setSubject] = useState(initialKit?.email_subject ?? "");
-  const [body, setBody] = useState(initialKit?.email_body ?? "");
+  const [outbox, setOutbox] = useState(initialOutbox);
+  const [to, setTo] = useState(initialOutbox?.to_email ?? recruiterEmail);
+  const [subject, setSubject] = useState(initialOutbox?.subject ?? initialKit?.email_subject ?? "");
+  const [body, setBody] = useState(initialOutbox?.body ?? initialKit?.email_body ?? "");
   const [fuSubject, setFuSubject] = useState(initialKit?.followup?.subject ?? "");
   const [fuBody, setFuBody] = useState(initialKit?.followup?.body ?? "");
   const [questions, setQuestions] = useState("");
   const [sendState, setSendState] = useState<"idle" | "sending" | "sent">("idle");
   const core = Boolean(kit?.email_body || kit?.cover_letter);
+  const hasEmail = Boolean(core || outbox);
+  const locked = outbox?.state === "sent" || outbox?.state === "approved";
+
+  /** Queue the email for the scanner to send (used when the app itself has no Gmail password), or change its state. */
+  async function setQueue(state: Outbox["state"]) {
+    setErr("");
+    const row = { job_id: jobId, to_email: to.trim(), subject, body, state, mode: outbox?.mode ?? "manual" as const,
+      approved_at: state === "approved" ? new Date().toISOString() : null, attempts: 0, error: null };
+    const { data, error } = await createClient().from("outbox").upsert(row).select().single();
+    if (error) { setErr(error.message); return; }
+    setOutbox(data as Outbox);
+  }
 
   async function post(url: string, payload: object, which: "kit" | Extra) {
     setBusy(which); setErr("");
@@ -55,6 +69,8 @@ export function KitPanel({ jobId, company, initialKit, initialTab, recruiterEmai
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { setSendState("idle"); setErr(data.error ?? "Sending failed."); return; }
     setSendState("sent");
+    setOutbox((o) => ({ ...(o ?? { job_id: jobId, mode: "manual", error: null, created_at: new Date().toISOString(), approved_at: null }),
+      to_email: to, subject, body, state: "sent", sent_at: new Date().toISOString() } as Outbox));
     router.refresh();
   }
 
@@ -103,35 +119,42 @@ export function KitPanel({ jobId, company, initialKit, initialTab, recruiterEmai
       {err && <p className="mb-3 text-sm text-rose" role="alert">{err}</p>}
       {!aiReady && <p className="mb-3 text-sm text-amber">Add GEMINI_API_KEY in Vercel to turn on AI features.</p>}
 
-      {tab === "email" && (!core ? coreCta : (
+      {tab === "email" && (!hasEmail ? coreCta : (
         <div className="space-y-3">
-          <div className="flex justify-end">{rewrite("kit")}</div>
+          {outbox && <OutboxBanner o={outbox} onChange={setQueue} />}
+          {!locked && core && <div className="flex justify-end">{rewrite("kit")}</div>}
           <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr]">
-            <input className="field" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recruiter email" aria-label="To" />
-            <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" />
+            <input className="field" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recruiter email" aria-label="To" disabled={locked} />
+            <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" disabled={locked} />
           </div>
-          <textarea className="field min-h-64 resize-y leading-relaxed" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Email body" />
-          <div className="flex flex-wrap items-center gap-2">
-            {sendState === "sent" ? (
-              <span className="flex items-center gap-2 text-lagoon"><CircleCheck size={18} /> Sent and marked as applied</span>
-            ) : mailReady ? (
-              <button onClick={send} disabled={!to || sendState === "sending"} className={cn(btn.base, btn.primary)}>
-                {sendState === "sending" ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
-                Send from Gmail{hasCv ? " with CV" : ""}
-              </button>
-            ) : (
-              <a href={gmailComposeUrl(to, subject, body)} target="_blank" rel="noreferrer" className={cn(btn.base, btn.primary)}>
+          <textarea className="field min-h-64 resize-y leading-relaxed" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Email body" disabled={locked} />
+          {!locked && (
+            <div className="flex flex-wrap items-center gap-2">
+              {sendState === "sent" ? (
+                <span className="flex items-center gap-2 text-lagoon"><CircleCheck size={18} /> Sent and marked as applied</span>
+              ) : mailReady ? (
+                <button onClick={send} disabled={!to || sendState === "sending"} className={cn(btn.base, btn.primary)}>
+                  {sendState === "sending" ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
+                  Send from Gmail{hasCv ? " with CV" : ""}
+                </button>
+              ) : (
+                <button onClick={() => setQueue("approved")} disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim()) || !subject || !body}
+                  className={cn(btn.base, btn.primary)}>
+                  <Send size={16} /> Send from Gmail{hasCv ? " with CV" : ""}
+                </button>
+              )}
+              <a href={gmailComposeUrl(to, subject, body)} target="_blank" rel="noreferrer" className={cn(btn.base, btn.ghost)}>
                 Open in Gmail <ArrowUpRight size={16} />
               </a>
-            )}
-            <CopyButton text={`${subject}\n\n${body}`} label="Copy email" />
-          </div>
-          {!to && <p className="text-sm text-muted">No recruiter email in this posting. Add one, or use the cover letter on the job site.</p>}
-          {!mailReady && <p className="text-xs text-faint">Direct sending turns on once Gmail is connected in Settings.</p>}
+              <CopyButton text={`${subject}\n\n${body}`} label="Copy email" />
+            </div>
+          )}
+          {!to && !locked && <p className="text-sm text-muted">No recruiter email in this posting. Add one, or use the cover letter on the job site.</p>}
+          {!mailReady && !locked && <p className="text-xs text-faint">Send goes out from your Gmail with the next hourly scan, with your CV attached.</p>}
         </div>
       ))}
 
-      {tab === "letter" && (!core ? coreCta : (
+      {tab === "letter" && (!kit?.cover_letter ? coreCta : (
         <><div className="mb-2 flex justify-end">{rewrite("kit")}</div><TextBlock text={kit?.cover_letter ?? ""} /></>
       ))}
 
@@ -239,7 +262,7 @@ export function KitPanel({ jobId, company, initialKit, initialTab, recruiterEmai
         </div>
       )}
 
-      {tab === "prep" && (!core ? coreCta : (
+      {tab === "prep" && (!kit?.interview_questions?.length ? coreCta : (
         <ol className="space-y-3">
           {kit?.interview_questions.map((q, i) => (
             <li key={q.q} className="glass-flat rounded-2xl p-4">
@@ -249,9 +272,29 @@ export function KitPanel({ jobId, company, initialKit, initialTab, recruiterEmai
           ))}
         </ol>
       ))}
-      {tab === "company" && (!core ? coreCta : <TextBlock text={kit?.company_brief ?? "No brief available."} />)}
+      {tab === "company" && (!kit?.company_brief ? coreCta : <TextBlock text={kit.company_brief} />)}
     </Panel>
   );
+}
+
+function OutboxBanner({ o, onChange }: { o: Outbox; onChange: (s: Outbox["state"]) => void }) {
+  const auto = o.mode === "auto" ? " automatically" : "";
+  const box = (tone: string, icon: React.ReactNode, text: React.ReactNode, actions?: React.ReactNode) => (
+    <div className={cn("glass-flat flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3", tone)}>
+      {icon}<p className="min-w-0 flex-1 text-sm">{text}</p>{actions}
+    </div>
+  );
+  const small = cn(btn.base, btn.ghost, "py-1.5 text-sm");
+  if (o.state === "sent") return box("text-lagoon", <CircleCheck size={18} />, <>Sent{auto} to {o.to_email} {o.sent_at && <span className="text-muted" suppressHydrationWarning>{timeAgo(o.sent_at)}</span>}</>);
+  if (o.state === "approved") return box("", <Clock size={18} className="text-amber" />,
+    <>Queued. It goes out from your Gmail with the next scan (within the hour).</>,
+    <button onClick={() => onChange("skipped")} className={small}>Cancel</button>);
+  if (o.state === "draft") return box("", <Inbox size={18} className="text-amber" />,
+    <>AI drafted this for you{o.mode === "review" ? " (also sent to Telegram)" : ""}. Check it, then send.</>,
+    <button onClick={() => onChange("skipped")} className={small}>Don&apos;t send</button>);
+  if (o.state === "failed") return box("text-rose", <TriangleAlert size={18} />, <>Sending failed: {o.error ?? "unknown error"}</>,
+    <button onClick={() => onChange("approved")} className={small}>Try again</button>);
+  return box("text-muted", <Inbox size={18} />, <>You chose not to send this one. Edit it and press Send if you change your mind.</>);
 }
 
 function Draft({ title, text, hint }: { title: string; text: string; hint?: string }) {

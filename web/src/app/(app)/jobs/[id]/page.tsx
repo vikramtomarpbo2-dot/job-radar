@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, Building2, MapPin, CalendarDays, Banknote, Mail, Phone, ShieldAlert, TriangleAlert, UserRound, ChevronDown } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import type { ApplyKit, Job } from "@/lib/types";
+import type { ApplyKit, Job, Outbox } from "@/lib/types";
 import { Panel, PanelTitle, ScoreOrb, Chip, btn } from "@/components/ui";
 import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo } from "@/lib/format";
 import { aiConfigured } from "@/lib/gemini";
@@ -15,10 +15,11 @@ export default async function JobPage({ params, searchParams }: {
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const supabase = await createClient();
-  const [{ data: job }, { data: kit }, { data: profile }] = await Promise.all([
+  const [{ data: job }, { data: kit }, { data: profile }, { data: outbox }] = await Promise.all([
     supabase.from("jobs").select("*").eq("id", id).maybeSingle(),
     supabase.from("apply_kits").select("*").eq("job_id", id).maybeSingle(),
     supabase.from("profile").select("cv_path,cv_file_name,full_name,cv_text").eq("id", 1).maybeSingle(),
+    supabase.from("outbox").select("*").eq("job_id", id).maybeSingle(),
   ]);
   if (!job) notFound();
   const j = job as Job;
@@ -59,7 +60,7 @@ export default async function JobPage({ params, searchParams }: {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
-          <KitPanel jobId={j.id} company={j.company} initialKit={kit as ApplyKit | null} initialTab={tab} recruiterEmail={j.emails[0] ?? ""}
+          <KitPanel jobId={j.id} company={j.company} initialKit={kit as ApplyKit | null} initialOutbox={outbox as Outbox | null} initialTab={tab} recruiterEmail={j.emails[0] ?? ""}
             aiReady={aiConfigured()} mailReady={mailReady} hasCv={Boolean(profile?.cv_path)} hasCvText={Boolean(profile?.cv_text)}
             appliedDays={appliedDays} />
 

@@ -4,16 +4,16 @@ import { Plus, Trash2, X, LoaderCircle, CircleCheck, TriangleAlert } from "lucid
 import { createClient } from "@/lib/supabase/client";
 import type { Settings, SearchConfig } from "@/lib/types";
 import { Panel, PanelTitle, btn } from "@/components/ui";
-import { cn } from "@/lib/format";
+import { cn, timeAgo } from "@/lib/format";
 
 const COUNTRIES = [
   { v: "ae", l: "Gulf (UAE region, covers Oman)" }, { v: "in", l: "India" }, { v: "om", l: "Oman" },
   { v: "sa", l: "Saudi Arabia" }, { v: "qa", l: "Qatar" },
 ];
 const MODES = [
-  { v: "approve", t: "Approve each application", d: "AI prepares the kit, you review it and press send. Recommended." },
-  { v: "auto_score", t: "Auto-send strong matches", d: "Coming next: emails go out automatically for matches above your threshold." },
-  { v: "full_auto", t: "Full auto", d: "Not available. Bot-applying on Naukri or LinkedIn breaks their terms and gets accounts banned." },
+  { v: "approve", t: "I send each one myself", d: "AI writes the email in the job's Apply kit; you press Send in the app." },
+  { v: "auto_score", t: "Ask me on Telegram (recommended)", d: "For strong matches with a recruiter email, AI drafts the email and Telegram shows it. Tap Send and it goes out from your Gmail with your CV." },
+  { v: "full_auto", t: "Send automatically", d: "Strong matches with a recruiter email get the application straight away, no questions asked. Telegram tells you what was sent." },
 ] as const;
 
 export function SettingsForm({ initial, status }: { initial: Settings; status: { ai: boolean; mail: boolean } }) {
@@ -25,6 +25,8 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
 
   const js = cfg.jsearch?.queries ?? [];
   const az = cfg.adzuna?.queries ?? [];
+  const ap = cfg.apply ?? {};
+  const setAp = (patch: Partial<NonNullable<SearchConfig["apply"]>>) => setCfg((c) => ({ ...c, apply: { ...c.apply, ...patch } }));
   const nk = cfg.naukri ?? {};
   const nq = nk.queries ?? [];
   const setNk = (patch: Partial<NonNullable<SearchConfig["naukri"]>>) => setCfg((c) => ({ ...c, naukri: { ...c.naukri, ...patch } }));
@@ -149,17 +151,31 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
         <Panel strong className="p-5 md:p-6">
           <PanelTitle>How applications are sent</PanelTitle>
           <div className="space-y-2" role="radiogroup">
-            {MODES.map((m) => {
-              const disabled = m.v !== "approve";
-              return (
-                <label key={m.v} className={cn("glass-flat flex gap-3 rounded-2xl p-3.5", disabled ? "opacity-60" : "cursor-pointer hover-lift",
-                  mode === m.v && "border-[var(--lagoon)]")}>
-                  <input type="radio" name="mode" className="mt-1 accent-[var(--lagoon)]" checked={mode === m.v} disabled={disabled} onChange={() => setMode(m.v)} />
-                  <span><span className="block font-medium">{m.t}</span><span className="text-sm text-muted">{m.d}</span></span>
-                </label>
-              );
-            })}
+            {MODES.map((m) => (
+              <label key={m.v} className={cn("glass-flat flex cursor-pointer gap-3 rounded-2xl p-3.5 hover-lift", mode === m.v && "border-[var(--lagoon)]")}>
+                <input type="radio" name="mode" className="mt-1 accent-[var(--lagoon)]" checked={mode === m.v} onChange={() => setMode(m.v)} />
+                <span><span className="block font-medium">{m.t}</span><span className="text-sm text-muted">{m.d}</span></span>
+              </label>
+            ))}
           </div>
+          {mode !== "approve" && (
+            <div className="mt-4 space-y-4">
+              <label className="block">
+                <span className="text-sm text-muted">Only for matches of {ap.min_score ?? 80}% or more</span>
+                <input type="range" min={60} max={95} step={5} value={ap.min_score ?? 80} className="mt-2 w-full"
+                  onChange={(e) => setAp({ min_score: Number(e.target.value) })} />
+              </label>
+              <label className="block">
+                <span className="text-sm text-muted">At most {ap.daily_cap ?? 5} application{(ap.daily_cap ?? 5) === 1 ? "" : "s"} a day</span>
+                <input type="range" min={1} max={15} value={ap.daily_cap ?? 5} className="mt-2 w-full"
+                  onChange={(e) => setAp({ daily_cap: Number(e.target.value) })} />
+              </label>
+              <p className="text-xs text-faint">
+                Always skipped: postings without a recruiter email, nationals-only roles, and any company you emailed in the last 30 days.
+                Emails go out from your Gmail with the CV on your Profile attached.
+              </p>
+            </div>
+          )}
         </Panel>
 
         <Panel className="p-5 md:p-6">
@@ -176,7 +192,11 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
           <ul className="space-y-3 text-sm">
             <Status ok label="Job database" detail="Connected" />
             <Status ok={status.ai} label="AI matching (Gemini)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY in Vercel environment variables"} />
-            <Status ok={status.mail} label="Send applications from Gmail" detail={status.mail ? "Connected" : "Add GMAIL_USER and GMAIL_APP_PASSWORD in Vercel"} />
+            <Status ok={initial.mail_ok === true} label="Gmail sending (Telegram + automatic)"
+              detail={initial.mail_ok ? `Working, checked ${timeAgo(initial.mail_checked_at)}`
+                : initial.mail_error ?? "Add GMAIL_USER and GMAIL_APP_PASSWORD in GitHub → Settings → Secrets"} />
+            <Status ok={status.mail} label="Instant send from the app" detail={status.mail ? "Connected"
+              : "Optional: add the same two values in Vercel. Without them, Send queues the email for the next hourly scan."} />
           </ul>
         </Panel>
 

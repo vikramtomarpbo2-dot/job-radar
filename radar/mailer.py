@@ -1,0 +1,242 @@
+"""Sends job applications from your own Gmail (app password over SMTP) with your CV attached.
+
+Settings → "How applications are sent":
+  approve    you send each one from the app; this only delivers emails you queued there
+  auto_score AI drafts emails for strong matches and Telegram asks you; one tap and the next scan sends it
+  full_auto  AI drafts and sends to strong matches by itself, within a daily cap
+
+Safety rails: only postings that list a real recruiter email, never nationality-restricted roles, one email per
+company per 30 days, a daily cap, and every send is logged in the outbox and reported on Telegram.
+"""
+import datetime as dt
+import json
+import logging
+import os
+import re
+import smtplib
+from email.message import EmailMessage
+from email.utils import formataddr, make_msgid
+
+from . import ai, db
+
+log = logging.getLogger("radar")
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
+NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|alerts?@|noreply|bounce|example\.", re.I)
+MAX_ATTEMPTS = 3
+COMPANY_GAP_DAYS = 30
+
+
+def creds():
+    user, pw = os.getenv("GMAIL_USER"), (os.getenv("GMAIL_APP_PASSWORD") or "").replace(" ", "")
+    return (user, pw) if user and pw else (None, None)
+
+
+def enabled() -> bool:
+    return all(creds())
+
+
+def recruiter_email(emails):
+    for e in emails or []:
+        e = str(e).strip().strip(".,;:<>()").lower()
+        if EMAIL_RE.match(e) and not NO_REPLY.search(e):
+            return e
+    return None
+
+
+def _norm(s):
+    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+
+
+def _status(ok, error, now):
+    try:
+        db.patch("settings?id=eq.1", {"mail_ok": ok, "mail_error": error or None, "mail_checked_at": db.iso(now)})
+    except RuntimeError as ex:
+        log.warning("Could not save mail status: %s", ex)
+
+
+def _login(now):
+    user, pw = creds()
+    try:
+        s = smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30)
+        s.login(user, pw)
+        _status(True, "", now)
+        return s, ""
+    except smtplib.SMTPAuthenticationError:
+        err = "Gmail rejected the app password. Create a new one and update GMAIL_APP_PASSWORD in GitHub secrets."
+    except (smtplib.SMTPException, OSError) as ex:
+        err = f"Couldn't reach Gmail ({type(ex).__name__}). Will retry next scan."
+    _status(False, err, now)
+    return None, err
+
+
+def check(now):
+    """Morning health check so Settings can show whether sending works."""
+    if not enabled():
+        return
+    s, _ = _login(now)
+    if s:
+        s.quit()
+
+
+# ------------------------------------------------------------------ drafting
+PROMPT = """You are an expert career coach. Write the application email this candidate sends to the recruiter.
+Plain, confident English. Never invent experience, employers, degrees or numbers the profile doesn't support.
+
+CANDIDATE
+{profile}
+
+JOB
+Title: {title}
+Company: {company}
+Location: {location}
+Why it fits: {reason}  Matched skills: {matched}
+Description:
+{description}
+
+Return JSON: {{"subject": "<subject line, max 12 words, includes the job title>",
+ "body": "<email body, 110-160 words: greeting, why this role, 2 concrete matching strengths, mentions the CV is attached,
+ polite close, sign-off with the candidate's name{name_hint}>"}}"""
+
+
+def draft(job, profile):
+    raw = ai._generate(PROMPT.format(
+        profile=ai._profile_text(profile), title=job.title, company=job.company or "the company", location=job.location,
+        reason=job.ai_reason, matched=", ".join(job.matched_skills), description=(job.description or "")[:5000] or "(none)",
+        name_hint=f" ({profile['full_name']})" if profile.get("full_name") else ""))
+    d = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
+    subject, body = str(d.get("subject") or "").strip(), str(d.get("body") or "").strip()
+    if not subject or len(body) < 60:
+        raise ValueError("empty draft")
+    return subject[:200], body
+
+
+def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
+    """Drafts applications for this scan's strong matches. Returns Telegram messages for review mode."""
+    if mode not in ("auto_score", "full_auto") or not ai.enabled():
+        return []
+    min_score, cap = int(cfg.get("min_score", 80)), int(cfg.get("daily_cap", 5))
+    day_start = (now + dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0) - dt.timedelta(hours=4)
+    try:
+        today = db.rows(f"outbox?select=job_id&mode=neq.manual&created_at=gte.{db.iso(day_start)}")
+        recent = db.rows(f"outbox?select=job_id,jobs(company)&state=neq.skipped"
+                         f"&created_at=gte.{db.iso(now - dt.timedelta(days=COMPANY_GAP_DAYS))}")
+    except RuntimeError as ex:
+        log.warning("Outbox unavailable: %s", ex)
+        return []
+    room = cap - len(today)
+    if room <= 0:
+        log.info("Auto-apply: daily cap of %d reached", cap)
+        return []
+    seen = {_norm((r.get("jobs") or {}).get("company")) for r in recent} - {""}
+    picks = []
+    for j in sorted(new_jobs, key=lambda j: j.ai_score or 0, reverse=True):
+        to = recruiter_email(j.emails)
+        if (j.ai_score or 0) < min_score or not to or j.nationality_restricted:
+            continue
+        key = _norm(j.company)
+        if key and key in seen:
+            continue
+        seen.add(key)
+        picks.append((j, to))
+        if len(picks) >= room:
+            break
+
+    auto, msgs = mode == "full_auto", []
+    for j, to in picks:
+        try:
+            subject, body = draft(j, profile)
+        except (RuntimeError, ValueError) as ex:
+            log.warning("Draft failed for %s: %s", j.title, ex)
+            continue
+        row = {"job_id": j.uid, "to_email": to, "subject": subject, "body": body,
+               "state": "approved" if auto else "draft", "mode": "auto" if auto else "review"}
+        if auto:
+            row["approved_at"] = db.iso(now)
+        try:
+            db.post("outbox?on_conflict=job_id", row, "return=minimal,resolution=ignore-duplicates")
+            db.post("apply_kits?on_conflict=job_id", {"job_id": j.uid, "email_subject": subject, "email_body": body},
+                    "return=minimal,resolution=merge-duplicates")
+        except RuntimeError as ex:
+            log.warning("Could not save draft: %s", ex)
+            continue
+        log.info("Auto-apply: %s %s → %s", "queued" if auto else "drafted", j.title, to)
+        if not auto:
+            from .telegram import _e
+            text = (f"✉️ <b>Ready to send</b> · {j.ai_score}% match\n<b>{_e(j.title)}</b>"
+                    f"{' at ' + _e(j.company) if j.company else ''}\nTo: {_e(to)}\nSubject: {_e(subject)}\n\n"
+                    f"<i>{_e(body[:700])}{'…' if len(body) > 700 else ''}</i>")
+            rows = [[{"text": "✅ Send", "callback_data": f"o:{j.uid}"}, {"text": "✖ Don't send", "callback_data": f"k:{j.uid}"}]] \
+                if interactive else []
+            if app_url:
+                rows.append([{"text": "✏️ Edit first", "url": f"{app_url}/jobs/{j.uid}?tab=email"}])
+            msgs.append((text, {"inline_keyboard": rows}) if rows else text)
+    return msgs
+
+
+# ------------------------------------------------------------------ delivery
+def deliver(now):
+    """Sends every approved email in the outbox. Returns (Telegram messages, warning or '')."""
+    try:
+        queue = db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,jobs(title,company,status)"
+                        "&state=eq.approved&order=approved_at.asc&limit=20")
+    except RuntimeError as ex:
+        log.warning("Outbox unavailable: %s", ex)
+        return [], ""
+    if not queue:
+        return [], ""
+    if not enabled():
+        return [], (f"{len(queue)} application(s) are waiting to send, but Gmail isn't connected. "
+                    "Add GMAIL_USER and GMAIL_APP_PASSWORD in GitHub secrets.")
+    smtp, err = _login(now)
+    if not smtp:
+        return [], f"{len(queue)} application(s) are waiting: {err}"
+
+    user, _ = creds()
+    prof = (db.rows("profile?id=eq.1&select=full_name,cv_path,cv_file_name") or [{}])[0]
+    cv = db.download("cv", prof["cv_path"]) if prof.get("cv_path") else None
+    sent, failed = [], []
+    try:
+        for r in queue:
+            job = r.get("jobs") or {}
+            msg = EmailMessage()
+            msg["From"] = formataddr((prof.get("full_name") or "", user))
+            msg["To"] = r["to_email"]
+            msg["Subject"] = r["subject"]
+            msg["Message-ID"] = make_msgid(domain=user.split("@")[-1])
+            msg.set_content(r["body"])
+            if cv:
+                msg.add_attachment(cv, maintype="application", subtype="pdf", filename=prof.get("cv_file_name") or "CV.pdf")
+            try:
+                smtp.send_message(msg)
+            except (smtplib.SMTPException, OSError) as ex:
+                tries = (r.get("attempts") or 0) + 1
+                permanent = isinstance(ex, smtplib.SMTPRecipientsRefused)  # bad address: retrying won't help
+                why = "Gmail says this address doesn't accept mail" if permanent else f"{type(ex).__name__}: {str(ex)[:160]}"
+                final = permanent or tries >= MAX_ATTEMPTS
+                db.patch(f"outbox?job_id=eq.{r['job_id']}", {"attempts": tries, "error": why, "state": "failed" if final else "approved"})
+                failed.append((job, r["to_email"], why, final))
+                continue
+            db.patch(f"outbox?job_id=eq.{r['job_id']}", {"state": "sent", "sent_at": db.iso(now), "error": None, "attempts": (r.get("attempts") or 0) + 1})
+            if job.get("status") in ("new", "saved"):
+                db.patch(f"jobs?id=eq.{r['job_id']}", {"status": "applied"})
+            sent.append((job, r["to_email"], r.get("mode"), bool(cv)))
+            log.info("Sent application: %s → %s", job.get("title"), r["to_email"])
+    finally:
+        try:
+            smtp.quit()
+        except Exception:
+            pass
+
+    from .telegram import _e
+    msgs = []
+    if sent:
+        lines = [f"• <b>{_e(j.get('title', ''))}</b>{' at ' + _e(j['company']) if j.get('company') else ''} → {_e(to)}"
+                 f"{' (automatic)' if mode == 'auto' else ''}" for j, to, mode, _ in sent]
+        msgs.append(f"📨 <b>Application{'s' if len(sent) > 1 else ''} sent from your Gmail</b>"
+                    f"{' with your CV' if sent[0][3] else ''}\n" + "\n".join(lines))
+    for j, to, why, final in failed:
+        msgs.append(f"⚠️ Couldn't send <b>{_e(j.get('title', ''))}</b> to {_e(to)}: {_e(why)}"
+                    f"{'. Not retrying; fix the address in the app and press Send again.' if final else '. Will retry next scan.'}")
+    if not cv and sent:
+        msgs.append("ℹ️ No CV was attached because none is uploaded. Add it on the Profile page.")
+    return msgs, ""

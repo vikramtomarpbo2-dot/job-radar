@@ -29,7 +29,7 @@ from collections import Counter
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, db, process, sources, telegram, whatsapp
+from radar import ai, db, mailer, process, sources, telegram, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -138,12 +138,13 @@ def main():
     log.info("Scan tier: %s%s", scan, " (silent)" if silent else "")
 
     use_db = db.enabled()
-    cfg, min_alert, profile = None, 0, {}
+    cfg, min_alert, profile, apply_mode = None, 0, {}, "approve"
     if use_db:
         try:
             row = db.get_settings()
             if row and row.get("config"):
                 cfg, min_alert = row["config"], row.get("min_alert_score") or 0
+                apply_mode = row.get("apply_mode") or "approve"
             profile = db.get_profile()
             log.info("Using settings and profile from Job Finder")
         except RuntimeError as ex:
@@ -239,6 +240,15 @@ def main():
         msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS if big else [], date_str, interactive)
     if use_db and scan == "morning":
         msgs += morning_extras(now)
+    if use_db:  # applications from your Gmail: draft for strong matches, then send whatever is approved
+        msgs += mailer.prepare(new, apply_mode, cfg.get("apply") or {}, profile, now,
+                               telegram.app_url(), interactive)
+        sent_msgs, warn = mailer.deliver(now)
+        msgs += sent_msgs
+        if warn and big:
+            msgs.append("⚠️ " + telegram._e(warn))
+        if scan == "morning" and not warn:
+            mailer.check(now)
     if msgs:
         telegram.send(msgs, silent=silent)
     if whatsapp.enabled() and (shown or scan == "morning"):
