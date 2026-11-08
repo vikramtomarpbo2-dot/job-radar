@@ -52,7 +52,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3 px-1 pt-2">
         <div>
-          <h1 className="font-display text-4xl font-semibold tracking-tight">Jobs</h1>
+          <h1 className="reveal hero-text font-display text-[3.2rem] leading-none md:text-[4rem]">Jobs</h1>
           <p className="mt-1 text-muted">{total} {total === 1 ? "role" : "roles"} match these filters</p>
         </div>
       </header>

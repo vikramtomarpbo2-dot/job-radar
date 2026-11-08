@@ -49,7 +49,7 @@ export function KitPanel({ jobId, initialKit, recruiterEmail, aiReady, mailReady
     return (
       <Panel strong className="p-6 md:p-7">
         <Sparkles className="text-amber" size={26} />
-        <h2 className="mt-3 font-display text-2xl font-semibold tracking-tight">Apply kit</h2>
+        <h2 className="mt-3 font-display text-[34px] leading-tight">Apply kit</h2>
         <p className="mt-2 max-w-xl text-muted">
           AI writes a recruiter email, a cover letter, CV bullets tailored to this role, likely interview questions and a short company brief, all from your profile.
         </p>
@@ -66,7 +66,7 @@ export function KitPanel({ jobId, initialKit, recruiterEmail, aiReady, mailReady
   return (
     <Panel strong className="p-5 md:p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="font-display text-xl font-semibold tracking-tight">Apply kit</h2>
+        <h2 className="font-display text-[30px] leading-tight">Apply kit</h2>
         <button onClick={generate} disabled={busy} className={cn(btn.base, btn.quiet, "px-0 py-0 text-sm")}>
           {busy ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />} Rewrite
         </button>

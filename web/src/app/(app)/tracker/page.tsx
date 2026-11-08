@@ -17,7 +17,7 @@ export default async function TrackerPage() {
   return (
     <div className="space-y-5">
       <header className="px-1 pt-2">
-        <h1 className="font-display text-4xl font-semibold tracking-tight">Tracker</h1>
+        <h1 className="reveal hero-text font-display text-[3.2rem] leading-none md:text-[4rem]">Tracker</h1>
         <p className="mt-1 text-muted">
           {applied ? `${applied} applications, ${interviews} reached interview (${rate}%)` : "Save a job or mark one as applied to start your pipeline."}
         </p>

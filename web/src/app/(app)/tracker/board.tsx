@@ -37,7 +37,7 @@ export function Board({ initial }: { initial: BoardJob[] }) {
             className={cn("glass flex min-h-[60vh] w-[82vw] shrink-0 snap-start flex-col rounded-[26px] p-3 transition-colors sm:w-[300px] xl:w-auto xl:min-w-0",
               over === status && "ring-2 ring-[var(--lagoon)]")}>
             <header className="mb-3 flex items-center justify-between px-2 pt-1">
-              <h2 className="font-display text-base font-semibold">{label}</h2>
+              <h2 className="font-display text-[24px] leading-none">{label}</h2>
               <span className="rounded-full bg-[var(--glass-strong)] px-2.5 py-0.5 text-xs tabular text-muted">{col.length}</span>
             </header>
             <ul className="flex flex-1 flex-col gap-2">

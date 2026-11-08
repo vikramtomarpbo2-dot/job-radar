@@ -31,7 +31,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <ScoreOrb score={j.ai_score} size={120} label />
           <div className="min-w-0 flex-1">
             <p className="text-sm text-muted">{scoreWord(j.ai_score)}</p>
-            <h1 className="mt-1 font-display text-3xl font-semibold leading-tight tracking-tight md:text-[2.4rem]">{j.title}</h1>
+            <h1 className="mt-1 font-display text-[2.4rem] leading-[1.02] md:text-[3.2rem]">{j.title}</h1>
             <div className="mt-4 flex flex-wrap gap-2">
               {j.company && <Chip><Building2 size={13} />{j.company}</Chip>}
               {j.location && <Chip><MapPin size={13} />{flagOf(j.country)} {j.location}</Chip>}
@@ -60,7 +60,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <Panel className="p-5 md:p-6">
             <details className="group" open={!kit}>
               <summary className="flex cursor-pointer list-none items-center justify-between">
-                <h2 className="font-display text-lg font-semibold">Job description</h2>
+                <h2 className="font-display text-[26px]">Job description</h2>
                 <ChevronDown size={18} className="text-muted transition-transform group-open:rotate-180" />
               </summary>
               <div className="mt-4 max-w-[72ch] whitespace-pre-line text-[15px] leading-relaxed text-muted">

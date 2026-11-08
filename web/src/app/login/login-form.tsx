@@ -1,9 +1,9 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, LoaderCircle, LockKeyhole, Eye, EyeOff } from "lucide-react";
+import { Mail, LoaderCircle, LockKeyhole, Eye, EyeOff, LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { btn } from "@/components/ui";
+import { btn, PillButtonInner } from "@/components/ui";
 import { cn } from "@/lib/format";
 
 const ERRORS: Record<string, string> = {
@@ -45,7 +45,7 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="mt-7">
+    <form onSubmit={submit} className="glass-strong max-w-[440px] rounded-[24px] p-5 md:p-6">
       <label htmlFor="email" className="block text-sm text-muted">Email</label>
       <div className="relative mt-2">
         <Mail size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
@@ -65,8 +65,8 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
       </div>
 
       {error && <p className="mt-3 text-sm text-rose" role="alert">{error}</p>}
-      <button type="submit" disabled={busy} className={cn(btn.base, btn.primary, "mt-6 w-full py-3")}>
-        {busy && <LoaderCircle size={16} className="animate-spin" />} Sign in
+      <button type="submit" disabled={busy} className={cn(btn.pill, "mt-6")}>
+        <PillButtonInner icon={busy ? <LoaderCircle size={18} className="animate-spin" /> : <LogIn size={18} />}>Sign in</PillButtonInner>
       </button>
     </form>
   );

@@ -14,7 +14,7 @@ export default async function ProfilePage() {
   return (
     <div className="space-y-5">
       <header className="px-1 pt-2">
-        <h1 className="font-display text-4xl font-semibold tracking-tight">Profile</h1>
+        <h1 className="reveal hero-text font-display text-[3.2rem] leading-none md:text-[4rem]">Profile</h1>
         <p className="mt-1 max-w-2xl text-muted">The AI scores every job and writes every apply kit from this. Upload your CV and it fills in automatically.</p>
       </header>
       <ProfileForm initial={data as Profile} unscored={count ?? 0} aiReady={aiConfigured()} />

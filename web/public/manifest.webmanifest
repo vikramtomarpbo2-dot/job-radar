@@ -3,7 +3,7 @@
   "short_name": "Job Finder",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#07121d",
-  "theme_color": "#07121d",
+  "background_color": "#aab6ae",
+  "theme_color": "#aab6ae",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
 }

@@ -1,8 +1,11 @@
 import Link from "next/link";
-import { ArrowUpRight, MapPin, Building2, TriangleAlert, Sparkles, Clock } from "lucide-react";
+import { ArrowUpRight, MapPin, Building2, TriangleAlert, Sparkles, Clock, Inbox, Bookmark, Send, MessagesSquare, Trophy } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { LIST_COLUMNS, type JobListItem, type Stats } from "@/lib/types";
-import { Panel, PanelTitle, ScoreOrb, Chip, btn, Empty } from "@/components/ui";
+import { Panel, PanelTitle, ScoreOrb, Chip, btn, Empty, PillButtonInner } from "@/components/ui";
+import { StationScene } from "@/components/station-scene";
+import { StepCards } from "@/components/step-cards";
+import { CountUp } from "@/components/count-up";
 import { cn, flagOf, greeting, scoreTone, scoreWord, shortDate, timeAgo } from "@/lib/format";
 
 export const metadata = { title: "Dashboard" };
@@ -33,17 +36,49 @@ export default async function Dashboard() {
     );
   }
 
+  const orbitCards = jobs.slice(0, 4).filter((j) => j.ai_score != null).map((j) => ({
+    title: j.title, city: [j.location.split(",")[0], j.country].filter(Boolean).join(", "), score: j.ai_score as number,
+  }));
+
   return (
-    <div className="space-y-6">
-      <Header s={s} name={firstName} />
+    <div className="space-y-8">
+      <section className="relative grid items-center gap-2 lg:min-h-[520px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <StationScene cards={orbitCards}
+          className="pointer-events-none order-first -mx-4 h-[34vh] min-h-[240px] md:-mx-8 lg:absolute lg:-right-8 lg:top-0 lg:bottom-[-20px] lg:left-[38%] lg:order-none lg:mx-0 lg:h-auto" />
+        <div className="relative z-10 max-w-[620px] pb-2">
+          <p className="reveal flex items-center gap-2.5 text-sm text-muted" style={{ "--d": 1 } as React.CSSProperties}>
+            <span className="live-dot" /> {greeting()}{firstName ? `, ${firstName}` : ""}. Last scan {timeAgo(s.last_run?.started_at) || "pending"}
+          </p>
+          <h1 className="reveal hero-text font-display mt-4 text-[3.3rem] leading-[0.98] md:text-[5rem]" style={{ "--d": 2 } as React.CSSProperties}>
+            {s.new_today ? <><CountUp value={s.new_today} /> new roles <span className="serif-italic">today</span></>
+              : <>Your search, <span className="serif-italic">at a glance</span></>}
+          </h1>
+          <p className="reveal mt-4 max-w-md text-[17px] font-light leading-relaxed text-muted" style={{ "--d": 3 } as React.CSSProperties}>
+            {s.strong} strong matches out of {s.total} open roles{s.avg_score != null && <>, average match {s.avg_score}%</>}.
+          </p>
+          {best && (
+            <Link href={`/jobs/${best.id}`} className={cn(btn.pill, "reveal mt-7")} style={{ "--d": 4 } as React.CSSProperties}>
+              <PillButtonInner icon={<Sparkles size={18} />}>Open today&apos;s best match</PillButtonInner>
+            </Link>
+          )}
+        </div>
+      </section>
+
+      <StepCards cycle steps={[
+        { icon: <Inbox size={18} />, label: "To review", value: s.status.new ?? 0, href: "/jobs?status=new" },
+        { icon: <Bookmark size={18} />, label: "Saved", value: s.status.saved ?? 0, href: "/tracker" },
+        { icon: <Send size={18} />, label: "Applied", value: s.status.applied ?? 0, href: "/tracker" },
+        { icon: <MessagesSquare size={18} />, label: "Interviewing", value: s.status.interview ?? 0, href: "/tracker" },
+        { icon: <Trophy size={18} />, label: "Offers", value: s.status.offer ?? 0, href: "/tracker" },
+      ]} />
 
       {best && (
-        <Panel strong className="relative overflow-hidden p-6 md:p-8">
+        <Panel strong className="reveal relative overflow-hidden p-6 md:p-8">
           <div className="flex flex-col gap-6 md:flex-row md:items-center">
             <ScoreOrb score={best.ai_score} size={132} label />
             <div className="min-w-0 flex-1">
               <p className="text-sm text-muted">Today&apos;s best match</p>
-              <h2 className="mt-1 font-display text-2xl font-semibold leading-tight tracking-tight md:text-[2rem]">{best.title}</h2>
+              <h2 className="mt-1 font-display text-[2.1rem] leading-[1.05] md:text-[2.6rem]">{best.title}</h2>
               <div className="mt-3 flex flex-wrap gap-2">
                 {best.company && <Chip><Building2 size={13} />{best.company}</Chip>}
                 {best.location && <Chip><MapPin size={13} />{flagOf(best.country)} {best.location}</Chip>}
@@ -65,16 +100,14 @@ export default async function Dashboard() {
         </Panel>
       )}
 
-      <PipelineStrip s={s} />
-
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Panel className="p-5 md:p-6">
           <PanelTitle aside={<Link href="/jobs?sort=score" className="text-sm text-lagoon hover:underline">See all</Link>}>
             Up next for review
           </PanelTitle>
           <ul className="flex flex-col gap-2">
-            {rest.map((j) => (
-              <li key={j.id}>
+            {rest.map((j, i) => (
+              <li key={j.id} className="reveal" style={{ "--d": 6 + i } as React.CSSProperties}>
                 <Link href={`/jobs/${j.id}`} className="glass-flat hover-lift flex items-center gap-4 rounded-2xl p-3 pr-4">
                   <ScoreOrb score={j.ai_score} size={48} />
                   <div className="min-w-0 flex-1">
@@ -125,7 +158,7 @@ function Header({ s, name }: { s: Stats | null; name: string }) {
   return (
     <header className="px-1 pt-2">
       <p className="text-muted">{greeting()}{name ? `, ${name}` : ""}</p>
-      <h1 className="mt-1 font-display text-[2.1rem] font-semibold leading-[1.05] tracking-tight md:text-5xl">
+      <h1 className="hero-text mt-1 font-display text-[3rem] leading-[1] md:text-6xl">
         {s?.new_today ? `${s.new_today} new roles today` : "Your job search at a glance"}
       </h1>
       {s && s.total > 0 && (
@@ -135,30 +168,6 @@ function Header({ s, name }: { s: Stats | null; name: string }) {
         </p>
       )}
     </header>
-  );
-}
-
-function PipelineStrip({ s }: { s: Stats }) {
-  const steps = [
-    { key: "new", label: "To review", href: "/jobs?status=new" },
-    { key: "saved", label: "Saved", href: "/tracker" },
-    { key: "applied", label: "Applied", href: "/tracker" },
-    { key: "interview", label: "Interviewing", href: "/tracker" },
-    { key: "offer", label: "Offers", href: "/tracker" },
-  ] as const;
-  return (
-    <nav aria-label="Pipeline" className="glass grid grid-cols-2 overflow-hidden rounded-[28px] sm:grid-cols-5">
-      {steps.map((st, i) => (
-        <Link key={st.key} href={st.href}
-          className={cn("hover-lift border-stroke px-5 py-4", i > 0 && "sm:border-l", i % 2 === 1 && "border-l sm:border-l", i >= 2 && "border-t sm:border-t-0")}>
-          <span className="block font-display text-3xl font-semibold tabular"
-            style={{ color: st.key === "offer" && (s.status.offer ?? 0) > 0 ? "var(--amber)" : undefined }}>
-            {s.status[st.key] ?? 0}
-          </span>
-          <span className="text-sm text-muted">{st.label}</span>
-        </Link>
-      ))}
-    </nav>
   );
 }
 
@@ -233,9 +242,9 @@ function LastRun({ run }: { run: Stats["last_run"] }) {
     <div className="text-sm">
       <p className="flex items-center gap-2 text-muted"><Clock size={15} /> {timeAgo(run.started_at)}</p>
       <dl className="mt-3 grid grid-cols-3 gap-2">
-        <div><dt className="text-faint">Fetched</dt><dd className="font-display text-xl tabular">{run.fetched}</dd></div>
-        <div><dt className="text-faint">Matched</dt><dd className="font-display text-xl tabular">{run.matched}</dd></div>
-        <div><dt className="text-faint">New</dt><dd className="font-display text-xl tabular">{run.new_jobs}</dd></div>
+        <div><dt className="text-faint">Fetched</dt><dd className="font-display text-[28px] leading-tight tabular">{run.fetched}</dd></div>
+        <div><dt className="text-faint">Matched</dt><dd className="font-display text-[28px] leading-tight tabular">{run.matched}</dd></div>
+        <div><dt className="text-faint">New</dt><dd className="font-display text-[28px] leading-tight tabular">{run.new_jobs}</dd></div>
       </dl>
       {run.errors?.length > 0 && (
         <ul className="mt-3 space-y-1">

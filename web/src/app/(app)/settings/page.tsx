@@ -16,7 +16,7 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-5">
       <header className="px-1 pt-2">
-        <h1 className="font-display text-4xl font-semibold tracking-tight">Settings</h1>
+        <h1 className="reveal hero-text font-display text-[3.2rem] leading-none md:text-[4rem]">Settings</h1>
         <p className="mt-1 text-muted">What to search for, how to apply and when to alert you. Changes apply from the next scan.</p>
       </header>
       <SettingsForm initial={data as Settings} status={status} />
