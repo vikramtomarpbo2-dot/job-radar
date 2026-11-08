@@ -1,0 +1,129 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowUpRight, Building2, MapPin, CalendarDays, Banknote, Mail, Phone, ShieldAlert, TriangleAlert, UserRound, ChevronDown } from "lucide-react";
+import { createClient } from "@/lib/supabase/server";
+import type { ApplyKit, Job } from "@/lib/types";
+import { Panel, PanelTitle, ScoreOrb, Chip, btn } from "@/components/ui";
+import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo } from "@/lib/format";
+import { aiConfigured } from "@/lib/gemini";
+import { StatusControl, NotesBox, ScoreButton, CopyButton } from "./job-actions";
+import { KitPanel } from "./kit-panel";
+
+export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const supabase = await createClient();
+  const [{ data: job }, { data: kit }, { data: profile }] = await Promise.all([
+    supabase.from("jobs").select("*").eq("id", id).maybeSingle(),
+    supabase.from("apply_kits").select("*").eq("job_id", id).maybeSingle(),
+    supabase.from("profile").select("cv_path,cv_file_name,full_name").eq("id", 1).maybeSingle(),
+  ]);
+  if (!job) notFound();
+  const j = job as Job;
+  const mailReady = Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+
+  return (
+    <div className="space-y-6">
+      <Link href="/jobs" className="inline-block px-1 pt-2 text-sm text-muted hover:text-ink">Back to jobs</Link>
+
+      <Panel strong className="p-6 md:p-8">
+        <div className="flex flex-col gap-6 md:flex-row md:items-start">
+          <ScoreOrb score={j.ai_score} size={120} label />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-muted">{scoreWord(j.ai_score)}</p>
+            <h1 className="mt-1 font-display text-3xl font-semibold leading-tight tracking-tight md:text-[2.4rem]">{j.title}</h1>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {j.company && <Chip><Building2 size={13} />{j.company}</Chip>}
+              {j.location && <Chip><MapPin size={13} />{flagOf(j.country)} {j.location}</Chip>}
+              {j.posted && <Chip><CalendarDays size={13} />Posted {shortDate(j.posted)}</Chip>}
+              {j.salary && <Chip tone="amber"><Banknote size={13} />{j.salary}</Chip>}
+              <Chip>Found {timeAgo(j.found_at)} via {j.source}</Chip>
+            </div>
+            {j.ai_summary && <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-muted">{j.ai_summary}</p>}
+          </div>
+          <div className="flex flex-wrap gap-2 md:w-52 md:flex-col">
+            {j.url && (
+              <a href={j.url} target="_blank" rel="noreferrer" className={cn(btn.base, btn.primary)}>
+                Open job posting <ArrowUpRight size={16} />
+              </a>
+            )}
+            <StatusControl id={j.id} status={j.status} />
+          </div>
+        </div>
+      </Panel>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <KitPanel jobId={j.id} initialKit={kit as ApplyKit | null} recruiterEmail={j.emails[0] ?? ""}
+            aiReady={aiConfigured()} mailReady={mailReady} hasCv={Boolean(profile?.cv_path)} />
+
+          <Panel className="p-5 md:p-6">
+            <details className="group" open={!kit}>
+              <summary className="flex cursor-pointer list-none items-center justify-between">
+                <h2 className="font-display text-lg font-semibold">Job description</h2>
+                <ChevronDown size={18} className="text-muted transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="mt-4 max-w-[72ch] whitespace-pre-line text-[15px] leading-relaxed text-muted">
+                {j.description || "This source didn't include a description. Open the job posting to read it."}
+              </div>
+            </details>
+          </Panel>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          <Panel className="p-5 md:p-6">
+            <PanelTitle aside={<ScoreButton id={j.id} scored={j.ai_score != null} aiReady={aiConfigured()} />}>AI analysis</PanelTitle>
+            {j.ai_reason ? <p className="leading-relaxed">{j.ai_reason}</p>
+              : <p className="text-sm text-muted">Not scored yet. Score it to see how well it fits your CV.</p>}
+            {(j.nationality_restricted || j.flags.length > 0 || (j.min_experience ?? 0) > 3) && (
+              <ul className="mt-4 space-y-2 text-sm">
+                {j.nationality_restricted && <li className="flex gap-2 text-rose"><ShieldAlert size={16} className="mt-0.5 shrink-0" />Open only to nationals of a specific country.</li>}
+                {(j.min_experience ?? 0) > 3 && <li className="flex gap-2 text-amber"><TriangleAlert size={16} className="mt-0.5 shrink-0" />Asks for at least {j.min_experience} years of experience.</li>}
+                {j.flags.map((f) => <li key={f} className="flex gap-2 text-amber"><TriangleAlert size={16} className="mt-0.5 shrink-0" />{f}</li>)}
+              </ul>
+            )}
+            {j.matched_skills.length > 0 && (
+              <div className="mt-5">
+                <p className="mb-2 text-sm text-muted">You bring</p>
+                <div className="flex flex-wrap gap-1.5">{j.matched_skills.map((s) => <Chip key={s} tone="lagoon">{s}</Chip>)}</div>
+              </div>
+            )}
+            {j.missing_skills.length > 0 && (
+              <div className="mt-4">
+                <p className="mb-2 text-sm text-muted">Gaps to address</p>
+                <div className="flex flex-wrap gap-1.5">{j.missing_skills.map((s) => <Chip key={s} tone="amber">{s}</Chip>)}</div>
+              </div>
+            )}
+          </Panel>
+
+          <Panel className="p-5 md:p-6">
+            <PanelTitle>Hiring contacts</PanelTitle>
+            <ul className="space-y-2">
+              {j.emails.map((e) => (
+                <li key={e} className="glass-flat flex items-center gap-3 rounded-2xl px-3 py-2.5">
+                  <Mail size={16} className="text-lagoon" /><a href={`mailto:${e}`} className="min-w-0 flex-1 truncate hover:underline">{e}</a><CopyButton text={e} />
+                </li>
+              ))}
+              {j.phones.map((p) => (
+                <li key={p} className="glass-flat flex items-center gap-3 rounded-2xl px-3 py-2.5">
+                  <Phone size={16} className="text-lagoon" /><a href={`tel:${p.replace(/\s/g, "")}`} className="min-w-0 flex-1 truncate hover:underline">{p}</a><CopyButton text={p} />
+                </li>
+              ))}
+              {j.emails.length + j.phones.length === 0 && <li className="text-sm text-muted">No email or phone in this posting.</li>}
+            </ul>
+            {j.company && (
+              <a href={recruiterSearchUrl(j.company)} target="_blank" rel="noreferrer" className={cn(btn.base, btn.ghost, "mt-4 w-full")}>
+                <UserRound size={16} /> Find {j.company} recruiters on LinkedIn
+              </a>
+            )}
+          </Panel>
+
+          <Panel className="p-5 md:p-6">
+            <PanelTitle>Your notes</PanelTitle>
+            <NotesBox id={j.id} initial={j.notes} />
+          </Panel>
+        </div>
+      </div>
+    </div>
+  );
+}

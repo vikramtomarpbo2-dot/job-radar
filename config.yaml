@@ -6,8 +6,8 @@ jsearch:
   date_posted: 3days        # all | today | 3days | week | month (repeats are filtered out anyway)
   # Each line = 1 API request per run. 6 lines x 30 days = ~180/month. Keep under your RapidAPI plan quota.
   queries:
-    - {q: "operational excellence jobs in Oman", country: om}
-    - {q: "lean six sigma continuous improvement jobs in Oman", country: om}
+    - {q: "operational excellence jobs in Muscat, Oman", country: ae}
+    - {q: "lean six sigma continuous improvement jobs in Oman", country: ae}
     - {q: "operational excellence lean six sigma jobs in India", country: in}
     - {q: "business analyst jobs in Delhi NCR", country: in}
     - {q: "production engineer jobs in Delhi NCR", country: in}

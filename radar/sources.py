@@ -13,7 +13,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from .models import Job, canonical_url
-from .process import clean
+from .process import _COUNTRY_CODES as _COUNTRY, clean
 
 log = logging.getLogger("radar")
 TIMEOUT = 30
@@ -85,6 +85,7 @@ def fetch_jsearch(cfg) -> list[Job]:
             "query": q["q"],
             "num_pages": 1,
             "country": q.get("country", "in"),
+            "language": cfg.get("language", "en"),
             "date_posted": cfg.get("date_posted", "3days"),
         }
         try:
@@ -101,6 +102,7 @@ def fetch_jsearch(cfg) -> list[Job]:
                 title=d.get("job_title") or "",
                 company=d.get("employer_name") or "",
                 location=loc or d.get("job_location") or "",
+                country=_COUNTRY.get((d.get("job_country") or "").lower(), ""),
                 url=d.get("job_apply_link") or d.get("job_google_link") or "",
                 source=d.get("job_publisher") or "JSearch",
                 origin="jsearch",

@@ -20,12 +20,17 @@ def _e(s) -> str:
 def job_block(i, j) -> str:
     lines = [f"<b>{i}. {_e(j.title[:120])}</b>"]
     line2 = [f"🏢 {_e(j.company)}" if j.company else "", f"📍 {_e(j.location)}" if j.location else ""]
-    line3 = [f"🗂 {_e(j.source)}" if j.source else "", f"📅 {_e(j.posted)}" if j.posted else "",
-             f"💰 {_e(j.salary)}" if j.salary else "", f"⭐ {j.score}"]
+    score = f"🤖 {j.ai_score}% match" if j.ai_score is not None else f"⭐ {j.score}"
+    line3 = [score, f"🗂 {_e(j.source)}" if j.source else "", f"📅 {_e(j.posted)}" if j.posted else "",
+             f"💰 {_e(j.salary)}" if j.salary else ""]
     for parts in (line2, line3):
         parts = [p for p in parts if p]
         if parts:
             lines.append(" · ".join(parts))
+    if j.ai_reason:
+        lines.append(f"<i>{_e(j.ai_reason)}</i>")
+    if j.nationality_restricted:
+        lines.append("⚠️ Restricted to nationals of a specific country")
     contacts = [f"📧 {_e(m)}" for m in j.emails] + [f"📞 {_e(p)}" for p in j.phones]
     if contacts:
         lines.append(" · ".join(contacts))
@@ -33,7 +38,10 @@ def job_block(i, j) -> str:
     links = []
     if j.url:
         links.append(f'<a href="{_e(j.url)}">Apply</a>')
-    if j.company:
+    app_url = os.getenv("APP_URL", "").rstrip("/")
+    if app_url:
+        links.append(f'<a href="{_e(app_url)}/jobs/{_e(j.uid)}">AI apply kit</a>')
+    elif j.company:
         links.append(f'<a href="{_e(recruiter_search_url(j.company))}">Find recruiter</a>')
     if links:
         lines.append("🔗 " + " · ".join(links))
@@ -41,13 +49,17 @@ def job_block(i, j) -> str:
 
 
 def format_digest(shown, total_new, stats, errors, date_str) -> list[str]:
-    head = [f"🎯 <b>Job Radar</b> · {_e(date_str)}"]
+    app_url = os.getenv("APP_URL", "").rstrip("/")
+    head = [f"🎯 <b>Job Finder</b> · {_e(date_str)}"]
     if total_new:
         head.append(f"<b>{total_new} new jobs</b> · " + " · ".join(f"{_e(k)} {v}" for k, v in stats.items()))
         if len(shown) < total_new:
-            head.append(f"Top {len(shown)} by match score below. All {total_new} are saved in jobs.csv.")
+            where = "on your dashboard" if app_url else "in jobs.csv"
+            head.append(f"Top {len(shown)} by match score below. All {total_new} are {where}.")
     else:
         head.append("No new matching jobs since the last run.")
+    if app_url:
+        head.append(f'<a href="{_e(app_url)}">Open dashboard</a>')
     blocks = ["\n".join(head)] + [job_block(i, j) for i, j in enumerate(shown, 1)]
     if errors:
         blocks.append("⚠️ <b>Source problems</b>\n" + "\n".join(_e(x) for x in errors))

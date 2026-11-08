@@ -1,0 +1,38 @@
+import type { Metadata, Viewport } from "next";
+import { GeistSans } from "geist/font/sans";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: { default: "Job Finder", template: "%s · Job Finder" },
+  description: "Your personal job search: every new opening, scored by AI against your CV.",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  appleWebApp: { capable: true, title: "Job Finder", statusBarStyle: "black-translucent" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#07121d",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
+const themeScript = `try{var t=localStorage.getItem('jf-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}`;
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className={GeistSans.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
+      <body>
+        <div className="aurora" aria-hidden="true">
+          <span className="a" />
+          <span className="b" />
+          <span className="c" />
+        </div>
+        {children}
+      </body>
+    </html>
+  );
+}

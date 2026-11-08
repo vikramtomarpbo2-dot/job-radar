@@ -1,0 +1,60 @@
+export const TZ = "Asia/Muscat";
+
+export function timeAgo(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  const d = Math.floor(s / 86400);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+}
+
+export function shortDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: TZ });
+}
+
+export function greeting(): string {
+  const h = Number(new Date().toLocaleString("en-GB", { hour: "numeric", hour12: false, timeZone: TZ }));
+  if (h < 5) return "Working late";
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+export function scoreTone(score: number | null | undefined): string {
+  if (score == null) return "var(--faint)";
+  if (score >= 75) return "var(--lagoon)";
+  if (score >= 50) return "var(--amber)";
+  return "var(--rose)";
+}
+
+export function scoreWord(score: number | null | undefined): string {
+  if (score == null) return "Not scored";
+  if (score >= 85) return "Excellent fit";
+  if (score >= 75) return "Strong fit";
+  if (score >= 60) return "Good fit";
+  if (score >= 50) return "Partial fit";
+  return "Weak fit";
+}
+
+const FLAGS: Record<string, string> = {
+  Oman: "🇴🇲", India: "🇮🇳", UAE: "🇦🇪", "Saudi Arabia": "🇸🇦", Qatar: "🇶🇦", Kuwait: "🇰🇼", Bahrain: "🇧🇭",
+};
+export function flagOf(country: string | null | undefined): string {
+  return (country && FLAGS[country]) || "🌐";
+}
+
+export function cn(...parts: (string | false | null | undefined)[]): string {
+  return parts.filter(Boolean).join(" ");
+}
+
+export function recruiterSearchUrl(company: string): string {
+  return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${company} HR recruiter`)}`;
+}
+
+export function gmailComposeUrl(to: string, subject: string, body: string): string {
+  const p = new URLSearchParams({ view: "cm", fs: "1", to, su: subject, body });
+  return `https://mail.google.com/mail/?${p.toString()}`;
+}

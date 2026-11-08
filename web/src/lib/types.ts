@@ -1,0 +1,113 @@
+export type JobStatus = "new" | "saved" | "applied" | "interview" | "offer" | "rejected" | "hidden";
+
+export type Job = {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  country: string;
+  url: string;
+  source: string;
+  origin: string;
+  description: string;
+  posted: string | null;
+  salary: string;
+  emails: string[];
+  phones: string[];
+  flags: string[];
+  keyword_score: number;
+  ai_score: number | null;
+  ai_reason: string | null;
+  ai_summary: string | null;
+  matched_skills: string[];
+  missing_skills: string[];
+  nationality_restricted: boolean;
+  min_experience: number | null;
+  status: JobStatus;
+  notes: string;
+  applied_at: string | null;
+  status_updated_at: string | null;
+  found_at: string;
+};
+
+export type JobListItem = Pick<
+  Job,
+  | "id" | "title" | "company" | "location" | "country" | "source" | "url" | "posted" | "salary"
+  | "ai_score" | "ai_summary" | "status" | "found_at" | "nationality_restricted" | "emails" | "flags"
+>;
+
+export const LIST_COLUMNS =
+  "id,title,company,location,country,source,url,posted,salary,ai_score,ai_summary,status,found_at,nationality_restricted,emails,flags";
+
+export type ApplyKit = {
+  job_id: string;
+  cover_letter: string | null;
+  email_subject: string | null;
+  email_body: string | null;
+  cv_bullets: string[];
+  interview_questions: { q: string; tip: string }[];
+  company_brief: string | null;
+  created_at: string;
+};
+
+export type Profile = {
+  full_name: string | null;
+  headline: string | null;
+  email: string | null;
+  phone: string | null;
+  location: string | null;
+  linkedin: string | null;
+  summary: string | null;
+  skills: string[];
+  experience_years: number | null;
+  cv_text: string | null;
+  cv_path: string | null;
+  cv_file_name: string | null;
+  updated_at: string;
+};
+
+export type SearchConfig = {
+  jsearch?: { enabled?: boolean; date_posted?: string; queries?: { q: string; country: string }[] };
+  adzuna?: { enabled?: boolean; max_days_old?: number; queries?: { what: string; where?: string; country: string }[] };
+  gmail?: { enabled?: boolean; label?: string };
+  filters?: {
+    max_experience_years?: number;
+    title_include?: string[];
+    title_exclude?: string[];
+    priority_keywords?: Record<string, number>;
+  };
+  digest?: { max_jobs?: number; notify_when_empty?: boolean };
+  [k: string]: unknown;
+};
+
+export type Settings = {
+  config: SearchConfig;
+  apply_mode: "approve" | "auto_score" | "full_auto";
+  min_alert_score: number;
+};
+
+export type Stats = {
+  total: number;
+  new_today: number;
+  strong: number;
+  avg_score: number | null;
+  status: Partial<Record<JobStatus, number>>;
+  by_day: { day: string; n: number }[];
+  by_source: { name: string; n: number }[];
+  by_country: { name: string; n: number }[];
+  score_bands: { high: number; mid: number; low: number; unscored: number };
+  last_run: { started_at: string; fetched: number; matched: number; new_jobs: number; scored: number; errors: string[] } | null;
+};
+
+export const PIPELINE: { status: JobStatus; label: string }[] = [
+  { status: "saved", label: "Saved" },
+  { status: "applied", label: "Applied" },
+  { status: "interview", label: "Interview" },
+  { status: "offer", label: "Offer" },
+  { status: "rejected", label: "Closed" },
+];
+
+export const STATUS_LABEL: Record<JobStatus, string> = {
+  new: "New", saved: "Saved", applied: "Applied", interview: "Interview",
+  offer: "Offer", rejected: "Closed", hidden: "Hidden",
+};

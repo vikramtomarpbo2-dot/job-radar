@@ -60,6 +60,31 @@ def phones(text: str) -> list[str]:
     return out[:3]
 
 
+_COUNTRY_CODES = {"om": "Oman", "in": "India", "ae": "UAE", "sa": "Saudi Arabia", "qa": "Qatar",
+                  "kw": "Kuwait", "bh": "Bahrain"}
+_COUNTRY_WORDS = [
+    ("Oman", r"\boman\b|muscat|sohar|salalah|duqm|nizwa|sur\b|barka|rusayl"),
+    ("UAE", r"\buae\b|united arab emirates|dubai|abu dhabi|sharjah|ajman|ras al khaimah|fujairah"),
+    ("Saudi Arabia", r"saudi|riyadh|jeddah|dammam|al khobar|jubail"),
+    ("Qatar", r"qatar|doha"),
+    ("Kuwait", r"kuwait"),
+    ("Bahrain", r"bahrain|manama"),
+    ("India", r"\bindia\b|delhi|gurgaon|gurugram|noida|mumbai|bangalore|bengaluru|pune|hyderabad|chennai|kolkata|"
+              r"ahmedabad|bhopal|indore|jaipur|haryana|maharashtra|karnataka|uttar pradesh|gujarat|tamil nadu"),
+]
+
+
+def country_of(location: str) -> str:
+    loc = (location or "").lower()
+    for code, name in _COUNTRY_CODES.items():
+        if re.search(rf"(^|,\s*){code}$", loc):
+            return name
+    for name, rx in _COUNTRY_WORDS:
+        if re.search(rx, loc):
+            return name
+    return ""
+
+
 def recruiter_search_url(company: str) -> str:
     return "https://www.linkedin.com/search/results/people/?keywords=" + quote_plus(f"{company} HR recruiter")
 
@@ -103,6 +128,7 @@ def run(jobs, f):
                 continue
 
         enrich(j)
+        j.country = j.country or country_of(j.location)
         body = f"{j.description} {j.location}"
         j.score = sum(3 * w if rx.search(j.title) else (w if rx.search(body) else 0) for rx, w in pri)
         j.score += 2 if (j.emails or j.phones) else 0

@@ -1,0 +1,110 @@
+"""Gemini match scoring: rates each job 0-100 against your profile/CV."""
+import json
+import logging
+import os
+import re
+import time
+
+import requests
+
+log = logging.getLogger("radar")
+API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+MODELS = [m for m in (os.getenv("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash") if m]
+BATCH = 8
+
+
+def enabled() -> bool:
+    return bool(os.getenv("GEMINI_API_KEY"))
+
+
+def _generate(prompt: str) -> str:
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+    last = ""
+    for model in MODELS:
+        for attempt in range(3):
+            try:
+                r = requests.post(API.format(model=model), json=body, timeout=120,
+                                  headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
+            except requests.RequestException as ex:
+                last = f"network error ({type(ex).__name__})"
+                time.sleep(5)
+                continue
+            if r.status_code == 200:
+                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            last = f"HTTP {r.status_code}: {r.text[:200]}"
+            if r.status_code in (429, 500, 503):
+                time.sleep(15 * (attempt + 1))
+                continue
+            break  # 404 model not found, 400 etc: try next model
+    raise RuntimeError(f"Gemini failed: {last}")
+
+
+def _profile_text(p: dict) -> str:
+    parts = []
+    for k, label in (("headline", "Headline"), ("location", "Based in"), ("experience_years", "Years of experience"),
+                     ("summary", "Summary")):
+        if p.get(k):
+            parts.append(f"{label}: {p[k]}")
+    if p.get("skills"):
+        parts.append("Skills: " + ", ".join(p["skills"]))
+    if p.get("cv_text"):
+        parts.append("CV:\n" + p["cv_text"][:6000])
+    return "\n".join(parts) or "No profile yet. Score on general fit for an early-career operations/lean engineer."
+
+
+PROMPT = """You screen job postings for one candidate. Be strict and realistic, like a senior recruiter.
+
+CANDIDATE
+{profile}
+
+For each job below, return a JSON array with one object per job, same order:
+{{"i": <job number>, "score": <0-100 fit for this candidate>, "reason": "<max 25 words: why it fits or not>",
+ "summary": "<max 20 words: what the role actually is>", "matched": [<up to 5 candidate skills the job wants>],
+ "missing": [<up to 5 requirements the candidate lacks>], "nationality_restricted": <true if only nationals of a
+ specific country may apply, e.g. Omani/Emirati/Saudi nationals only>, "min_experience": <minimum years required or null>}}
+
+Scoring guide: 85+ excellent fit and likely shortlist; 70-84 good; 50-69 partial; below 50 weak.
+Lower the score heavily when experience required is far above the candidate's, or the field is unrelated.
+
+JOBS
+{jobs}"""
+
+
+def score(jobs, profile: dict, limit: int = 80) -> int:
+    """Fills ai_* fields on up to `limit` jobs. Returns number scored."""
+    todo = jobs[:limit]
+    ptext = _profile_text(profile)
+    done = 0
+    for b in range(0, len(todo), BATCH):
+        batch = todo[b:b + BATCH]
+        listing = "\n\n".join(
+            f"[{i}] {j.title} | {j.company} | {j.location}\n{(j.description or '(no description; judge from title)')[:1800]}"
+            for i, j in enumerate(batch))
+        try:
+            raw = _generate(PROMPT.format(profile=ptext, jobs=listing))
+            data = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
+        except (RuntimeError, ValueError) as ex:
+            log.error("AI scoring batch failed: %s", ex)
+            if "HTTP 4" in str(ex) and "429" not in str(ex):
+                break  # bad key / model: stop trying
+            continue
+        for item in data if isinstance(data, list) else []:
+            try:
+                j = batch[int(item["i"])]
+                j.ai_score = max(0, min(100, int(item.get("score", 0))))
+            except (KeyError, ValueError, IndexError, TypeError):
+                continue
+            j.ai_reason = str(item.get("reason") or "")[:300]
+            j.ai_summary = str(item.get("summary") or "")[:300]
+            j.matched_skills = [str(x)[:60] for x in (item.get("matched") or [])][:5]
+            j.missing_skills = [str(x)[:60] for x in (item.get("missing") or [])][:5]
+            j.nationality_restricted = bool(item.get("nationality_restricted"))
+            me = item.get("min_experience")
+            j.min_experience = int(me) if isinstance(me, (int, float)) else None
+            done += 1
+        if b + BATCH < len(todo):
+            time.sleep(4)  # stay inside free-tier rate limits
+    log.info("AI scored %d/%d jobs", done, len(todo))
+    return done

@@ -1,0 +1,73 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Bookmark, BookmarkCheck, EyeOff, ArrowUpRight, MapPin, Building2, Mail, ShieldAlert } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import type { JobListItem, JobStatus } from "@/lib/types";
+import { STATUS_LABEL } from "@/lib/types";
+import { ScoreOrb, Chip } from "@/components/ui";
+import { cn, flagOf, timeAgo } from "@/lib/format";
+
+export function JobRow({ job }: { job: JobListItem }) {
+  const router = useRouter();
+  const [status, setStatus] = useState<JobStatus>(job.status);
+  const [gone, setGone] = useState(false);
+
+  async function update(next: JobStatus) {
+    const prev = status;
+    setStatus(next);
+    if (next === "hidden") setGone(true);
+    const { error } = await createClient().from("jobs").update({ status: next }).eq("id", job.id);
+    if (error) { setStatus(prev); setGone(false); return; }
+    router.refresh();
+  }
+
+  if (gone) return null;
+  const saved = status === "saved";
+
+  return (
+    <li className="glass hover-lift group flex items-center gap-4 rounded-[22px] p-3 pr-3 md:p-4">
+      <ScoreOrb score={job.ai_score} size={52} />
+      <Link href={`/jobs/${job.id}`} className="min-w-0 flex-1">
+        <p className="truncate font-medium md:text-[17px]">{job.title}</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+          {job.company && <span className="flex items-center gap-1.5"><Building2 size={14} />{job.company}</span>}
+          {job.location && <span className="flex items-center gap-1.5"><MapPin size={14} />{flagOf(job.country)} {job.location}</span>}
+          <span className="text-faint">{job.source}, {timeAgo(job.found_at)}</span>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
+          {status !== "new" && <Chip tone="violet">{STATUS_LABEL[status]}</Chip>}
+          {job.emails?.length > 0 && <Chip tone="lagoon"><Mail size={12} />Recruiter email</Chip>}
+          {job.nationality_restricted && <Chip tone="rose"><ShieldAlert size={12} />Nationals only</Chip>}
+          {job.flags?.some((f) => f.includes("scam")) && <Chip tone="rose">Possible scam</Chip>}
+          {job.salary && <Chip>{job.salary}</Chip>}
+        </div>
+      </Link>
+      <div className="flex shrink-0 items-center gap-1">
+        <IconBtn label={saved ? "Unsave" : "Save"} onClick={() => update(saved ? "new" : "saved")} active={saved}>
+          {saved ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}
+        </IconBtn>
+        <IconBtn label="Hide" onClick={() => update("hidden")} className="hidden sm:inline-flex"><EyeOff size={18} /></IconBtn>
+        {job.url && (
+          <a href={job.url} target="_blank" rel="noreferrer" aria-label="Open job posting"
+            className="hidden h-10 w-10 items-center justify-center rounded-full text-muted hover:bg-[var(--glass-strong)] hover:text-ink sm:inline-flex">
+            <ArrowUpRight size={18} />
+          </a>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function IconBtn({ children, label, onClick, active, className }: {
+  children: React.ReactNode; label: string; onClick: () => void; active?: boolean; className?: string;
+}) {
+  return (
+    <button onClick={onClick} aria-label={label} title={label}
+      className={cn("inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-[var(--glass-strong)]",
+        active ? "text-lagoon" : "text-muted hover:text-ink", className)}>
+      {children}
+    </button>
+  );
+}
