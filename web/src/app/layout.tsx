@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   title: { default: "Job Finder", template: "%s · Job Finder" },
   description: "Your personal job search: every new opening, scored by AI against your CV.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "Job Finder", statusBarStyle: "black-translucent" },
 };
 
