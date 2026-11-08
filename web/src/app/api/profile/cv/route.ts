@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/supabase/server";
 import { generateJson } from "@/lib/gemini";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 type Parsed = {
   full_name?: string; headline?: string; email?: string; phone?: string; location?: string; linkedin?: string;
@@ -25,6 +25,13 @@ export async function POST(req: Request) {
   const { error: upErr } = await supabase.storage.from("cv").upload(path, bytes, { contentType: "application/pdf", upsert: true });
   if (upErr) return NextResponse.json({ error: `Upload failed: ${upErr.message}` }, { status: 500 });
 
+  // Link the file to the profile straight away, so it's attached to applications even if AI reading fails.
+  const { data: old } = await supabase.from("profile").select("cv_path").eq("id", 1).maybeSingle();
+  const { error: linkErr } = await supabase.from("profile")
+    .update({ cv_path: path, cv_file_name: file.name, updated_at: new Date().toISOString() }).eq("id", 1);
+  if (linkErr) return NextResponse.json({ error: `Couldn't save the CV to your profile: ${linkErr.message}` }, { status: 500 });
+  if (old?.cv_path && old.cv_path !== path) await supabase.storage.from("cv").remove([old.cv_path]);
+
   let parsed: Parsed = {};
   try {
     parsed = await generateJson<Parsed>([
@@ -36,20 +43,19 @@ export async function POST(req: Request) {
  "cv_text": "<the full CV as clean plain text>"}` },
     ], 0.1);
   } catch (e) {
-    await supabase.from("profile").update({ cv_path: path, cv_file_name: file.name, updated_at: new Date().toISOString() }).eq("id", 1);
-    return NextResponse.json({ error: `CV saved, but AI couldn't read it: ${e instanceof Error ? e.message : "unknown error"}` }, { status: 502 });
+    const { data: saved } = await supabase.from("profile").select("*").eq("id", 1).single();
+    return NextResponse.json({ profile: saved, error: `CV saved, but AI couldn't read it: ${e instanceof Error ? e.message : "unknown error"}` }, { status: 502 });
   }
 
-  const { data: old } = await supabase.from("profile").select("cv_path").eq("id", 1).maybeSingle();
-  const update = {
-    full_name: parsed.full_name || null, headline: parsed.headline || null, email: parsed.email || null,
-    phone: parsed.phone || null, location: parsed.location || null, linkedin: parsed.linkedin || null,
-    summary: parsed.summary || null, skills: (parsed.skills ?? []).map(String).slice(0, 25),
-    experience_years: typeof parsed.experience_years === "number" ? parsed.experience_years : null,
-    cv_text: parsed.cv_text || null, cv_path: path, cv_file_name: file.name, updated_at: new Date().toISOString(),
-  };
+  // Only fill in what the CV actually contains; keep anything you've already typed for the rest.
+  const update: Record<string, unknown> = { cv_path: path, cv_file_name: file.name, updated_at: new Date().toISOString() };
+  for (const k of ["full_name", "headline", "email", "phone", "location", "linkedin", "summary", "cv_text"] as const) {
+    if (typeof parsed[k] === "string" && parsed[k]!.trim()) update[k] = parsed[k]!.trim();
+  }
+  const skills = (parsed.skills ?? []).map(String).filter(Boolean).slice(0, 25);
+  if (skills.length) update.skills = skills;
+  if (typeof parsed.experience_years === "number") update.experience_years = parsed.experience_years;
   const { data, error } = await supabase.from("profile").update(update).eq("id", 1).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (old?.cv_path && old.cv_path !== path) await supabase.storage.from("cv").remove([old.cv_path]);
   return NextResponse.json({ profile: data });
 }

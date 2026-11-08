@@ -42,11 +42,11 @@ export function ProfileForm({ initial, unscored, aiReady }: { initial: Profile; 
 
   async function rescore(mode: "unscored" | "recent") {
     setScore((s) => ({ ...s, busy: true, msg: "" }));
-    let total = 0, left = 0;
+    let total = 0, left = score.left;
     for (let round = 0; round < (mode === "unscored" ? 6 : 1); round++) {
       const res = await fetch("/api/ai/score", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setScore({ busy: false, left, msg: data.error ?? "Scoring failed." }); return; }
+      if (!res.ok) { setScore((s) => ({ ...s, busy: false, msg: data.error ?? "Scoring failed." })); return; }
       total += data.scored; left = data.remaining;
       setScore({ busy: true, left, msg: `Scored ${total} so far…` });
       if (!data.scored || !left) break;

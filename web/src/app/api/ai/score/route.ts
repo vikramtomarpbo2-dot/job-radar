@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/supabase/server";
 import { SCORE_PROMPT, generateJson, profileText } from "@/lib/gemini";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 const MAX = 16;
 
 type ScoreItem = {
