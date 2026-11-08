@@ -33,7 +33,7 @@ export default async function Dashboard() {
       <div className="space-y-6">
         <Header s={s} name={firstName} />
         <Empty title="No jobs yet">
-          The first scan runs every morning at 8:00 Oman time. You can also start one from GitHub Actions.
+          Scans run every hour, with the full scan at 8:00 Oman time. You can also start one from GitHub Actions.
         </Empty>
       </div>
     );
@@ -259,7 +259,7 @@ function ScoreBands({ bands }: { bands: Stats["score_bands"] }) {
 }
 
 function LastRun({ run }: { run: Stats["last_run"] }) {
-  if (!run) return <p className="text-sm text-muted">No scan recorded yet. The next one runs at 8:00 Oman time.</p>;
+  if (!run) return <p className="text-sm text-muted">No scan recorded yet. Scans run every hour.</p>;
   return (
     <div className="text-sm">
       <p className="flex items-center gap-2 text-muted"><Clock size={15} /> {timeAgo(run.started_at)}</p>

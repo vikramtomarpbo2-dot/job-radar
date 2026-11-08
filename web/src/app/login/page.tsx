@@ -39,7 +39,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
         <div className="relative z-10 max-w-[560px]">
           <p className="reveal flex items-center gap-2.5 text-sm text-muted" style={{ "--d": 1 } as React.CSSProperties}>
-            <span className="live-dot" /> Scanning Oman, the Gulf and India every morning
+            <span className="live-dot" /> Scanning Oman, the Gulf and India every hour
           </p>
           <h1 className="reveal hero-text font-display mt-5 text-[3.4rem] leading-[0.98] md:text-[5.2rem]" style={{ "--d": 2 } as React.CSSProperties}>
             Every new opening, <span className="serif-italic">ranked for you</span>

@@ -22,7 +22,7 @@ function SyncPill({ scan, className }: { scan: LastScan; className?: string }) {
   useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(id); }, []);
   const label = scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan";
   return (
-    <span title={scan ? `Last scan ${new Date(scan.at).toLocaleString()}${scan.errors ? ` · ${scan.errors} source error(s)` : ""}. Scans run at 8 AM and 6 PM Oman time.` : undefined}
+    <span title={scan ? `Last scan ${new Date(scan.at).toLocaleString()}${scan.errors ? ` · ${scan.errors} source error(s)` : ""}. Scans run every hour; the full scan is at 8 AM Oman time.` : undefined}
       className={cn("glass-flat inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-xs text-muted", className)}>
       <span className={cn("live-dot", scan?.errors ? "live-dot-warn" : "")} />
       <span suppressHydrationWarning>{label}</span>
