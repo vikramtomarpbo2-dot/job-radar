@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Settings } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
 import { SettingsForm } from "./settings-form";
+import { PasswordForm } from "./password-form";
 
 export const metadata = { title: "Settings" };
 
@@ -19,6 +20,7 @@ export default async function SettingsPage() {
         <p className="mt-1 text-muted">What to search for, how to apply and when to alert you. Changes apply from the next scan.</p>
       </header>
       <SettingsForm initial={data as Settings} status={status} />
+      <div className="max-w-xl"><PasswordForm /></div>
     </div>
   );
 }
