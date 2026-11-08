@@ -6,21 +6,25 @@ import type { ApplyKit, Job } from "@/lib/types";
 import { Panel, PanelTitle, ScoreOrb, Chip, btn } from "@/components/ui";
 import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo } from "@/lib/format";
 import { aiConfigured } from "@/lib/gemini";
-import { StatusControl, NotesBox, ScoreButton, CopyButton } from "./job-actions";
+import { StatusControl, NotesBox, ScoreButton, CopyButton, InterviewBox } from "./job-actions";
 import { KitPanel } from "./kit-panel";
 
-export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function JobPage({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }>;
+}) {
+  const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const supabase = await createClient();
   const [{ data: job }, { data: kit }, { data: profile }] = await Promise.all([
     supabase.from("jobs").select("*").eq("id", id).maybeSingle(),
     supabase.from("apply_kits").select("*").eq("job_id", id).maybeSingle(),
-    supabase.from("profile").select("cv_path,cv_file_name,full_name").eq("id", 1).maybeSingle(),
+    supabase.from("profile").select("cv_path,cv_file_name,full_name,cv_text").eq("id", 1).maybeSingle(),
   ]);
   if (!job) notFound();
   const j = job as Job;
   const mailReady = Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+  // eslint-disable-next-line react-hooks/purity -- server component, rendered per request
+  const appliedDays = j.applied_at ? Math.floor((Date.now() - new Date(j.applied_at).getTime()) / 86400000) : null;
 
   return (
     <div className="space-y-6">
@@ -36,7 +40,8 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
               {j.company && <Chip><Building2 size={13} />{j.company}</Chip>}
               {j.location && <Chip><MapPin size={13} />{flagOf(j.country)} {j.location}</Chip>}
               {j.posted && <Chip><CalendarDays size={13} />Posted {shortDate(j.posted)}</Chip>}
-              {j.salary && <Chip tone="amber"><Banknote size={13} />{j.salary}</Chip>}
+              {j.salary ? <Chip tone="amber"><Banknote size={13} />{j.salary}</Chip>
+                : j.ai_salary ? <Chip tone="amber"><Banknote size={13} />{j.ai_salary} <span className="opacity-70">(AI estimate)</span></Chip> : null}
               <Chip>Found {timeAgo(j.found_at)} via {j.source}</Chip>
             </div>
             {j.ai_summary && <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-muted">{j.ai_summary}</p>}
@@ -54,8 +59,9 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
-          <KitPanel jobId={j.id} initialKit={kit as ApplyKit | null} recruiterEmail={j.emails[0] ?? ""}
-            aiReady={aiConfigured()} mailReady={mailReady} hasCv={Boolean(profile?.cv_path)} />
+          <KitPanel jobId={j.id} company={j.company} initialKit={kit as ApplyKit | null} initialTab={tab} recruiterEmail={j.emails[0] ?? ""}
+            aiReady={aiConfigured()} mailReady={mailReady} hasCv={Boolean(profile?.cv_path)} hasCvText={Boolean(profile?.cv_text)}
+            appliedDays={appliedDays} />
 
           <Panel className="p-5 md:p-6">
             <details className="group" open={!kit}>
@@ -116,6 +122,12 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 <UserRound size={16} /> Find {j.company} recruiters on LinkedIn
               </a>
             )}
+          </Panel>
+
+          <Panel className="p-5 md:p-6">
+            <PanelTitle>Interview</PanelTitle>
+            <InterviewBox job={{ id: j.id, title: j.title, company: j.company, location: j.location, status: j.status,
+              interview_at: j.interview_at, interview_note: j.interview_note }} />
           </Panel>
 
           <Panel className="p-5 md:p-6">

@@ -7,7 +7,7 @@ const MAX = 8; // one AI call per request keeps each request well inside the tim
 
 type ScoreItem = {
   i: number; score: number; reason?: string; summary?: string; matched?: string[]; missing?: string[];
-  nationality_restricted?: boolean; min_experience?: number | null;
+  nationality_restricted?: boolean; min_experience?: number | null; salary?: string;
 };
 
 /** Body: { ids: string[] } to score specific jobs, or { mode: "unscored" | "recent" } for a batch. */
@@ -42,6 +42,7 @@ export async function POST(req: Request) {
           missing_skills: (it.missing ?? []).slice(0, 5),
           nationality_restricted: Boolean(it.nationality_restricted),
           min_experience: typeof it.min_experience === "number" ? Math.round(it.min_experience) : null,
+          ai_salary: it.salary ? String(it.salary).slice(0, 60) : null,
         }).eq("id", job.id);
         scored++;
       }

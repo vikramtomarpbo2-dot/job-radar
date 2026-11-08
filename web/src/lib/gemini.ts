@@ -99,7 +99,8 @@ CANDIDATE
 For each job return a JSON array with one object per job, same order:
 {"i": <job number>, "score": <0-100 fit>, "reason": "<max 25 words>", "summary": "<max 20 words: what the role is>",
  "matched": [<up to 5 candidate skills the job wants>], "missing": [<up to 5 requirements the candidate lacks>],
- "nationality_restricted": <true if only nationals of a specific country may apply>, "min_experience": <years or null>}
+ "nationality_restricted": <true if only nationals of a specific country may apply>, "min_experience": <years or null>,
+ "salary": "<pay stated in the posting, else a realistic estimate for this role, level and city in local currency, prefixed with ~, e.g. '~OMR 700-1,000/month' or '~INR 6-9 LPA'>"}
 
 Scoring guide: 85+ excellent, 70-84 good, 50-69 partial, below 50 weak. Lower the score heavily when the
 experience required is far above the candidate's or the field is unrelated.

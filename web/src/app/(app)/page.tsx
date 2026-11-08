@@ -1,24 +1,27 @@
 import Link from "next/link";
-import { ArrowUpRight, MapPin, Building2, TriangleAlert, Sparkles, Clock, Inbox, Bookmark, Send, MessagesSquare, Trophy } from "lucide-react";
+import { ArrowUpRight, MapPin, Building2, TriangleAlert, Sparkles, Clock, Inbox, Bookmark, Send, MessagesSquare, Trophy, CalendarClock, Mic } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { LIST_COLUMNS, type JobListItem, type Stats } from "@/lib/types";
 import { Panel, PanelTitle, ScoreOrb, Chip, btn, Empty, PillButtonInner } from "@/components/ui";
 import { StationScene } from "@/components/station-scene";
 import { StepCards } from "@/components/step-cards";
 import { CountUp } from "@/components/count-up";
-import { cn, flagOf, greeting, scoreTone, scoreWord, shortDate, timeAgo } from "@/lib/format";
+import { cn, dateTime, flagOf, greeting, scoreTone, scoreWord, shortDate, timeAgo } from "@/lib/format";
 
 export const metadata = { title: "Dashboard" };
 
 export default async function Dashboard() {
   const supabase = await createClient();
-  const [{ data: stats }, { data: top }, { data: prof }] = await Promise.all([
+  const [{ data: stats }, { data: top }, { data: prof }, { data: upcoming }] = await Promise.all([
     supabase.rpc("dashboard_stats"),
     supabase.from("jobs").select(LIST_COLUMNS + ",ai_reason")
       .in("status", ["new", "saved"]).eq("nationality_restricted", false)
       .order("ai_score", { ascending: false, nullsFirst: false }).order("keyword_score", { ascending: false })
       .limit(7),
     supabase.from("profile").select("full_name").eq("id", 1).maybeSingle(),
+    supabase.from("jobs").select("id,title,company,interview_at,interview_note")
+      // eslint-disable-next-line react-hooks/purity -- server component, rendered per request
+      .gte("interview_at", new Date(Date.now() - 2 * 3600e3).toISOString()).order("interview_at").limit(3),
   ]);
   const firstName = (prof?.full_name ?? "").split(" ")[0];
   const s = stats as Stats | null;
@@ -46,10 +49,10 @@ export default async function Dashboard() {
         <StationScene cards={orbitCards}
           className="scene-fade pointer-events-none order-first -mx-4 h-[34vh] min-h-[240px] md:-mx-8 lg:absolute lg:right-[calc(50%-50vw)] lg:top-0 lg:bottom-[-20px] lg:left-[33%] lg:order-none lg:mx-0 lg:h-auto" />
         <div className="relative z-10 max-w-[620px] pb-2">
-          <p className="reveal flex items-center gap-2.5 text-sm text-muted" style={{ "--d": 1 } as React.CSSProperties}>
-            <span className="live-dot" /> {greeting()}{firstName ? `, ${firstName}` : ""}. Last scan {timeAgo(s.last_run?.started_at) || "pending"}
+          <p className="reveal hero-text font-display text-[2.5rem] leading-[1] md:text-[3.6rem]" style={{ "--d": 1 } as React.CSSProperties}>
+            {greeting()}{firstName ? <>, <span className="serif-italic">{firstName}</span></> : ""}.
           </p>
-          <h1 className="reveal hero-text font-display mt-4 text-[3.3rem] leading-[0.98] md:text-[5rem]" style={{ "--d": 2 } as React.CSSProperties}>
+          <h1 className="reveal hero-text font-display mt-2 text-[3.3rem] leading-[0.98] md:text-[5rem]" style={{ "--d": 2 } as React.CSSProperties}>
             {s.new_today ? <><CountUp value={s.new_today} /> new roles <span className="serif-italic">today</span></>
               : <>Your search, <span className="serif-italic">at a glance</span></>}
           </h1>
@@ -71,6 +74,25 @@ export default async function Dashboard() {
         { icon: <MessagesSquare size={18} />, label: "Interviewing", value: s.status.interview ?? 0, href: "/tracker" },
         { icon: <Trophy size={18} />, label: "Offers", value: s.status.offer ?? 0, href: "/tracker" },
       ]} />
+
+      {(upcoming ?? []).length > 0 && (
+        <Panel className="p-4 md:p-5">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+            <p className="flex items-center gap-2 font-display text-[24px] leading-none"><CalendarClock size={20} className="text-lagoon" /> Upcoming interviews</p>
+            <ul className="flex flex-1 flex-col gap-2 md:flex-row md:justify-end">
+              {upcoming!.map((iv) => (
+                <li key={iv.id}>
+                  <Link href={`/jobs/${iv.id}/interview`} className="glass-flat hover-lift flex items-center gap-3 rounded-2xl px-3 py-2">
+                    <span className="min-w-0"><span className="block max-w-[260px] truncate text-sm font-medium">{iv.title}{iv.company && `, ${iv.company}`}</span>
+                      <span className="block text-xs text-muted">{dateTime(iv.interview_at as string)}</span></span>
+                    <span className="flex items-center gap-1 text-xs text-lagoon"><Mic size={13} /> Practise</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Panel>
+      )}
 
       {best && (
         <Panel strong className="reveal relative overflow-hidden p-6 md:p-8">

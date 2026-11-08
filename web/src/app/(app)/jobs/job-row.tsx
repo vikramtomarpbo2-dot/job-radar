@@ -41,7 +41,7 @@ export function JobRow({ job }: { job: JobListItem }) {
           {job.emails?.length > 0 && <Chip tone="lagoon"><Mail size={12} />Recruiter email</Chip>}
           {job.nationality_restricted && <Chip tone="rose"><ShieldAlert size={12} />Nationals only</Chip>}
           {job.flags?.some((f) => f.includes("scam")) && <Chip tone="rose">Possible scam</Chip>}
-          {job.salary && <Chip>{job.salary}</Chip>}
+          {job.salary ? <Chip>{job.salary}</Chip> : job.ai_salary ? <Chip><span title="AI estimate">{job.ai_salary}</span><span className="text-faint">est.</span></Chip> : null}
         </div>
       </Link>
       <div className="flex shrink-0 items-center gap-1">

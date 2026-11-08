@@ -22,6 +22,7 @@ export function StationScene({ cards, className }: { cards: StationCard[]; class
     (async () => {
       const THREE = await import("three");
       const { RoundedBoxGeometry } = await import("three/examples/jsm/geometries/RoundedBoxGeometry.js");
+      await document.fonts?.ready.catch(() => undefined);
       if (disposed) return;
 
       let renderer: import("three").WebGLRenderer;
@@ -157,6 +158,78 @@ export function StationScene({ cards, className }: { cards: StationCard[]; class
         station.add(pl);
       }
 
+      // --- life around the station ------------------------------------------------------------
+      const DECK = 0.17; // top of the platform
+      const skin = mat(0xe3b994, 0.7), shirt = mat(0x2f6f5a, 0.7), trousers = mat(0x2a3330, 0.8), hair = mat(0x2d2622, 0.9);
+      const leaf = mat(0x6b9a68, 0.8), leafDeep = mat(0x4f7d55, 0.8), pot = mat(0xc77b52, 0.75), bark = mat(0x7a5a43, 0.9);
+      const capsule = (r: number, len: number, m: import("three").Material) => {
+        const c = new THREE.Mesh(own(new THREE.CapsuleGeometry(r, len, 6, 14)), m);
+        c.castShadow = true; return c;
+      };
+
+      // a job seeker pacing in front of the lit window, briefcase in hand
+      const walker = new THREE.Group();
+      walker.position.set(0.3, DECK, 1.32);
+      const limb = (r: number, len: number, m: import("three").Material, x: number, y: number) => {
+        const pivot = new THREE.Group(); pivot.position.set(x, y, 0);
+        const c = capsule(r, len, m); c.position.y = -(len / 2 + r * 0.6); pivot.add(c);
+        walker.add(pivot); return pivot;
+      };
+      const legL = limb(0.052, 0.24, trousers, -0.06, 0.36), legR = limb(0.052, 0.24, trousers, 0.06, 0.36);
+      const torso = capsule(0.105, 0.2, shirt); torso.position.y = 0.53; walker.add(torso);
+      const head = new THREE.Mesh(own(new THREE.SphereGeometry(0.095, 24, 18)), skin); head.position.y = 0.8; head.castShadow = true; walker.add(head);
+      const cap = new THREE.Mesh(own(new THREE.SphereGeometry(0.1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55)), hair);
+      cap.position.y = 0.815; cap.rotation.x = -0.25; walker.add(cap);
+      const armL = limb(0.034, 0.2, shirt, -0.145, 0.66), armR = limb(0.034, 0.2, shirt, 0.145, 0.66);
+      const bag = box(0.17, 0.12, 0.05, 0.02, frame, 0, -0.33, 0); armR.add(bag);
+      station.add(walker);
+      const walk = { x: 0.3, dir: 1, face: Math.PI / 2, pause: 0 };
+
+      // potted plants and a small tree that sway in the breeze
+      const plants: { g: import("three").Group; phase: number; amp: number }[] = [];
+      const plant = (x: number, y: number, z: number, scale = 1) => {
+        const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(scale);
+        const p = new THREE.Mesh(own(new THREE.CylinderGeometry(0.13, 0.095, 0.2, 20)), pot);
+        p.position.y = 0.1; p.castShadow = true; g.add(p);
+        const crown = new THREE.Group(); crown.position.y = 0.2; g.add(crown);
+        for (let k = 0; k < 7; k++) {
+          const l = new THREE.Mesh(own(new THREE.SphereGeometry(0.06, 12, 10)), k % 2 ? leaf : leafDeep);
+          const a = (k / 7) * Math.PI * 2;
+          l.scale.set(0.75, 3.4, 0.75);
+          l.position.set(Math.cos(a) * 0.06, 0.17, Math.sin(a) * 0.06);
+          l.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
+          l.castShadow = true; crown.add(l);
+        }
+        station.add(g); plants.push({ g: crown, phase: x * 1.7 + z, amp: 0.09 });
+      };
+      plant(-1.55, DECK, 1.2);
+      plant(-0.55, 2.47, 0.66, 0.9);
+      plant(0.4, 2.47, 0.7, 1.15);
+      const tree = new THREE.Group(); tree.position.set(2.48, DECK, 1.18); tree.scale.setScalar(0.9);
+      const trunk = new THREE.Mesh(own(new THREE.CylinderGeometry(0.05, 0.07, 0.75, 10)), bark);
+      trunk.position.y = 0.37; trunk.castShadow = true; tree.add(trunk);
+      const canopy = new THREE.Group(); canopy.position.y = 0.72; tree.add(canopy);
+      for (const [cx, cy, cz, r, m] of [[0, 0.18, 0, 0.36, leaf], [0.2, 0.02, 0.1, 0.24, leafDeep], [-0.18, 0.05, -0.08, 0.26, leafDeep], [0.02, 0.45, 0.02, 0.22, leaf]] as const) {
+        const b = new THREE.Mesh(own(new THREE.IcosahedronGeometry(r, 2)), m); b.position.set(cx, cy, cz); b.castShadow = true; canopy.add(b);
+      }
+      station.add(tree); plants.push({ g: canopy, phase: 0.8, amp: 0.05 });
+
+      // delivery drone circling with a letter
+      const drone = new THREE.Group();
+      const droneBody = box(0.32, 0.09, 0.32, 0.04, clay); drone.add(droneBody);
+      const rotors: import("three").Mesh[] = [];
+      const rotorMat = own(new THREE.MeshStandardMaterial({ color: 0x2f3a35, roughness: 0.4, transparent: true, opacity: 0.55 }));
+      for (const [ax, az] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const arm = box(0.26, 0.03, 0.03, 0.01, frame, ax * 0.12, 0.02, az * 0.12); arm.rotation.y = ax * az > 0 ? -Math.PI / 4 : Math.PI / 4; drone.add(arm);
+        const r = new THREE.Mesh(own(new THREE.CylinderGeometry(0.11, 0.11, 0.008, 20)), rotorMat);
+        r.position.set(ax * 0.21, 0.06, az * 0.21); drone.add(r); rotors.push(r);
+      }
+      const droneLight = new THREE.Mesh(own(new THREE.SphereGeometry(0.03, 10, 10)), tip); droneLight.position.set(0, -0.04, 0.17); drone.add(droneLight);
+      const letter = box(0.22, 0.15, 0.025, 0.01, own(new THREE.MeshStandardMaterial({ color: 0xfbfaf5, roughness: 0.6 })), 0, -0.2, 0);
+      const seal = new THREE.Mesh(own(new THREE.CircleGeometry(0.03, 16)), tip); seal.position.set(0, 0, 0.014); letter.add(seal);
+      drone.add(letter);
+      scene.add(drone);
+
       // soft halo sprites stand in for bloom
       const halo = (() => {
         const c = document.createElement("canvas"); c.width = c.height = 128;
@@ -204,36 +277,47 @@ export function StationScene({ cards, className }: { cards: StationCard[]; class
       // orbiting job cards
       const font = getComputedStyle(document.body).fontFamily;
       const cardTex = (c: StationCard) => {
-        const cv = document.createElement("canvas"); cv.width = 640; cv.height = 220;
+        const W = 1024, H = 360, pad = 22;
+        const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
         const g = cv.getContext("2d")!;
-        g.fillStyle = "rgba(250,251,248,0.94)";
-        g.beginPath(); g.roundRect(6, 6, 628, 208, 44); g.fill();
-        g.strokeStyle = "rgba(255,255,255,1)"; g.lineWidth = 3; g.stroke();
-        const tone = c.score >= 75 ? "#2c6a52" : c.score >= 50 ? "#b8661a" : "#a9432c";
-        g.lineWidth = 14; g.strokeStyle = "rgba(22,32,28,0.10)";
-        g.beginPath(); g.arc(112, 110, 58, 0, Math.PI * 2); g.stroke();
+        g.shadowColor = "rgba(22,32,28,0.28)"; g.shadowBlur = 26; g.shadowOffsetY = 10;
+        g.fillStyle = "#fbfcf9";
+        g.beginPath(); g.roundRect(pad, pad - 6, W - pad * 2, H - pad * 2, 64); g.fill();
+        g.shadowColor = "transparent";
+        g.strokeStyle = "rgba(255,255,255,1)"; g.lineWidth = 4; g.stroke();
+        const tone = c.score >= 75 ? "#1f6b4f" : c.score >= 50 ? "#b25c10" : "#a3391f";
+        const cx = 178, cy = H / 2 - 6, R = 92;
+        g.fillStyle = c.score >= 75 ? "#e3f1ea" : c.score >= 50 ? "#fbeedd" : "#f8e3dc";
+        g.beginPath(); g.arc(cx, cy, R + 12, 0, Math.PI * 2); g.fill();
+        g.lineWidth = 20; g.strokeStyle = "rgba(22,32,28,0.10)";
+        g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
         g.strokeStyle = tone; g.lineCap = "round";
-        g.beginPath(); g.arc(112, 110, 58, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * c.score) / 100); g.stroke();
+        g.beginPath(); g.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * c.score) / 100); g.stroke();
         g.fillStyle = tone; g.textAlign = "center"; g.textBaseline = "middle";
-        g.font = `600 46px ${font}`; g.fillText(String(c.score), 112, 112);
-        g.textAlign = "left"; g.fillStyle = "#16201c";
-        g.font = `600 38px ${font}`;
+        g.font = `700 76px ${font}`; g.fillText(String(c.score), cx, cy + 3);
+        g.textAlign = "left"; g.textBaseline = "alphabetic";
+        const x = 318, maxW = W - x - 60;
+        g.fillStyle = "#101814"; g.font = `650 58px ${font}`;
         let t = c.title;
-        while (g.measureText(t).width > 430 && t.length > 4) t = t.slice(0, -2);
+        while (g.measureText(t).width > maxW && t.length > 4) t = t.slice(0, -2);
         if (t !== c.title) t = t.trimEnd() + "…";
-        g.fillText(t, 196, 88);
-        g.fillStyle = "#43524a"; g.font = `400 32px ${font}`;
-        g.fillText(c.city, 196, 140);
+        g.fillText(t, x, cy - 14);
+        g.fillStyle = "#3b4a43"; g.font = `500 44px ${font}`;
+        let city = c.city;
+        while (g.measureText(city).width > maxW && city.length > 4) city = city.slice(0, -2);
+        g.fillText(city === c.city ? city : city.trimEnd() + "…", x, cy + 54);
+        g.fillStyle = tone; g.font = `650 32px ${font}`;
+        g.fillText(c.score >= 75 ? "STRONG MATCH" : c.score >= 50 ? "GOOD MATCH" : "MATCH", x, cy - 88);
         const tex = own(new THREE.CanvasTexture(cv));
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
         return tex;
       };
+      const cardScale = { v: el.clientWidth / Math.max(1, el.clientHeight) < 1.05 ? 1.2 : 1 };
       const orbit = cards.slice(0, 4).map((c, i, arr) => {
         // cards float above the building: never clipped by walls or mullions
-        const sp = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: cardTex(c), transparent: true, depthTest: false, depthWrite: false })));
+        const sp = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: cardTex(c), transparent: true, depthTest: false, depthWrite: false, toneMapped: false })));
         sp.renderOrder = 10 + i;
-        sp.scale.set(2.3, 0.79, 1);
+        sp.scale.set(2.6 * cardScale.v, 0.91 * cardScale.v, 1);
         scene.add(sp);
         return { sp, phase: (i / Math.max(1, arr.length)) * Math.PI * 2 + 0.4, h: 0.7 + (i % 2) * 1.7, r: 2.9 + (i % 2) * 0.25 };
       });
@@ -256,6 +340,8 @@ export function StationScene({ cards, className }: { cards: StationCard[]; class
         const narrow = w / h < 1.05;
         camera.zoom = narrow ? 0.8 : 1.08;
         camera.updateProjectionMatrix();
+        cardScale.v = narrow ? 1.2 : 1;
+        orbit.forEach((o) => o.sp.scale.set(2.6 * cardScale.v, 0.91 * cardScale.v, 1));
       };
       const ro = new ResizeObserver(resize);
       ro.observe(el);
@@ -285,6 +371,32 @@ export function StationScene({ cards, className }: { cards: StationCard[]; class
           (tip as import("three").MeshStandardMaterial).emissiveIntensity = 1.2 + Math.max(0, Math.sin(t * 3)) * 2.2;
         } else {
           station.rotation.y = -0.18;
+        }
+        // walker paces, pausing at each end to turn
+        if (!reduce) {
+          if (walk.pause > 0) walk.pause -= dt;
+          else {
+            walk.x += walk.dir * dt * 0.42;
+            if (walk.x > 1.75 || walk.x < 0.2) { walk.dir *= -1; walk.pause = 1.1; walk.x = Math.min(1.75, Math.max(0.2, walk.x)); }
+          }
+          const target = walk.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+          walk.face += (target - walk.face) * Math.min(1, dt * 5);
+          walker.position.x = walk.x;
+          walker.rotation.y = walk.face;
+          const moving = walk.pause > 0 ? 0 : 1;
+          const sw = Math.sin(t * 7.5) * 0.55 * moving;
+          legL.rotation.x = sw; legR.rotation.x = -sw;
+          armL.rotation.x = -sw * 0.8; armR.rotation.x = sw * 0.35;
+          walker.position.y = DECK + Math.abs(Math.cos(t * 7.5)) * 0.018 * moving;
+          head.rotation.y = walk.pause > 0 ? Math.sin(t * 2) * 0.5 : 0;
+          plants.forEach((p) => { p.g.rotation.z = Math.sin(t * 1.3 + p.phase) * p.amp; p.g.rotation.x = Math.sin(t * 0.9 + p.phase) * p.amp * 0.5; });
+          const da = t * 0.32;
+          drone.position.set(Math.cos(da) * 3.6, 3.15 + Math.sin(t * 0.8) * 0.2, Math.sin(da) * 2.4);
+          drone.rotation.set(0.12, -da, Math.sin(t * 0.8) * 0.05);
+          rotors.forEach((r) => { r.rotation.y += dt * 40; });
+          letter.rotation.z = Math.sin(t * 1.6) * 0.12;
+        } else {
+          drone.position.set(-2.6, 3.4, 1.6);
         }
         orbit.forEach((o, i) => {
           const a = o.phase + (reduce ? 0.6 : t * 0.16);

@@ -1,39 +1,52 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Sparkles, LoaderCircle, Send, ArrowUpRight, RefreshCw, CircleCheck } from "lucide-react";
+import { Sparkles, LoaderCircle, Send, ArrowUpRight, RefreshCw, CircleCheck, FileText, UserRound, Users, Mic } from "lucide-react";
 import type { ApplyKit } from "@/lib/types";
-import { Panel, btn } from "@/components/ui";
-import { cn, gmailComposeUrl } from "@/lib/format";
+import { Panel, Chip, btn } from "@/components/ui";
+import { cn, gmailComposeUrl, recruiterSearchUrl } from "@/lib/format";
 import { CopyButton } from "./job-actions";
 
 const TABS = [
-  { k: "email", l: "Email" }, { k: "letter", l: "Cover letter" }, { k: "cv", l: "CV bullets" },
+  { k: "email", l: "Email" }, { k: "letter", l: "Cover letter" }, { k: "cv", l: "Tailored CV" },
+  { k: "form", l: "Form answers" }, { k: "outreach", l: "Outreach" }, { k: "followup", l: "Follow-up" },
   { k: "prep", l: "Interview prep" }, { k: "company", l: "Company" },
 ] as const;
-type Tab = (typeof TABS)[number]["k"];
+export type KitTab = (typeof TABS)[number]["k"];
+type Extra = "cv" | "outreach" | "followup" | "form";
 
-export function KitPanel({ jobId, initialKit, recruiterEmail, aiReady, mailReady, hasCv }: {
-  jobId: string; initialKit: ApplyKit | null; recruiterEmail: string; aiReady: boolean; mailReady: boolean; hasCv: boolean;
+export function KitPanel({ jobId, company, initialKit, initialTab, recruiterEmail, aiReady, mailReady, hasCv, hasCvText, appliedDays }: {
+  jobId: string; company: string; initialKit: ApplyKit | null; initialTab?: string; recruiterEmail: string;
+  aiReady: boolean; mailReady: boolean; hasCv: boolean; hasCvText: boolean; appliedDays: number | null;
 }) {
   const router = useRouter();
   const [kit, setKit] = useState(initialKit);
-  const [tab, setTab] = useState<Tab>("email");
-  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<KitTab>(TABS.some((t) => t.k === initialTab) ? (initialTab as KitTab) : "email");
+  const [busy, setBusy] = useState<"" | "kit" | Extra>("");
   const [err, setErr] = useState("");
   const [to, setTo] = useState(recruiterEmail);
   const [subject, setSubject] = useState(initialKit?.email_subject ?? "");
   const [body, setBody] = useState(initialKit?.email_body ?? "");
+  const [fuSubject, setFuSubject] = useState(initialKit?.followup?.subject ?? "");
+  const [fuBody, setFuBody] = useState(initialKit?.followup?.body ?? "");
+  const [questions, setQuestions] = useState("");
   const [sendState, setSendState] = useState<"idle" | "sending" | "sent">("idle");
+  const core = Boolean(kit?.email_body || kit?.cover_letter);
 
-  async function generate() {
-    setBusy(true); setErr("");
-    const res = await fetch("/api/ai/kit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId }) });
+  async function post(url: string, payload: object, which: "kit" | Extra) {
+    setBusy(which); setErr("");
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const data = await res.json().catch(() => ({}));
-    setBusy(false);
-    if (!res.ok) { setErr(data.error ?? "Couldn't create the apply kit."); return; }
-    setKit(data.kit); setSubject(data.kit.email_subject ?? ""); setBody(data.kit.email_body ?? "");
+    setBusy("");
+    if (!res.ok) { setErr(data.error ?? "The AI couldn't finish. Try again."); return; }
+    const k = data.kit as ApplyKit;
+    setKit(k);
+    if (which === "kit") { setSubject(k.email_subject ?? ""); setBody(k.email_body ?? ""); }
+    if (which === "followup") { setFuSubject(k.followup?.subject ?? ""); setFuBody(k.followup?.body ?? ""); }
   }
+  const generate = () => post("/api/ai/kit", { jobId }, "kit");
+  const extra = (kind: Extra) => post("/api/ai/extra", { jobId, kind, questions }, kind);
 
   async function send() {
     setSendState("sending"); setErr("");
@@ -45,35 +58,42 @@ export function KitPanel({ jobId, initialKit, recruiterEmail, aiReady, mailReady
     router.refresh();
   }
 
-  if (!kit) {
-    return (
-      <Panel strong className="p-6 md:p-7">
-        <Sparkles className="text-amber" size={26} />
-        <h2 className="mt-3 font-display text-[34px] leading-tight">Apply kit</h2>
-        <p className="mt-2 max-w-xl text-muted">
-          AI writes a recruiter email, a cover letter, CV bullets tailored to this role, likely interview questions and a short company brief, all from your profile.
-        </p>
-        {err && <p className="mt-3 text-sm text-rose" role="alert">{err}</p>}
-        <button onClick={generate} disabled={busy || !aiReady} className={cn(btn.base, btn.primary, "mt-5")}>
-          {busy ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
-          {busy ? "Writing your kit…" : "Create apply kit"}
-        </button>
-        {!aiReady && <p className="mt-3 text-sm text-amber">Add GEMINI_API_KEY in Vercel to turn on AI features.</p>}
-      </Panel>
-    );
-  }
+  const coreCta = (
+    <div className="glass-flat rounded-2xl p-5">
+      <p className="max-w-xl text-muted">
+        AI writes a recruiter email, a cover letter, CV bullets, likely interview questions and a company brief for this role, all from your profile.
+      </p>
+      <button onClick={generate} disabled={!!busy || !aiReady} className={cn(btn.base, btn.primary, "mt-4")}>
+        {busy === "kit" ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
+        {busy === "kit" ? "Writing your kit…" : "Create apply kit"}
+      </button>
+    </div>
+  );
+  const extraCta = (kind: Extra, text: string, label: string, disabled = false) => (
+    <div className="glass-flat rounded-2xl p-5">
+      <p className="max-w-xl text-muted">{text}</p>
+      <button onClick={() => extra(kind)} disabled={!!busy || !aiReady || disabled} className={cn(btn.base, btn.primary, "mt-4")}>
+        {busy === kind ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
+        {busy === kind ? "Writing…" : label}
+      </button>
+    </div>
+  );
+  const rewrite = (kind: "kit" | Extra) => (
+    <button onClick={() => (kind === "kit" ? generate() : extra(kind))} disabled={!!busy}
+      className={cn(btn.base, btn.quiet, "px-0 py-0 text-sm")}>
+      {busy === kind ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />} Rewrite
+    </button>
+  );
 
   return (
     <Panel strong className="p-5 md:p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="font-display text-[30px] leading-tight">Apply kit</h2>
-        <button onClick={generate} disabled={busy} className={cn(btn.base, btn.quiet, "px-0 py-0 text-sm")}>
-          {busy ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />} Rewrite
-        </button>
+        <Link href={`/jobs/${jobId}/interview`} className={cn(btn.base, btn.ghost, "py-2 text-sm")}><Mic size={15} /> Mock interview</Link>
       </div>
-      <div role="tablist" className="glass-flat mb-5 flex gap-1 overflow-x-auto scroll-thin rounded-full p-1">
+      <div role="tablist" aria-label="Apply kit" className="glass-flat mb-5 flex gap-1 overflow-x-auto scroll-thin rounded-full p-1">
         {TABS.map((t) => (
-          <button key={t.k} role="tab" aria-selected={tab === t.k} onClick={() => setTab(t.k)}
+          <button key={t.k} role="tab" aria-selected={tab === t.k} onClick={() => { setTab(t.k); setErr(""); }}
             className={cn("shrink-0 rounded-full px-3.5 py-1.5 text-sm transition-colors",
               tab === t.k ? "bg-[var(--glass-strong)] text-ink shadow-sm" : "text-muted hover:text-ink")}>
             {t.l}
@@ -81,9 +101,11 @@ export function KitPanel({ jobId, initialKit, recruiterEmail, aiReady, mailReady
         ))}
       </div>
       {err && <p className="mb-3 text-sm text-rose" role="alert">{err}</p>}
+      {!aiReady && <p className="mb-3 text-sm text-amber">Add GEMINI_API_KEY in Vercel to turn on AI features.</p>}
 
-      {tab === "email" && (
+      {tab === "email" && (!core ? coreCta : (
         <div className="space-y-3">
+          <div className="flex justify-end">{rewrite("kit")}</div>
           <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr]">
             <input className="field" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recruiter email" aria-label="To" />
             <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" />
@@ -107,32 +129,140 @@ export function KitPanel({ jobId, initialKit, recruiterEmail, aiReady, mailReady
           {!to && <p className="text-sm text-muted">No recruiter email in this posting. Add one, or use the cover letter on the job site.</p>}
           {!mailReady && <p className="text-xs text-faint">Direct sending turns on once Gmail is connected in Settings.</p>}
         </div>
+      ))}
+
+      {tab === "letter" && (!core ? coreCta : (
+        <><div className="mb-2 flex justify-end">{rewrite("kit")}</div><TextBlock text={kit?.cover_letter ?? ""} /></>
+      ))}
+
+      {tab === "cv" && (
+        <div className="space-y-4">
+          {!kit?.tailored_cv ? extraCta("cv",
+            hasCvText ? "AI rewrites your CV for this job: headline, summary, skills and bullets reordered around what the role asks for. Every fact stays true to your CV. You get a clean one-page layout to save as PDF."
+              : "Upload your CV on the Profile page first, then AI can tailor it to this job.",
+            "Tailor my CV", !hasCvText) : (
+            <div className="glass-flat rounded-2xl p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-2xl leading-tight">{kit.tailored_cv.headline || kit.tailored_cv.name}</p>
+                  <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">{kit.tailored_cv.summary}</p>
+                </div>
+                <span className="shrink-0">{rewrite("cv")}</span>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">{kit.tailored_cv.skills.slice(0, 10).map((s) => <Chip key={s} tone="lagoon">{s}</Chip>)}</div>
+              <a href={`/cv/${jobId}`} target="_blank" rel="noreferrer" className={cn(btn.base, btn.primary, "mt-4")}>
+                <FileText size={16} /> Open CV and save as PDF
+              </a>
+            </div>
+          )}
+          {!!kit?.cv_bullets?.length && (
+            <div>
+              <p className="mb-2 text-sm text-muted">Quick bullets to paste</p>
+              <ul className="space-y-2">
+                {kit.cv_bullets.map((b) => (
+                  <li key={b} className="glass-flat flex gap-3 rounded-2xl p-3">
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-lagoon" />
+                    <span className="flex-1 leading-relaxed">{b}</span>
+                    <CopyButton text={b} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
 
-      {tab === "letter" && <TextBlock text={kit.cover_letter ?? ""} />}
-      {tab === "cv" && (
-        <ul className="space-y-2">
-          {kit.cv_bullets.map((b) => (
-            <li key={b} className="glass-flat flex gap-3 rounded-2xl p-3">
-              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-lagoon" />
-              <span className="flex-1 leading-relaxed">{b}</span>
-              <CopyButton text={b} />
-            </li>
+      {tab === "form" && (
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="qs" className="mb-1.5 block text-sm text-muted">Extra questions from the application form (optional, one per line)</label>
+            <textarea id="qs" className="field min-h-20 resize-y" value={questions} onChange={(e) => setQuestions(e.target.value)}
+              placeholder="e.g. Describe your experience with SAP PM" />
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <button onClick={() => extra("form")} disabled={!!busy || !aiReady} className={cn(btn.base, btn.primary)}>
+                {busy === "form" ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                {kit?.form_answers ? "Rewrite answers" : "Write form answers"}
+              </button>
+              <Link href="/profile#autofill" className="text-sm text-muted hover:text-ink">Autofill name, email & phone with one click →</Link>
+            </div>
+          </div>
+          {kit?.form_answers?.map((a) => (
+            <div key={a.question} className="glass-flat rounded-2xl p-4">
+              <div className="flex items-start justify-between gap-3">
+                <p className="font-medium">{a.question}</p><CopyButton text={a.answer} />
+              </div>
+              <p className="mt-1.5 whitespace-pre-line text-[15px] leading-relaxed text-muted">{a.answer}</p>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
-      {tab === "prep" && (
+
+      {tab === "outreach" && (
+        <div className="space-y-4">
+          {!kit?.outreach ? extraCta("outreach", "AI drafts a LinkedIn connection note, a recruiter message and a referral request for an employee at this company.", "Write outreach") : (
+            <>
+              <div className="flex justify-end">{rewrite("outreach")}</div>
+              <Draft title="Connection note" hint={`${kit.outreach.connection_note.length}/300`} text={kit.outreach.connection_note} />
+              <Draft title="Message to the recruiter" text={kit.outreach.recruiter_message} />
+              <Draft title="Referral request to an employee" text={kit.outreach.referral_request} />
+            </>
+          )}
+          {company && (
+            <div className="flex flex-wrap gap-2">
+              <a href={recruiterSearchUrl(company)} target="_blank" rel="noreferrer" className={cn(btn.base, btn.ghost)}><UserRound size={16} /> Find recruiters</a>
+              <a href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(company)}`} target="_blank" rel="noreferrer"
+                className={cn(btn.base, btn.ghost)}><Users size={16} /> Find employees</a>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "followup" && (
+        <div className="space-y-3">
+          {appliedDays != null && <p className="text-sm text-muted">You applied {appliedDays === 0 ? "today" : `${appliedDays} day${appliedDays === 1 ? "" : "s"} ago`}.</p>}
+          {!kit?.followup ? extraCta("followup", "AI writes a short, polite follow-up email that restates your interest and one strong reason you fit.", "Write follow-up") : (
+            <>
+              <div className="flex justify-end">{rewrite("followup")}</div>
+              <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr]">
+                <input className="field" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recruiter email" aria-label="To" />
+                <input className="field" value={fuSubject} onChange={(e) => setFuSubject(e.target.value)} aria-label="Subject" />
+              </div>
+              <textarea className="field min-h-48 resize-y leading-relaxed" value={fuBody} onChange={(e) => setFuBody(e.target.value)} aria-label="Follow-up email" />
+              <div className="flex items-center gap-2">
+                <a href={gmailComposeUrl(to, fuSubject, fuBody)} target="_blank" rel="noreferrer" className={cn(btn.base, btn.primary)}>
+                  Open in Gmail <ArrowUpRight size={16} />
+                </a>
+                <CopyButton text={`${fuSubject}\n\n${fuBody}`} label="Copy follow-up" />
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {tab === "prep" && (!core ? coreCta : (
         <ol className="space-y-3">
-          {kit.interview_questions.map((q, i) => (
+          {kit?.interview_questions.map((q, i) => (
             <li key={q.q} className="glass-flat rounded-2xl p-4">
               <p className="font-medium"><span className="mr-2 text-lagoon tabular">{i + 1}.</span>{q.q}</p>
               <p className="mt-1.5 text-sm leading-relaxed text-muted">{q.tip}</p>
             </li>
           ))}
         </ol>
-      )}
-      {tab === "company" && <TextBlock text={kit.company_brief ?? "No brief available."} />}
+      ))}
+      {tab === "company" && (!core ? coreCta : <TextBlock text={kit?.company_brief ?? "No brief available."} />)}
     </Panel>
+  );
+}
+
+function Draft({ title, text, hint }: { title: string; text: string; hint?: string }) {
+  return (
+    <div className="glass-flat rounded-2xl p-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-medium">{title}</p>
+        <span className="flex items-center gap-2 text-xs text-faint">{hint}<CopyButton text={text} /></span>
+      </div>
+      <p className="mt-1.5 whitespace-pre-line text-[15px] leading-relaxed text-muted">{text}</p>
+    </div>
   );
 }
 

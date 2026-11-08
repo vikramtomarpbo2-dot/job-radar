@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
 import { ProfileForm } from "./profile-form";
+import { Autofill } from "./autofill";
 
 export const metadata = { title: "Profile" };
 
@@ -18,6 +19,7 @@ export default async function ProfilePage() {
         <p className="mt-1 max-w-2xl text-muted">The AI scores every job and writes every apply kit from this. Upload your CV and it fills in automatically.</p>
       </header>
       <ProfileForm initial={data as Profile} unscored={count ?? 0} aiReady={aiConfigured()} />
+      <Autofill profile={data as Profile} />
     </div>
   );
 }

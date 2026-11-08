@@ -28,16 +28,20 @@ export type Job = {
   applied_at: string | null;
   status_updated_at: string | null;
   found_at: string;
+  ai_salary: string | null;
+  interview_at: string | null;
+  interview_note: string;
+  reminded_at: string | null;
 };
 
 export type JobListItem = Pick<
   Job,
   | "id" | "title" | "company" | "location" | "country" | "source" | "url" | "posted" | "salary"
-  | "ai_score" | "ai_summary" | "status" | "found_at" | "nationality_restricted" | "emails" | "flags"
+  | "ai_score" | "ai_summary" | "status" | "found_at" | "nationality_restricted" | "emails" | "flags" | "ai_salary"
 >;
 
 export const LIST_COLUMNS =
-  "id,title,company,location,country,source,url,posted,salary,ai_score,ai_summary,status,found_at,nationality_restricted,emails,flags";
+  "id,title,company,location,country,source,url,posted,salary,ai_score,ai_summary,status,found_at,nationality_restricted,emails,flags,ai_salary";
 
 export type ApplyKit = {
   job_id: string;
@@ -48,6 +52,24 @@ export type ApplyKit = {
   interview_questions: { q: string; tip: string }[];
   company_brief: string | null;
   created_at: string;
+  tailored_cv: TailoredCv | null;
+  outreach: { connection_note: string; recruiter_message: string; referral_request: string } | null;
+  form_answers: { question: string; answer: string }[] | null;
+  followup: { subject: string; body: string } | null;
+};
+
+export type TailoredCv = {
+  name: string; headline: string;
+  contact: { email?: string; phone?: string; location?: string; linkedin?: string };
+  summary: string; skills: string[];
+  experience: { role: string; company: string; period: string; bullets: string[] }[];
+  education: { degree: string; school: string; year: string }[];
+  certifications: string[];
+};
+
+export type Watch = {
+  id: string; company: string; ats: "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters"; slug: string;
+  last_checked: string | null; last_count: number | null; last_error: string | null;
 };
 
 export type Profile = {
