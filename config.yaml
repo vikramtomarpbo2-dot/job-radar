@@ -1,0 +1,107 @@
+# Job Radar settings. Edit on GitHub (pencil icon) and commit; next run uses them.
+
+# --- Google for Jobs via JSearch: LinkedIn, Indeed, Glassdoor, Bayt, company career sites
+jsearch:
+  enabled: true
+  date_posted: 3days        # all | today | 3days | week | month (repeats are filtered out anyway)
+  # Each line = 1 API request per run. 6 lines x 30 days = ~180/month. Keep under your RapidAPI plan quota.
+  queries:
+    - {q: "operational excellence jobs in Oman", country: om}
+    - {q: "lean six sigma continuous improvement jobs in Oman", country: om}
+    - {q: "operational excellence lean six sigma jobs in India", country: in}
+    - {q: "business analyst jobs in Delhi NCR", country: in}
+    - {q: "production engineer jobs in Delhi NCR", country: in}
+    - {q: "operational excellence lean jobs in UAE", country: ae}
+
+# --- Adzuna: India (Adzuna does not cover Oman/GCC)
+adzuna:
+  enabled: true
+  max_days_old: 2
+  results_per_page: 50
+  queries:
+    - {what: "operational excellence", country: in}
+    - {what: "lean six sigma", country: in}
+    - {what: "continuous improvement", country: in}
+    - {what: "process improvement", country: in}
+    - {what: "business analyst", where: "Delhi", country: in}
+    - {what: "production engineer", where: "Delhi", country: in}
+
+# --- Your job-alert emails (Naukri, NaukriGulf, LinkedIn, Bayt, GulfTalent, Indeed)
+gmail:
+  enabled: true
+  label: JobAlerts          # Gmail label your alert filter applies
+  days_back: 2
+  # Link URL regex -> source name. Run the workflow with mode "debug-gmail" to see links and tune these.
+  link_patterns:
+    - {match: 'linkedin\.com/(comm/)?jobs/view/', source: LinkedIn}
+    - {match: 'naukri\.com/job-listings-', source: Naukri}
+    - {match: 'naukrigulf\.com/.*jid', source: NaukriGulf}
+    - {match: 'bayt\.com/.*/jobs/', source: Bayt}
+    - {match: 'gulftalent\.com/.*/jobs/', source: GulfTalent}
+    - {match: 'indeed\.com/(rc/clk|viewjob|pagead/clk|m/viewjob)', source: Indeed}
+
+filters:
+  max_experience_years: 3   # drops jobs whose MINIMUM required experience is above this
+  # Job title must contain one of these (or the description must mention 2+ of them)
+  title_include:
+    - operational excellence
+    - operations excellence
+    - opex
+    - process excellence
+    - business excellence
+    - lean
+    - six sigma
+    - continuous improvement
+    - process improvement
+    - kaizen
+    - tpm
+    - industrial engineer
+    - production
+    - manufacturing
+    - mechanical engineer
+    - quality engineer
+    - business analyst
+    - operations analyst
+    - process analyst
+    - consultant
+    - management trainee
+    - graduate engineer trainee
+    - operations executive
+    - supply chain
+  title_exclude:
+    - director
+    - head of
+    - vice president
+    - vp
+    - chief
+    - principal
+    - general manager
+    - senior manager
+    - associate director
+    - developer
+    - software
+    - java
+    - python
+    - sap
+    - salesforce
+    - devops
+    - data engineer
+  include_description_match: true
+  # Ranking: title hit = 3x weight, description/location hit = 1x
+  priority_keywords:
+    operational excellence: 5
+    lean: 4
+    six sigma: 4
+    continuous improvement: 4
+    process excellence: 4
+    kaizen: 3
+    business analyst: 3
+    consultant: 2
+    production: 2
+    oman: 3
+    muscat: 3
+
+digest:
+  max_jobs: 40              # jobs shown in Telegram per run; all new jobs go to jobs.csv
+  notify_when_empty: true
+  seen_retention_days: 30   # a job won't be re-sent within this window
