@@ -22,6 +22,19 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
 
   async function withGoogle() {
     setError(""); setGoogle(true);
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/settings`, {
+        headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY! },
+      });
+      const settings = await res.json();
+      if (settings?.external && !settings.external.google) {
+        setGoogle(false);
+        setError("Google sign-in isn't switched on yet. In Supabase, open Authentication → Sign In / Providers → Google, turn it on and add the Client ID and secret.");
+        return;
+      }
+    } catch {
+      // if the check fails, try the sign-in anyway
+    }
     const { error } = await createClient().auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: `${window.location.origin}/auth/callback`, queryParams: { prompt: "select_account" } },
