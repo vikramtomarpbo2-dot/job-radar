@@ -1,9 +1,10 @@
 name: Job Finder scan
 
 on:
-  schedule:
-    - cron: "0 4 * * *"    # 08:00 Oman: full scan, reminders, weekly report on Sundays
-    - cron: "0 14 * * *"   # 18:00 Oman: evening scan (skips Google Jobs to save quota)
+  schedule:  # times are UTC; Oman = UTC+4. GitHub may start scheduled runs a few minutes late.
+    - cron: "0 4 * * *"                                        # 08:00 Oman: everything + reminders
+    - cron: "0 1,7,10,13,16,19,22 * * *"                       # every 3h: Adzuna + alerts + watchlist
+    - cron: "0 0,2,3,5,6,8,9,11,12,14,15,17,18,20,21,23 * * *" # other hours: alerts + watchlist
   workflow_dispatch:
     inputs:
       mode:
@@ -35,7 +36,7 @@ jobs:
       - name: Run
         env:
           MODE: ${{ inputs.mode || 'run' }}
-          SCAN: ${{ github.event.schedule == '0 14 * * *' && 'evening' || 'morning' }}
+          SCAN: ${{ github.event.schedule == '0 4 * * *' && 'morning' || github.event.schedule == '0 1,7,10,13,16,19,22 * * *' && 'regular' || github.event_name == 'schedule' && 'quick' || 'full' }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}

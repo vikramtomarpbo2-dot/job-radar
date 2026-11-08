@@ -81,7 +81,7 @@ def _pack(blocks) -> list[str]:
 def _header(total_new, stats, date_str, shown_count):
     head = [f"🎯 <b>Job Finder</b> · {_e(date_str)}"]
     if total_new:
-        head.append(f"<b>{total_new} new jobs</b> · " + " · ".join(f"{_e(k)} {v}" for k, v in stats.items()))
+        head.append(f"<b>{total_new} new job{'' if total_new == 1 else 's'}</b> · " + " · ".join(f"{_e(k)} {v}" for k, v in stats.items()))
         if shown_count < total_new:
             where = "on your dashboard" if app_url() else "in jobs.csv"
             head.append(f"Top {shown_count} by match score below. All {total_new} are {where}.")
@@ -133,11 +133,13 @@ def creds():
     return token, chat
 
 
-def send(messages):
+def send(messages, silent=False):
+    """silent=True delivers without sound or vibration (used for night-time scans)."""
     token, chat = creds()
     for m in messages:
         text, markup = (m if isinstance(m, tuple) else (m, None))
-        payload = {"chat_id": chat, "text": text, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
+        payload = {"chat_id": chat, "text": text, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True},
+                   "disable_notification": silent}
         if markup:
             payload["reply_markup"] = markup
         for _ in range(4):

@@ -6,7 +6,12 @@ python main.py --mode test-telegram # send one test message
 python main.py --mode debug-gmail   # list links found in your alert emails
 python main.py --only adzuna        # run one source
 
-SCAN=evening skips Google Jobs (keeps the API quota for mornings) and the morning-only reminders.
+SCAN picks how much to fetch (set by the workflow schedule):
+  morning  08:00 Oman: every source + cleanup, follow-ups, interview reminders, Sunday weekly report
+  full     manual runs: every source, no reminders
+  regular  every 3 hours: Adzuna + Gmail alerts + watchlist (Google Jobs has a small monthly quota)
+  quick    every other hour: Gmail alerts + watchlist only
+Hourly scans message you only when they find new jobs; between 23:00 and 07:00 Oman they arrive silently.
 With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile/watchlist come from the Job Finder app and jobs are
 saved there; without them it falls back to config.yaml + seen.json/jobs.csv.
 """
@@ -32,6 +37,9 @@ log = logging.getLogger("radar")
 SOURCES = {"jsearch": sources.fetch_jsearch, "adzuna": sources.fetch_adzuna, "gmail": sources.fetch_gmail}
 LABEL = {"jsearch": "Google Jobs", "adzuna": "Adzuna", "gmail": "Alerts", "watchlist": "Watchlist"}
 STALE_DAYS, FOLLOW_UP_DAYS = 30, 7
+TIER_SOURCES = {"morning": {"jsearch", "adzuna", "gmail"}, "full": {"jsearch", "adzuna", "gmail"},
+                "regular": {"adzuna", "gmail"}, "quick": {"gmail"}}
+QUIET_HOURS = (23, 7)  # Oman time: notifications arrive silently
 
 
 def load_seen() -> dict:
@@ -121,7 +129,11 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
     now = dt.datetime.utcnow().replace(microsecond=0)
     today = dt.date.today().isoformat()
-    evening = os.getenv("SCAN", "morning").lower() == "evening"
+    scan = os.getenv("SCAN", "morning").lower()
+    scan = {"evening": "regular"}.get(scan, scan if scan in TIER_SOURCES else "morning")
+    oman = now + dt.timedelta(hours=4)
+    silent = oman.hour >= QUIET_HOURS[0] or oman.hour < QUIET_HOURS[1]
+    log.info("Scan tier: %s%s", scan, " (silent)" if silent else "")
 
     use_db = db.enabled()
     cfg, min_alert, profile = None, 0, {}
@@ -153,8 +165,7 @@ def main():
         sc = cfg.get(name) or {}
         if (args.only and args.only != name) or not sc.get("enabled", True):
             continue
-        if evening and name == "jsearch":
-            log.info("Evening scan: skipping Google Jobs to save API quota")
+        if name not in TIER_SOURCES[scan]:
             continue
         jobs += fetch(sc)
     if use_db and (not args.only or args.only == "watchlist"):
@@ -187,7 +198,7 @@ def main():
     alert = [j for j in new if j.ai_score is None or j.ai_score >= min_alert]
     shown = alert[: dcfg.get("max_jobs", 40)]
     stats = Counter(LABEL.get(j.origin, j.origin) for j in new)
-    date_str = (now + dt.timedelta(hours=4)).strftime("%d %b %Y") + (", evening" if evening else "")
+    date_str = oman.strftime("%d %b %Y") + ("" if scan == "morning" else oman.strftime(", %I:%M %p").replace(" 0", " "))
     interactive = use_db and bool(telegram.app_url())
 
     if args.mode == "dry-run":
@@ -216,14 +227,16 @@ def main():
             log.warning("Telegram buttons unavailable: %s", ex)
             interactive = False
 
+    # hourly scans stay quiet unless something new turns up; source hiccups are reported by the morning scan
+    big = scan in ("morning", "full")
     msgs = []
-    if new or sources.ERRORS or (dcfg.get("notify_when_empty", True) and not evening):
-        msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS, date_str, interactive)
-    if use_db and not evening:
+    if shown or (big and (new or sources.ERRORS or dcfg.get("notify_when_empty", True))):
+        msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS if big else [], date_str, interactive)
+    if use_db and scan == "morning":
         msgs += morning_extras(now)
     if msgs:
-        telegram.send(msgs)
-    if whatsapp.enabled() and (new or not evening):
+        telegram.send(msgs, silent=silent)
+    if whatsapp.enabled() and (shown or scan == "morning"):
         whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), date_str))
 
     if use_db:

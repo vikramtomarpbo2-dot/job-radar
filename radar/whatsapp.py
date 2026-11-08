@@ -30,7 +30,7 @@ def send(text: str) -> bool:
 
 
 def digest(new, total_new, app_url, date_str) -> str:
-    lines = [f"*Job Finder* - {date_str}", f"{total_new} new jobs"]
+    lines = [f"*Job Finder* - {date_str}", f"{total_new} new job{'' if total_new == 1 else 's'}"]
     for j in new[:5]:
         score = f"{j.ai_score}%" if j.ai_score is not None else "-"
         lines.append(f"\n*{j.title[:70]}* ({score})\n{j.company}, {j.location}")
