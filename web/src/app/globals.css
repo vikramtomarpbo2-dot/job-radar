@@ -282,3 +282,14 @@ input[type="range"] { accent-color: var(--lagoon); }
   .cv-wrap { padding: 0; }
   .cv-paper { box-shadow: none; border-radius: 0; max-width: none; min-height: 0; padding: 4mm 17mm; }
 }
+
+/* Grid/flex children may shrink below their content width; stops long text or charts from widening the page on phones. */
+@layer base {
+  html { overflow-x: clip; }
+  body { overflow-wrap: break-word; }
+  .grid > *, .flex-col > * { min-width: 0; }
+}
+/* iPhone zooms in on any field under 16px when tapped; keep fields at 16px on touch screens. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; }
+}
