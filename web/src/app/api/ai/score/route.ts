@@ -3,7 +3,7 @@ import { requireOwnerApi } from "@/lib/supabase/server";
 import { SCORE_PROMPT, generateJson, profileText } from "@/lib/gemini";
 
 export const maxDuration = 120;
-const MAX = 16;
+const MAX = 8; // one AI call per request keeps each request well inside the time limit
 
 type ScoreItem = {
   i: number; score: number; reason?: string; summary?: string; matched?: string[]; missing?: string[];

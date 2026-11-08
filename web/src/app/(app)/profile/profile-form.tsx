@@ -42,16 +42,30 @@ export function ProfileForm({ initial, unscored, aiReady }: { initial: Profile; 
 
   async function rescore(mode: "unscored" | "recent") {
     setScore((s) => ({ ...s, busy: true, msg: "" }));
-    let total = 0, left = score.left;
-    for (let round = 0; round < (mode === "unscored" ? 6 : 1); round++) {
-      const res = await fetch("/api/ai/score", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setScore((s) => ({ ...s, busy: false, msg: data.error ?? "Scoring failed." })); return; }
-      total += data.scored; left = data.remaining;
+    let total = 0, left = score.left, failures = 0;
+    const rounds = mode === "unscored" ? 12 : 2;
+    for (let round = 0; round < rounds; round++) {
+      let data: { scored?: number; remaining?: number; error?: string } = {};
+      let ok = false;
+      try {
+        const res = await fetch("/api/ai/score", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
+        data = await res.json().catch(() => ({ error: res.status === 504 ? "The AI took too long on that batch." : `Server error ${res.status}.` }));
+        ok = res.ok;
+      } catch {
+        data = { error: "Connection lost." };
+      }
+      if (!ok) {
+        if (++failures <= 2) { setScore((s) => ({ ...s, busy: true, msg: `${data.error ?? "Scoring failed."} Retrying…` })); continue; }
+        setScore((s) => ({ ...s, busy: false, left, msg: `${data.error ?? "Scoring failed."} Scored ${total} before stopping; press the button to continue.` }));
+        return;
+      }
+      failures = 0;
+      total += data.scored ?? 0;
+      left = data.remaining ?? left;
       setScore({ busy: true, left, msg: `Scored ${total} so far…` });
       if (!data.scored || !left) break;
     }
-    setScore({ busy: false, left, msg: `Scored ${total} jobs.${left ? ` ${left} still waiting, run again.` : ""}` });
+    setScore({ busy: false, left, msg: `Scored ${total} jobs.${left ? ` ${left} still waiting, press again to continue.` : " All done."}` });
   }
 
   const set = <K extends keyof Fields>(k: K, v: Fields[K]) => setP((x) => ({ ...x, [k]: v }));
@@ -95,7 +109,7 @@ export function ProfileForm({ initial, unscored, aiReady }: { initial: Profile; 
             <button onClick={() => rescore("unscored")} disabled={score.busy || !aiReady || !score.left} className={cn(btn.base, btn.primary)}>
               {score.busy ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />} Score unscored jobs
             </button>
-            <button onClick={() => rescore("recent")} disabled={score.busy || !aiReady} className={cn(btn.base, btn.ghost)}>Rescore latest 16</button>
+            <button onClick={() => rescore("recent")} disabled={score.busy || !aiReady} className={cn(btn.base, btn.ghost)}>Rescore latest jobs</button>
           </div>
           {score.msg && <p className="mt-3 text-sm text-muted" role="status">{score.msg}</p>}
         </Panel>
