@@ -1,8 +1,9 @@
 import "server-only";
 import type { Profile } from "./types";
 
-const API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
-const MODELS = [process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-2.5-flash"].filter(Boolean) as string[];
+const BASE = "https://generativelanguage.googleapis.com/v1beta";
+const PREFERRED = [process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest"].filter(Boolean) as string[];
+let discovered: string | null = null; // newest Flash model this key can use, found on first failure
 
 export class AiError extends Error {}
 
@@ -12,36 +13,66 @@ export function aiConfigured() {
 
 type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
 
-/** Calls Gemini and parses a JSON answer. Tries fallback models if one is unavailable. */
+/** Asks Google which models this key can call and picks the newest stable Flash model. */
+async function discoverModel(key: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${BASE}/models?pageSize=200`, { headers: { "x-goog-api-key": key }, cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const names: string[] = (data.models ?? [])
+      .filter((m: { supportedGenerationMethods?: string[] }) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
+      .map((m: { name: string }) => m.name.replace(/^models\//, ""))
+      .filter((n: string) => /flash/.test(n) && !/(lite|tts|image|live|audio|embedding|thinking|robotics|native|computer)/.test(n));
+    const rank = (n: string) => parseFloat(n.match(/(\d+(?:\.\d+)?)/)?.[1] ?? "0") - (/preview|exp/.test(n) ? 0.05 : 0);
+    names.sort((a, b) => rank(b) - rank(a));
+    return names[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function call(model: string, key: string, parts: Part[], temperature: number) {
+  return fetch(`${BASE}/models/${model}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", temperature } }),
+    cache: "no-store",
+  });
+}
+
+/** Calls Gemini and parses a JSON answer, falling back to the newest model the key supports. */
 export async function generateJson<T>(parts: Part[], temperature = 0.4): Promise<T> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new AiError("Add GEMINI_API_KEY in Vercel → Settings → Environment Variables, then redeploy.");
+  const tried = new Set<string>();
+  let queue = discovered ? [discovered] : [...PREFERRED];
   let last = "";
-  for (const model of MODELS) {
-    const res = await fetch(API.replace("{model}", model), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: { responseMimeType: "application/json", temperature },
-      }),
-      cache: "no-store",
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const text: string = (data?.candidates?.[0]?.content?.parts ?? [])
-        .filter((p: { thought?: boolean }) => !p.thought)
-        .map((p: { text?: string }) => p.text ?? "")
-        .join("");
-      try {
-        return JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim()) as T;
-      } catch {
-        throw new AiError("The AI returned an unreadable answer. Try again.");
+  for (let round = 0; round < 2; round++) {
+    for (const model of queue) {
+      if (tried.has(model)) continue;
+      tried.add(model);
+      const res = await call(model, key, parts, temperature);
+      if (res.ok) {
+        discovered = model;
+        const data = await res.json();
+        const text: string = (data?.candidates?.[0]?.content?.parts ?? [])
+          .filter((p: { thought?: boolean }) => !p.thought)
+          .map((p: { text?: string }) => p.text ?? "")
+          .join("");
+        try {
+          return JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim()) as T;
+        } catch {
+          throw new AiError("The AI returned an unreadable answer. Try again.");
+        }
       }
+      const body = await res.text();
+      if (res.status === 429) throw new AiError("AI rate limit reached. Wait a minute and try again.");
+      if (res.status === 400 && /api key/i.test(body)) throw new AiError("Google rejected the Gemini API key. Check GEMINI_API_KEY in Vercel.");
+      last = `${res.status} ${body.replace(/\s+/g, " ").slice(0, 300)}`;
     }
-    last = `${res.status} ${(await res.text()).slice(0, 160)}`;
-    if (res.status === 429) throw new AiError("AI rate limit reached. Wait a minute and try again.");
-    if (res.status === 400 || res.status === 403) break;
+    const found = await discoverModel(key);
+    if (!found || tried.has(found)) break;
+    queue = [found];
   }
   throw new AiError(`AI request failed (${last}).`);
 }

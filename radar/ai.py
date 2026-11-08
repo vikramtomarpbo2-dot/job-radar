@@ -8,8 +8,10 @@ import time
 import requests
 
 log = logging.getLogger("radar")
-API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-MODELS = [m for m in (os.getenv("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash") if m]
+BASE = "https://generativelanguage.googleapis.com/v1beta"
+API = BASE + "/models/{model}:generateContent"
+MODELS = [m for m in (os.getenv("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest") if m]
+_SKIP = re.compile(r"lite|tts|image|live|audio|embedding|thinking|robotics|native|computer")
 BATCH = 8
 
 
@@ -17,27 +19,53 @@ def enabled() -> bool:
     return bool(os.getenv("GEMINI_API_KEY"))
 
 
+def _discover():
+    """Newest stable Flash model this key can call (used when the preferred names are retired)."""
+    try:
+        r = requests.get(BASE + "/models", params={"pageSize": 200}, timeout=30,
+                         headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
+        names = [m["name"].split("/", 1)[-1] for m in r.json().get("models", [])
+                 if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+    except (requests.RequestException, ValueError):
+        return None
+    names = [n for n in names if "flash" in n and not _SKIP.search(n)]
+
+    def rank(n):
+        m = re.search(r"(\d+(?:\.\d+)?)", n)
+        return (float(m.group(1)) if m else 0) - (0.05 if re.search(r"preview|exp", n) else 0)
+    return max(names, key=rank) if names else None
+
+
 def _generate(prompt: str) -> str:
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
-    last = ""
-    for model in MODELS:
-        for attempt in range(3):
-            try:
-                r = requests.post(API.format(model=model), json=body, timeout=120,
-                                  headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
-            except requests.RequestException as ex:
-                last = f"network error ({type(ex).__name__})"
-                time.sleep(5)
+    last, tried, queue = "", set(), list(MODELS)
+    for _ in range(2):
+        for model in queue:
+            if model in tried:
                 continue
-            if r.status_code == 200:
-                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-                return "".join(p.get("text", "") for p in parts if not p.get("thought"))
-            last = f"HTTP {r.status_code}: {r.text[:200]}"
-            if r.status_code in (429, 500, 503):
-                time.sleep(15 * (attempt + 1))
-                continue
-            break  # 404 model not found, 400 etc: try next model
+            tried.add(model)
+            for attempt in range(3):
+                try:
+                    r = requests.post(API.format(model=model), json=body, timeout=120,
+                                      headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
+                except requests.RequestException as ex:
+                    last = f"network error ({type(ex).__name__})"
+                    time.sleep(5)
+                    continue
+                if r.status_code == 200:
+                    MODELS[:] = [model]  # remember the working model for this run
+                    parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                last = f"HTTP {r.status_code}: {r.text[:200]}"
+                if r.status_code in (429, 500, 503):
+                    time.sleep(15 * (attempt + 1))
+                    continue
+                break  # 404 retired model, 400 etc: try the next model
+        found = _discover()
+        if not found or found in tried:
+            break
+        queue = [found]
     raise RuntimeError(f"Gemini failed: {last}")
 
 
