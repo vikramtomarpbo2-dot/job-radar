@@ -92,6 +92,8 @@ export type SearchConfig = {
   jsearch?: { enabled?: boolean; date_posted?: string; queries?: { q: string; country: string }[] };
   adzuna?: { enabled?: boolean; max_days_old?: number; queries?: { what: string; where?: string; country: string }[] };
   gmail?: { enabled?: boolean; label?: string };
+  naukri?: { enabled?: boolean; freshness?: number; max_jobs?: number; experience?: number | null; stop_at?: number;
+    queries?: { keywords: string; location?: string }[] };
   filters?: {
     max_experience_years?: number;
     title_include?: string[];

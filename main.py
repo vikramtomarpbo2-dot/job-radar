@@ -9,7 +9,8 @@ python main.py --only adzuna        # run one source
 SCAN picks how much to fetch (set by the workflow schedule):
   morning  08:00 Oman: every source + cleanup, follow-ups, interview reminders, Sunday weekly report
   full     manual runs: every source, no reminders
-  regular  every 3 hours: Adzuna + Gmail alerts + watchlist (Google Jobs has a small monthly quota)
+  regular  every 3 hours: Adzuna + Naukri + Gmail alerts + watchlist (Google Jobs has a small monthly quota)
+Naukri keywords are spread over the eight 3-hour slots so each keyword is searched once a day.
   quick    every other hour: Gmail alerts + watchlist only
 Hourly scans message you only when they find new jobs; between 23:00 and 07:00 Oman they arrive silently.
 With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile/watchlist come from the Job Finder app and jobs are
@@ -34,11 +35,12 @@ ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
 CSV = ROOT / "jobs.csv"
 log = logging.getLogger("radar")
-SOURCES = {"jsearch": sources.fetch_jsearch, "adzuna": sources.fetch_adzuna, "gmail": sources.fetch_gmail}
-LABEL = {"jsearch": "Google Jobs", "adzuna": "Adzuna", "gmail": "Alerts", "watchlist": "Watchlist"}
+SOURCES = {"jsearch": sources.fetch_jsearch, "adzuna": sources.fetch_adzuna, "naukri": sources.fetch_naukri,
+           "gmail": sources.fetch_gmail}
+LABEL = {"jsearch": "Google Jobs", "adzuna": "Adzuna", "naukri": "Naukri", "gmail": "Alerts", "watchlist": "Watchlist"}
 STALE_DAYS, FOLLOW_UP_DAYS = 30, 7
-TIER_SOURCES = {"morning": {"jsearch", "adzuna", "gmail"}, "full": {"jsearch", "adzuna", "gmail"},
-                "regular": {"adzuna", "gmail"}, "quick": {"gmail"}}
+TIER_SOURCES = {"morning": {"jsearch", "adzuna", "naukri", "gmail"}, "full": {"jsearch", "adzuna", "naukri", "gmail"},
+                "regular": {"adzuna", "naukri", "gmail"}, "quick": {"gmail"}}
 QUIET_HOURS = (23, 7)  # Oman time: notifications arrive silently
 
 
@@ -167,7 +169,10 @@ def main():
             continue
         if name not in TIER_SOURCES[scan]:
             continue
-        jobs += fetch(sc)
+        if name == "naukri":
+            jobs += fetch(sc, None if scan == "full" else now.hour // 3)
+        else:
+            jobs += fetch(sc)
     if use_db and (not args.only or args.only == "watchlist"):
         try:
             entries = db.get_watchlist()

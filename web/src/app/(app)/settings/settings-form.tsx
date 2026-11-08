@@ -25,6 +25,10 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
 
   const js = cfg.jsearch?.queries ?? [];
   const az = cfg.adzuna?.queries ?? [];
+  const nk = cfg.naukri ?? {};
+  const nq = nk.queries ?? [];
+  const setNk = (patch: Partial<NonNullable<SearchConfig["naukri"]>>) => setCfg((c) => ({ ...c, naukri: { ...c.naukri, ...patch } }));
+  const nkCost = nq.filter((q) => q.keywords.trim()).length * (nk.max_jobs ?? 25) * 30 * 0.0008;
   const f = cfg.filters ?? {};
   const setJs = (q: typeof js) => setCfg((c) => ({ ...c, jsearch: { ...c.jsearch, queries: q } }));
   const setAz = (q: typeof az) => setCfg((c) => ({ ...c, adzuna: { ...c.adzuna, queries: q } }));
@@ -36,6 +40,7 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
       ...cfg,
       jsearch: { ...cfg.jsearch, queries: js.filter((q) => q.q.trim()) },
       adzuna: { ...cfg.adzuna, queries: az.filter((q) => q.what.trim()) },
+      naukri: { ...cfg.naukri, queries: nq.filter((q) => q.keywords.trim()) },
     };
     const { error } = await createClient().from("settings")
       .update({ config: clean, apply_mode: mode, min_alert_score: minAlert, updated_at: new Date().toISOString() }).eq("id", 1);
@@ -82,6 +87,50 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
             ))}
           </ul>
           <AddBtn onClick={() => setAz([...az, { what: "", country: "in" }])}>Add search</AddBtn>
+        </Panel>
+
+        <Panel className="p-5 md:p-6">
+          <PanelTitle aside={
+            <label className="flex items-center gap-2 text-sm text-muted">
+              <input type="checkbox" className="accent-[var(--lagoon)]" checked={nk.enabled !== false} onChange={(e) => setNk({ enabled: e.target.checked })} /> On
+            </label>}>Naukri searches</PanelTitle>
+          <p className="-mt-2 mb-4 text-sm text-muted">
+            Each keyword is searched once a day through Apify. Use precise role names; broad words like “5S” bring junk.
+            Leave the city empty for all of India.
+          </p>
+          <ul className="space-y-2">
+            {nq.map((q, i) => (
+              <li key={i} className="flex flex-col gap-2 sm:flex-row">
+                <input className="field" value={q.keywords} placeholder="e.g. Operational Excellence" aria-label="Naukri keywords"
+                  onChange={(e) => setNk({ queries: nq.map((x, k) => (k === i ? { ...x, keywords: e.target.value } : x)) })} />
+                <div className="flex gap-2">
+                  <input className="field sm:w-40" value={q.location ?? ""} placeholder="City (optional)" aria-label="City"
+                    onChange={(e) => setNk({ queries: nq.map((x, k) => (k === i ? { ...x, location: e.target.value } : x)) })} />
+                  <RemoveBtn onClick={() => setNk({ queries: nq.filter((_, k) => k !== i) })} />
+                </div>
+              </li>
+            ))}
+          </ul>
+          <AddBtn onClick={() => setNk({ queries: [...nq, { keywords: "" }] })}>Add keyword</AddBtn>
+          <div className="mt-5 grid gap-4 sm:grid-cols-3">
+            <label className="block text-sm text-muted">Jobs per keyword
+              <input type="number" min={5} max={100} className="field mt-1.5" value={nk.max_jobs ?? 25}
+                onChange={(e) => setNk({ max_jobs: Math.max(5, Math.min(100, Number(e.target.value) || 25)) })} />
+            </label>
+            <label className="block text-sm text-muted">Your experience (years)
+              <input type="number" min={0} max={30} className="field mt-1.5" value={nk.experience ?? ""} placeholder="Any"
+                onChange={(e) => setNk({ experience: e.target.value === "" ? null : Number(e.target.value) })} />
+            </label>
+            <label className="block text-sm text-muted">Posted within
+              <select className="field mt-1.5" value={nk.freshness ?? 1} onChange={(e) => setNk({ freshness: Number(e.target.value) })}>
+                {[1, 3, 7].map((d) => <option key={d} value={d}>{d === 1 ? "1 day" : `${d} days`}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className={cn("mt-3 text-xs", nkCost > 4.5 ? "text-amber" : "text-faint")}>
+            Up to ~${nkCost.toFixed(2)} a month of the free $5 Apify credit. Searches pause automatically at 90%.
+            {nq.length > 8 && " More than 8 keywords: some share a time slot."}
+          </p>
         </Panel>
 
         <Panel className="p-5 md:p-6">

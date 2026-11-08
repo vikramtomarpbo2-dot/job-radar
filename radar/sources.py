@@ -158,6 +158,102 @@ def fetch_adzuna(cfg) -> list[Job]:
     return jobs
 
 
+# ---------------------------------------------------------------- Naukri (via an Apify scraper actor)
+# Naukri has no public API. A ready-made Apify actor fetches public search results; nothing logs in to your
+# Naukri account. Free Apify plan = $5/month; this actor costs $0.0008 per job, so ~6,000 jobs a month.
+APIFY = "https://api.apify.com/v2"
+NAUKRI_ACTOR = "srd836~naukri-jobs-scraper"
+NAUKRI_PRICE = 0.0008  # USD per job returned
+_EXP = re.compile(r"(\d+)\s*(?:-|to)\s*\d+\s*Yrs|(\d+)\+?\s*Yrs", re.I)
+
+
+def _apify_usage(headers):
+    """(used, limit) in USD for this month, or (None, None) if Apify doesn't say."""
+    try:
+        d = requests.get(f"{APIFY}/users/me/limits", headers=headers, timeout=30).json().get("data") or {}
+        return float((d.get("current") or {}).get("monthlyUsageUsd")), float((d.get("limits") or {}).get("maxMonthlyUsageUsd"))
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return None, None
+
+
+def fetch_naukri(cfg, slot=None) -> list[Job]:
+    """slot 0-7 = which 3-hour window this is; keywords are spread so each one runs once a day.
+    slot None (manual runs) searches every keyword."""
+    token = os.getenv("APIFY_TOKEN")
+    if not token:
+        log.warning("Naukri skipped: APIFY_TOKEN not set")
+        return []
+    queries = [q for q in cfg.get("queries", []) if str(q.get("keywords") or "").strip()]
+    if slot is not None:
+        queries = [q for i, q in enumerate(queries) if i % 8 == slot]
+    if not queries:
+        log.info("Naukri: no keyword due in this time slot")
+        return []
+    headers = {"Authorization": f"Bearer {token}"}
+    used, limit = _apify_usage(headers)
+    if used is not None and limit and used >= limit * float(cfg.get("stop_at", 0.9)):
+        _err("Naukri", f"paused: ${used:.2f} of your ${limit:.2f} monthly Apify credit is used. It resumes when the month resets.")
+        return []
+    max_jobs = max(1, min(100, int(cfg.get("max_jobs", 25))))
+    jobs = []
+    for q in queries:
+        body = {"keywords": str(q["keywords"]).strip(), "maxJobs": max_jobs, "freshness": int(cfg.get("freshness", 1))}
+        if q.get("location"):
+            body["location"] = str(q["location"]).strip()
+        exp = q.get("experience", cfg.get("experience"))
+        if exp not in (None, ""):
+            body["experience"] = int(exp)
+        params = {"timeout": 240, "clean": "true", "format": "json", "maxItems": max_jobs,
+                  "maxTotalChargeUsd": round(max_jobs * NAUKRI_PRICE * 2 + 0.05, 3)}
+        try:
+            r = requests.post(f"{APIFY}/acts/{NAUKRI_ACTOR}/run-sync-get-dataset-items", headers=headers,
+                              params=params, json=body, timeout=290)
+        except requests.RequestException as ex:
+            _err("Naukri", f"request failed ({type(ex).__name__}), will retry next run")
+            continue
+        if r.status_code in (401, 403):
+            _err("Naukri", "Apify rejected the token. Check the APIFY_TOKEN secret.")
+            break
+        if r.status_code == 402:
+            _err("Naukri", "Apify credit for this month is used up. It resumes when the month resets.")
+            break
+        if r.status_code == 408:
+            _err("Naukri", f'"{body["keywords"]}" took too long; it runs again tomorrow')
+            continue
+        if not r.ok:
+            _err("Naukri", f"HTTP {r.status_code}: {_short(r.text)}")
+            continue
+        try:
+            rows = r.json()
+        except ValueError:
+            rows = []
+        for d in rows if isinstance(rows, list) else []:
+            if not d.get("title") or not d.get("jobUrl"):
+                continue
+            m = _EXP.search(d.get("experience") or "")
+            years = int(next(g for g in m.groups() if g)) if m else None
+            extra = [f"Experience: {d['experience']}" if d.get("experience") else "",
+                     f"Skills: {', '.join(d.get('skills') or [])}" if d.get("skills") else "",
+                     f"Work mode: {d['workMode']}" if d.get("workMode") else ""]
+            jobs.append(Job(
+                title=d["title"],
+                company=d.get("company") or "",
+                location=", ".join(d.get("locations") or []) or "India",
+                country="India",
+                url=d["jobUrl"],
+                source="Naukri",
+                origin="naukri",
+                description="\n".join([d.get("jdSnippet") or ""] + [x for x in extra if x]).strip(),
+                posted=(d.get("postedDate") or "")[:10],
+                salary=d.get("salary") or "",
+                exp_months=years * 12 if years is not None else None,
+            ))
+        log.info("Naukri  %-55s %3d jobs", f'{body["keywords"]} {body.get("location", "")}'[:55], len(rows) if isinstance(rows, list) else 0)
+    if used is not None:
+        log.info("Apify usage this month: $%.2f of $%.2f", used, limit or 0)
+    return jobs
+
+
 # ---------------------------------------------------------------- Gmail alerts
 _MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 _SKIP_TEXT = re.compile(
