@@ -91,7 +91,9 @@ For each job below, return a JSON array with one object per job, same order:
 {{"i": <job number>, "score": <0-100 fit for this candidate>, "reason": "<max 25 words: why it fits or not>",
  "summary": "<max 20 words: what the role actually is>", "matched": [<up to 5 candidate skills the job wants>],
  "missing": [<up to 5 requirements the candidate lacks>], "nationality_restricted": <true if only nationals of a
- specific country may apply, e.g. Omani/Emirati/Saudi nationals only>, "min_experience": <minimum years required or null>}}
+ specific country may apply, e.g. Omani/Emirati/Saudi nationals only>, "min_experience": <minimum years required or null>,
+ "salary": "<pay in the posting if stated; otherwise a realistic estimate for this role, seniority and city in local
+ currency, prefixed with ~, e.g. '~OMR 700-1,000/month' or '~INR 6-9 LPA'>"}}
 
 Scoring guide: 85+ excellent fit and likely shortlist; 70-84 good; 50-69 partial; below 50 weak.
 Lower the score heavily when experience required is far above the candidate's, or the field is unrelated.
@@ -131,6 +133,7 @@ def score(jobs, profile: dict, limit: int = 80) -> int:
             j.nationality_restricted = bool(item.get("nationality_restricted"))
             me = item.get("min_experience")
             j.min_experience = int(me) if isinstance(me, (int, float)) else None
+            j.ai_salary = str(item.get("salary") or "")[:60]
             done += 1
         if b + BATCH < len(todo):
             time.sleep(4)  # stay inside free-tier rate limits

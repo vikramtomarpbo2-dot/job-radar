@@ -53,6 +53,7 @@ class Job:
     missing_skills: list = field(default_factory=list)
     nationality_restricted: bool = False
     min_experience: int | None = None
+    ai_salary: str = ""
     uid: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     @property
@@ -69,7 +70,7 @@ class Job:
             "ai_score": self.ai_score, "ai_reason": self.ai_reason or None,
             "ai_summary": self.ai_summary or None, "matched_skills": self.matched_skills,
             "missing_skills": self.missing_skills, "nationality_restricted": self.nationality_restricted,
-            "min_experience": self.min_experience,
+            "min_experience": self.min_experience, "ai_salary": self.ai_salary or None,
         }
 
     @property

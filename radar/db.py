@@ -67,3 +67,58 @@ def log_run(row):
         _req("POST", "runs", json=row, headers={"Prefer": "return=minimal"})
     except RuntimeError as ex:
         log.warning("Could not log run: %s", ex)
+
+
+def rpc(name, args):
+    return _req("POST", f"rpc/{name}", json=args)
+
+
+def iso(dt_obj):
+    return dt_obj.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def get_watchlist():
+    return _req("GET", "watchlist?select=id,company,ats,slug") or []
+
+
+def update_watchlist(wid, fields):
+    try:
+        _req("PATCH", f"watchlist?id=eq.{wid}", json=fields, headers={"Prefer": "return=minimal"})
+    except RuntimeError as ex:
+        log.warning("Watchlist update failed: %s", ex)
+
+
+def hide_stale(before_iso):
+    """Hides postings nobody acted on once they're older than the cutoff."""
+    rows = _req("PATCH", f"jobs?status=eq.new&found_at=lt.{before_iso}&select=id",
+                json={"status": "hidden"}, headers={"Prefer": "return=representation"}) or []
+    return len(rows)
+
+
+def due_followups(before_iso):
+    return _req("GET", f"jobs?select=id,title,company,applied_at,emails&status=eq.applied"
+                       f"&applied_at=lt.{before_iso}&reminded_at=is.null&order=applied_at.asc&limit=10") or []
+
+
+def mark_reminded(ids, now_iso):
+    if ids:
+        _req("PATCH", f"jobs?id=in.({','.join(ids)})", json={"reminded_at": now_iso}, headers={"Prefer": "return=minimal"})
+
+
+def interviews_between(start_iso, end_iso):
+    return _req("GET", f"jobs?select=id,title,company,interview_at,interview_note"
+                       f"&interview_at=gte.{start_iso}&interview_at=lt.{end_iso}&order=interview_at.asc") or []
+
+
+def count(query):
+    """Exact row count for a jobs filter, e.g. 'found_at=gte.2026-01-01'."""
+    try:
+        r = requests.get(_url(f"jobs?select=id&{query}"), timeout=TIMEOUT,
+                         headers=_headers({"Prefer": "count=exact", "Range": "0-0"}))
+        return int(r.headers.get("content-range", "*/0").split("/")[-1] or 0)
+    except (requests.RequestException, ValueError):
+        return 0
+
+
+def rows(query):
+    return _req("GET", query) or []

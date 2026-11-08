@@ -1,4 +1,4 @@
-"""Job Finder pipeline: fetch jobs → filter → dedupe → AI score → save → Telegram digest.
+"""Job Finder scanner: fetch jobs → filter → dedupe → AI score → save → Telegram / WhatsApp.
 
 python main.py                      # normal run (saves + sends)
 python main.py --mode dry-run       # print digest, send nothing, save nothing
@@ -6,14 +6,16 @@ python main.py --mode test-telegram # send one test message
 python main.py --mode debug-gmail   # list links found in your alert emails
 python main.py --only adzuna        # run one source
 
-With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile come from the Job Finder app and jobs are
-saved there. Without them it falls back to config.yaml + seen.json/jobs.csv.
+SCAN=evening skips Google Jobs (keeps the API quota for mornings) and the morning-only reminders.
+With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile/watchlist come from the Job Finder app and jobs are
+saved there; without them it falls back to config.yaml + seen.json/jobs.csv.
 """
 import argparse
 import csv
 import datetime as dt
 import json
 import logging
+import os
 import pathlib
 import sys
 from collections import Counter
@@ -21,14 +23,15 @@ from collections import Counter
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, db, process, sources, telegram
+from radar import ai, db, process, sources, telegram, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
 CSV = ROOT / "jobs.csv"
 log = logging.getLogger("radar")
 SOURCES = {"jsearch": sources.fetch_jsearch, "adzuna": sources.fetch_adzuna, "gmail": sources.fetch_gmail}
-LABEL = {"jsearch": "Google Jobs", "adzuna": "Adzuna", "gmail": "Alerts"}
+LABEL = {"jsearch": "Google Jobs", "adzuna": "Adzuna", "gmail": "Alerts", "watchlist": "Watchlist"}
+STALE_DAYS, FOLLOW_UP_DAYS = 30, 7
 
 
 def load_seen() -> dict:
@@ -54,15 +57,71 @@ def save_local(new, seen, today, retention_days):
                         " ".join(j.emails), " ".join(j.phones), " | ".join(j.flags)])
 
 
+def morning_extras(now: dt.datetime):
+    """Housekeeping and reminders that run once a day (morning scan only)."""
+    app = telegram.app_url()
+    msgs = []
+    try:
+        hidden = db.hide_stale(db.iso(now - dt.timedelta(days=STALE_DAYS)))
+        if hidden:
+            log.info("Auto-hid %d postings older than %d days", hidden, STALE_DAYS)
+    except RuntimeError as ex:
+        log.warning("Cleanup failed: %s", ex)
+
+    try:  # follow-up reminders
+        due = db.due_followups(db.iso(now - dt.timedelta(days=FOLLOW_UP_DAYS)))
+        for j in due:
+            days = (now - dt.datetime.fromisoformat(j["applied_at"].replace("Z", "+00:00")).replace(tzinfo=None)).days
+            text = (f"⏰ <b>Follow up?</b> You applied to <b>{telegram._e(j['title'])}</b>"
+                    f"{' at ' + telegram._e(j['company']) if j['company'] else ''} {days} days ago with no update.")
+            markup = {"inline_keyboard": [[{"text": "✍️ Write follow-up", "url": f"{app}/jobs/{j['id']}?tab=followup"}]]} if app else None
+            msgs.append((text, markup) if markup else text)
+        db.mark_reminded([j["id"] for j in due], db.iso(now))
+    except RuntimeError as ex:
+        log.warning("Follow-up check failed: %s", ex)
+
+    try:  # interviews in the next 24 hours
+        for j in db.interviews_between(db.iso(now), db.iso(now + dt.timedelta(days=1))):
+            when = dt.datetime.fromisoformat(j["interview_at"].replace("Z", "+00:00")) + dt.timedelta(hours=4)
+            text = (f"📅 <b>Interview today:</b> {telegram._e(j['title'])}"
+                    f"{' at ' + telegram._e(j['company']) if j['company'] else ''}, {when:%H:%M} Oman time."
+                    f"{chr(10) + telegram._e(j['interview_note']) if j.get('interview_note') else ''}")
+            markup = {"inline_keyboard": [[{"text": "🎤 Practise now", "url": f"{app}/jobs/{j['id']}/interview"}]]} if app else None
+            msgs.append((text, markup) if markup else text)
+    except RuntimeError as ex:
+        log.warning("Interview check failed: %s", ex)
+
+    if (now + dt.timedelta(hours=4)).isoweekday() == 7:  # Sunday in Oman: weekly report
+        try:
+            week = db.iso(now - dt.timedelta(days=7))
+            found = db.count(f"found_at=gte.{week}")
+            applied = db.count(f"applied_at=gte.{week}")
+            interviews = db.count(f"status=in.(interview,offer)&status_updated_at=gte.{week}")
+            strong = db.count(f"found_at=gte.{week}&ai_score=gte.75")
+            src = Counter(r["source"] for r in db.rows(f"jobs?select=source&found_at=gte.{week}&limit=1000"))
+            top = ", ".join(f"{k} {v}" for k, v in src.most_common(3)) or "none"
+            text = (f"📊 <b>Your week in Job Finder</b>\n"
+                    f"New roles: <b>{found}</b> ({strong} strong matches)\nApplications sent: <b>{applied}</b>\n"
+                    f"Moved to interview: <b>{interviews}</b>\nTop sources: {telegram._e(top)}")
+            if app:
+                text += f'\n<a href="{app}/insights">Open insights</a>'
+            msgs.append(text)
+        except RuntimeError as ex:
+            log.warning("Weekly report failed: %s", ex)
+    return msgs
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", default="run", choices=["run", "dry-run", "test-telegram", "debug-gmail"])
-    ap.add_argument("--only", choices=list(SOURCES))
+    ap.add_argument("--only", choices=list(SOURCES) + ["watchlist"])
     args = ap.parse_args()
 
     load_dotenv(ROOT / ".env")
     logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
+    now = dt.datetime.utcnow().replace(microsecond=0)
     today = dt.date.today().isoformat()
+    evening = os.getenv("SCAN", "morning").lower() == "evening"
 
     use_db = db.enabled()
     cfg, min_alert, profile = None, 0, {}
@@ -82,6 +141,8 @@ def main():
 
     if args.mode == "test-telegram":
         telegram.send(["✅ Job Finder is connected. Your daily digest will arrive here."])
+        if whatsapp.enabled():
+            whatsapp.send("✅ Job Finder is connected. Your daily digest will arrive here.")
         return
     if args.mode == "debug-gmail":
         sources.debug_gmail(cfg.get("gmail", {}))
@@ -92,7 +153,17 @@ def main():
         sc = cfg.get(name) or {}
         if (args.only and args.only != name) or not sc.get("enabled", True):
             continue
+        if evening and name == "jsearch":
+            log.info("Evening scan: skipping Google Jobs to save API quota")
+            continue
         jobs += fetch(sc)
+    if use_db and (not args.only or args.only == "watchlist"):
+        try:
+            entries = db.get_watchlist()
+            jobs += sources.fetch_watchlist(entries, on_result=lambda wid, n, err: db.update_watchlist(
+                wid, {"last_checked": db.iso(now), "last_count": n, "last_error": err}))
+        except RuntimeError as ex:
+            log.warning("Watchlist unavailable: %s", ex)
 
     matched = process.run(jobs, cfg.get("filters", {}))
     if use_db:
@@ -116,12 +187,12 @@ def main():
     alert = [j for j in new if j.ai_score is None or j.ai_score >= min_alert]
     shown = alert[: dcfg.get("max_jobs", 40)]
     stats = Counter(LABEL.get(j.origin, j.origin) for j in new)
-    date_str = dt.date.today().strftime("%d %b %Y")
-    msgs = telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS, date_str)
+    date_str = (now + dt.timedelta(hours=4)).strftime("%d %b %Y") + (", evening" if evening else "")
+    interactive = use_db and bool(telegram.app_url())
 
     if args.mode == "dry-run":
-        for m in msgs:
-            print("\n" + "-" * 60 + "\n" + m)
+        for m in telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS, date_str, interactive):
+            print("\n" + "-" * 60 + "\n" + (m[0] if isinstance(m, tuple) else m))
         return
 
     if use_db:
@@ -131,12 +202,29 @@ def main():
         except RuntimeError as ex:
             sources.ERRORS.append(f"Database: {ex}")
             log.error("%s", ex)
-            msgs = telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS, date_str)
+            interactive = False
     else:
         save_local(new, load_seen(), today, dcfg.get("seen_retention_days", 30))
 
-    if new or sources.ERRORS or dcfg.get("notify_when_empty", True):
+    if interactive:  # route Telegram button presses to the dashboard
+        try:
+            token, chat = telegram.creds()
+            secret = db.rpc("register_telegram", {"p_token": token, "p_chat": str(chat)})
+            if not telegram.set_webhook(f"{telegram.app_url()}/api/telegram", secret):
+                interactive = False
+        except (RuntimeError, SystemExit) as ex:
+            log.warning("Telegram buttons unavailable: %s", ex)
+            interactive = False
+
+    msgs = []
+    if new or sources.ERRORS or (dcfg.get("notify_when_empty", True) and not evening):
+        msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS, date_str, interactive)
+    if use_db and not evening:
+        msgs += morning_extras(now)
+    if msgs:
         telegram.send(msgs)
+    if whatsapp.enabled() and (new or not evening):
+        whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), date_str))
 
     if use_db:
         db.log_run({"fetched": len(jobs), "matched": len(matched), "new_jobs": len(new), "scored": scored,

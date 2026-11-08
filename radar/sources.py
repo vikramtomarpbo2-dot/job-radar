@@ -263,3 +263,63 @@ def debug_gmail(cfg):
             print(f"  {'[' + hit + ']' if hit else '[ ]':12} {text!r:72} {href[:110]}")
     if ERRORS:
         print("\n".join(ERRORS))
+
+
+# ---------------------------------------------------------------- Company watchlist (public ATS job boards)
+def _ats_jobs(ats: str, slug: str, company: str) -> list[Job]:
+    src = f"{company} careers"
+    if ats == "greenhouse":
+        data = _get_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs", params={"content": "true"})
+        return [Job(title=d.get("title", ""), company=company, location=(d.get("location") or {}).get("name", ""),
+                    url=d.get("absolute_url", ""), source=src, origin="watchlist",
+                    description=html_unescape(d.get("content") or ""), posted=(d.get("updated_at") or "")[:10])
+                for d in data.get("jobs", [])]
+    if ats == "lever":
+        data = _get_json(f"https://api.lever.co/v0/postings/{slug}", params={"mode": "json"})
+        return [Job(title=d.get("text", ""), company=company, location=(d.get("categories") or {}).get("location", ""),
+                    url=d.get("hostedUrl", ""), source=src, origin="watchlist",
+                    description=d.get("descriptionPlain") or "",
+                    posted=dt.datetime.utcfromtimestamp((d.get("createdAt") or 0) / 1000).strftime("%Y-%m-%d") if d.get("createdAt") else "")
+                for d in (data if isinstance(data, list) else [])]
+    if ats == "ashby":
+        data = _get_json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}")
+        return [Job(title=d.get("title", ""), company=company, location=d.get("location", ""),
+                    url=d.get("jobUrl", ""), source=src, origin="watchlist",
+                    description=d.get("descriptionPlain") or "", posted=(d.get("publishedAt") or "")[:10])
+                for d in data.get("jobs", [])]
+    if ats == "workable":
+        data = _get_json(f"https://apply.workable.com/api/v1/widget/accounts/{slug}", params={"details": "true"})
+        return [Job(title=d.get("title", ""), company=company,
+                    location=", ".join(x for x in (d.get("city"), d.get("country")) if x),
+                    url=d.get("url") or d.get("shortlink", ""), source=src, origin="watchlist",
+                    description=d.get("description") or "", posted=(d.get("published_on") or "")[:10])
+                for d in data.get("jobs", [])]
+    if ats == "smartrecruiters":
+        data = _get_json(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings", params={"limit": 100})
+        return [Job(title=d.get("name", ""), company=company,
+                    location=", ".join(x for x in ((d.get("location") or {}).get("city"), (d.get("location") or {}).get("country")) if x),
+                    url=f"https://jobs.smartrecruiters.com/{slug}/{d.get('id')}", source=src, origin="watchlist",
+                    posted=(d.get("releasedDate") or "")[:10])
+                for d in data.get("content", [])]
+    raise SourceError(f"unknown job board type {ats}")
+
+
+def html_unescape(s: str) -> str:
+    import html as _html
+    return _html.unescape(s)
+
+
+def fetch_watchlist(entries, on_result=None) -> list[Job]:
+    jobs = []
+    for w in entries:
+        try:
+            found = _ats_jobs(w["ats"], w["slug"].strip(), w["company"])
+            log.info("Watch   %-45s %3d jobs", f'{w["company"]} ({w["ats"]})', len(found))
+            jobs += found
+            if on_result:
+                on_result(w["id"], len(found), None)
+        except SourceError as ex:
+            _err(f'Watchlist {w["company"]}', str(ex))
+            if on_result:
+                on_result(w["id"], None, str(ex)[:200])
+    return jobs
