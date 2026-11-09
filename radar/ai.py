@@ -102,12 +102,16 @@ JOBS
 {jobs}"""
 
 
-def score(jobs, profile: dict, limit: int = 160) -> int:
-    """Fills ai_* fields on up to `limit` jobs. Returns number scored."""
+def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) -> int:
+    """Fills ai_* fields on up to `limit` jobs, stopping early once `budget_s` seconds have passed
+    (so a big batch never pushes the run past its time limit; leftovers are scored by later runs). Returns number scored."""
     todo = jobs[:limit]
     ptext = _profile_text(profile)
-    done = 0
+    done, start = 0, time.monotonic()
     for b in range(0, len(todo), BATCH):
+        if budget_s is not None and time.monotonic() - start > budget_s:
+            log.info("AI scoring paused after %.0fs; %d left for the next run", time.monotonic() - start, len(todo) - b)
+            break
         batch = todo[b:b + BATCH]
         listing = "\n\n".join(
             f"[{i}] {j.title} | {j.company} | {j.location}\n{(j.description or '(no description; judge from title)')[:1800]}"
@@ -139,3 +143,38 @@ def score(jobs, profile: dict, limit: int = 160) -> int:
             time.sleep(4)  # stay inside free-tier rate limits
     log.info("AI scored %d/%d jobs", done, len(todo))
     return done
+
+
+def score_backlog(profile: dict, db, budget_s: float = 240, limit: int = 48) -> int:
+    """Scores jobs saved earlier without a score (e.g. a big scan that ran out of time). Returns number scored."""
+    from .models import Job
+    try:
+        rows = db.rows(f"jobs?select=id,title,company,location,description&ai_score=is.null&status=neq.hidden"
+                       f"&order=found_at.desc&limit={limit}")
+    except RuntimeError as ex:
+        log.warning("Backlog unavailable: %s", ex)
+        return 0
+    if not rows:
+        return 0
+    jobs = []
+    for r in rows:
+        j = Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "",
+                description=r.get("description") or "")
+        j.uid = r["id"]
+        jobs.append(j)
+    score(jobs, profile, limit=limit, budget_s=budget_s)
+    n = 0
+    for j in jobs:
+        if j.ai_score is None:
+            continue
+        try:
+            db.patch(f"jobs?id=eq.{j.uid}", {
+                "ai_score": j.ai_score, "ai_reason": j.ai_reason, "ai_summary": j.ai_summary,
+                "matched_skills": j.matched_skills, "missing_skills": j.missing_skills,
+                "nationality_restricted": j.nationality_restricted, "min_experience": j.min_experience,
+                "ai_salary": j.ai_salary or None})
+            n += 1
+        except RuntimeError as ex:
+            log.warning("Could not save score: %s", ex)
+    log.info("Backlog: scored %d of %d earlier jobs", n, len(jobs))
+    return n

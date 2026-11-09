@@ -199,7 +199,7 @@ def main():
     scored = 0
     if new and ai.enabled() and args.mode != "dry-run":
         new.sort(key=lambda j: j.score, reverse=True)
-        scored = ai.score(new, profile)
+        scored = ai.score(new, profile, budget_s=360)
     new.sort(key=lambda j: j.rank, reverse=True)
 
     dcfg = cfg.get("digest", {})
@@ -255,6 +255,9 @@ def main():
         telegram.send(msgs, silent=silent)
     if whatsapp.enabled() and (shown or scan == "morning"):
         whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), date_str))
+
+    if use_db and ai.enabled() and args.mode == "run":  # catch up on jobs a busy scan couldn't score in time
+        scored += ai.score_backlog(profile, db, budget_s=180 if big else 300)
 
     if use_db:
         db.log_run({"fetched": len(jobs), "matched": len(matched), "new_jobs": len(new), "scored": scored,
