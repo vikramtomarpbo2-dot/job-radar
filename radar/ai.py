@@ -36,32 +36,50 @@ def _discover():
     return max(names, key=rank) if names else None
 
 
+# Scoring needs little reasoning, so ask for minimal "thinking": much faster on newer Flash models.
+# Older and newer models spell the setting differently; the first one a model accepts is remembered.
+_THINKING = [{"thinkingLevel": "minimal"}, {"thinkingBudget": 0}, None]
+_think_choice: dict = {}
+
+
 def _generate(prompt: str) -> str:
-    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+    base = {"responseMimeType": "application/json", "temperature": 0.2}
     last, tried, queue = "", set(), list(MODELS)
     for _ in range(2):
         for model in queue:
             if model in tried:
                 continue
             tried.add(model)
-            for attempt in range(3):
+            options = [_think_choice[model]] if model in _think_choice else list(_THINKING)
+            attempt = 0
+            while options and attempt < 3:
+                think = options[0]
+                cfg = dict(base, **({"thinkingConfig": think} if think else {}))
+                body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}
                 try:
-                    r = requests.post(API.format(model=model), json=body, timeout=120,
+                    r = requests.post(API.format(model=model), json=body, timeout=75,
                                       headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
                 except requests.RequestException as ex:
                     last = f"network error ({type(ex).__name__})"
+                    attempt += 1
                     time.sleep(5)
                     continue
                 if r.status_code == 200:
+                    if model not in _think_choice:
+                        _think_choice[model] = think
+                        log.info("Gemini model %s (thinking: %s)", model, think or "default")
                     MODELS[:] = [model]  # remember the working model for this run
                     parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
                     return "".join(p.get("text", "") for p in parts if not p.get("thought"))
                 last = f"HTTP {r.status_code}: {r.text[:200]}"
-                if r.status_code in (429, 500, 503):
-                    time.sleep(15 * (attempt + 1))
+                if r.status_code == 400 and think and re.search(r"think", r.text, re.I) and model not in _think_choice:
+                    options.pop(0)  # this model doesn't take that setting: try the next spelling
                     continue
-                break  # 404 retired model, 400 etc: try the next model
+                if r.status_code in (429, 500, 503):
+                    attempt += 1
+                    time.sleep(15 * attempt)
+                    continue
+                break  # 404 retired model, other 400s: try the next model
         found = _discover()
         if not found or found in tried:
             break
