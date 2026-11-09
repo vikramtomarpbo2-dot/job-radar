@@ -34,6 +34,8 @@ jobs:
   radar:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      SCAN: ${{ inputs.scan || (github.event.schedule == '11 4 * * *' && 'morning') || (github.event.schedule == '11 1,7,10,13,16,19,22 * * *' && 'regular') || (github.event_name == 'schedule' && 'quick') || 'full' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -44,10 +46,13 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Install Indeed/LinkedIn scraper (not needed for the light hourly scans)
+        if: env.SCAN != 'quick'
+        run: pip install -r requirements-jobspy.txt
+
       - name: Run
         env:
           MODE: ${{ inputs.mode || 'run' }}
-          SCAN: ${{ inputs.scan || (github.event.schedule == '11 4 * * *' && 'morning') || (github.event.schedule == '11 1,7,10,13,16,19,22 * * *' && 'regular') || (github.event_name == 'schedule' && 'quick') || 'full' }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}

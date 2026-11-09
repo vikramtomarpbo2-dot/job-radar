@@ -78,7 +78,7 @@ def _profile_text(p: dict) -> str:
     if p.get("skills"):
         parts.append("Skills: " + ", ".join(p["skills"]))
     if p.get("cv_text"):
-        parts.append("CV:\n" + p["cv_text"][:6000])
+        parts.append("CV:\n" + p["cv_text"][:3500])
     return "\n".join(parts) or "No profile yet. Score on general fit for an early-career operations/lean engineer."
 
 
@@ -114,7 +114,7 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
             break
         batch = todo[b:b + BATCH]
         listing = "\n\n".join(
-            f"[{i}] {j.title} | {j.company} | {j.location}\n{(j.description or '(no description; judge from title)')[:1800]}"
+            f"[{i}] {j.title} | {j.company} | {j.location}\n{(j.description or '(no description; judge from title)')[:1300]}"
             for i, j in enumerate(batch))
         try:
             raw = _generate(PROMPT.format(profile=ptext, jobs=listing))
