@@ -266,7 +266,12 @@ def _patterns(cfg):
 
 
 def _iter_messages(cfg):
-    user, pw = os.getenv("GMAIL_USER"), os.getenv("GMAIL_APP_PASSWORD")
+    from .mailer import creds, creds_problem
+    problem = creds_problem()
+    if problem:
+        _err("Gmail", problem)
+        return
+    user, pw = creds()
     if not (user and pw):
         log.warning("Gmail skipped: GMAIL_USER / GMAIL_APP_PASSWORD not set")
         return
@@ -275,7 +280,7 @@ def _iter_messages(cfg):
     label = cfg.get("label", "JobAlerts")
     try:
         imap = imaplib.IMAP4_SSL("imap.gmail.com")
-        imap.login(user, pw.replace(" ", ""))
+        imap.login(user, pw)
     except (imaplib.IMAP4.error, OSError) as ex:
         _err("Gmail", f"login failed ({ex}). Check GMAIL_USER / app password.")
         return

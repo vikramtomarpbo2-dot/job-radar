@@ -27,8 +27,26 @@ COMPANY_GAP_DAYS = 30
 
 
 def creds():
-    user, pw = os.getenv("GMAIL_USER"), (os.getenv("GMAIL_APP_PASSWORD") or "").replace(" ", "")
-    return (user, pw) if user and pw else (None, None)
+    """(address, app password) from the GitHub secrets, tidied up; (None, None) if missing or malformed."""
+    user = (os.getenv("GMAIL_USER") or "").strip().strip("'\"<>").strip()
+    pw = re.sub(r"\s+", "", (os.getenv("GMAIL_APP_PASSWORD") or "").strip("'\""))
+    if not user or not pw or not EMAIL_RE.match(user):
+        return None, None
+    return user, pw
+
+
+def creds_problem():
+    """Plain-English reason the Gmail secrets can't work, or '' if they look fine."""
+    raw_user, raw_pw = os.getenv("GMAIL_USER") or "", os.getenv("GMAIL_APP_PASSWORD") or ""
+    if not raw_user and not raw_pw:
+        return ""  # not set up: Gmail features simply stay off
+    user = raw_user.strip().strip("'\"<>").strip()
+    pw = re.sub(r"\s+", "", raw_pw.strip("'\""))
+    if not EMAIL_RE.match(user):
+        return "GMAIL_USER must be your full Gmail address, like name@gmail.com (no quotes or spaces)."
+    if len(pw) != 16 or not pw.isalpha():
+        return "GMAIL_APP_PASSWORD should be the 16-letter app password from myaccount.google.com/apppasswords, not your normal password."
+    return ""
 
 
 def enabled() -> bool:

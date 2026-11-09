@@ -1,10 +1,11 @@
 name: Job Finder scan
 
 on:
-  schedule:  # times are UTC; Oman = UTC+4. GitHub may start scheduled runs a few minutes late.
-    - cron: "0 4 * * *"                                        # 08:00 Oman: everything + reminders
-    - cron: "0 1,7,10,13,16,19,22 * * *"                       # every 3h: Adzuna + Naukri + alerts + watchlist
-    - cron: "0 0,2,3,5,6,8,9,11,12,14,15,17,18,20,21,23 * * *" # other hours: alerts + watchlist
+  # Times are UTC (Oman = UTC+4). Minute 11, not :00: GitHub delays and drops many runs scheduled on the hour.
+  schedule:
+    - cron: "11 4 * * *"                                        # 08:11 Oman: everything + reminders
+    - cron: "11 1,7,10,13,16,19,22 * * *"                       # every 3h: Adzuna + Naukri + alerts + watchlist
+    - cron: "11 0,2,3,5,6,8,9,11,12,14,15,17,18,20,21,23 * * *" # other hours: alerts + watchlist
   workflow_dispatch:
     inputs:
       mode:
@@ -12,6 +13,11 @@ on:
         type: choice
         default: run
         options: [run, dry-run, test-telegram, debug-gmail]
+      scan:
+        description: "How much to scan"
+        type: choice
+        default: full
+        options: [full, morning, regular, quick]
 
 permissions:
   contents: write
@@ -24,9 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -36,7 +42,7 @@ jobs:
       - name: Run
         env:
           MODE: ${{ inputs.mode || 'run' }}
-          SCAN: ${{ github.event.schedule == '0 4 * * *' && 'morning' || github.event.schedule == '0 1,7,10,13,16,19,22 * * *' && 'regular' || github.event_name == 'schedule' && 'quick' || 'full' }}
+          SCAN: ${{ inputs.scan || (github.event.schedule == '11 4 * * *' && 'morning') || (github.event.schedule == '11 1,7,10,13,16,19,22 * * *' && 'regular') || (github.event_name == 'schedule' && 'quick') || 'full' }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}

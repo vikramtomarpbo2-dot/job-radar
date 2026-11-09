@@ -129,7 +129,7 @@ def main():
 
     load_dotenv(ROOT / ".env")
     logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
-    now = dt.datetime.utcnow().replace(microsecond=0)
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0, tzinfo=None)
     today = dt.date.today().isoformat()
     scan = os.getenv("SCAN", "morning").lower()
     scan = {"evening": "regular"}.get(scan, scan if scan in TIER_SOURCES else "morning")
@@ -258,7 +258,8 @@ def main():
         db.log_run({"fetched": len(jobs), "matched": len(matched), "new_jobs": len(new), "scored": scored,
                     "by_source": dict(stats), "errors": sources.ERRORS})
 
-    if not jobs and sources.ERRORS:
+    # Only the big scans mark the run as failed; hourly scans log problems (shown in the app) without red Xs.
+    if big and not jobs and sources.ERRORS:
         sys.exit("All sources failed: " + "; ".join(sources.ERRORS))
 
 
