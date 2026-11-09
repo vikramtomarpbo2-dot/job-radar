@@ -374,8 +374,8 @@ def _iter_messages(cfg):
         return
     try:
         typ, _ = imap.select(f'"{label}"', readonly=True)  # readonly: emails stay unread
-        if typ != "OK":
-            _err("Gmail", f'label "{label}" not found. Create it and a filter that applies it.')
+        if typ != "OK":  # job-alert emails are optional: no label just means you haven't set them up
+            log.info('Gmail   no "%s" label yet, so no job-alert emails to read', label)
             return
         typ, data = imap.search(None, "SINCE", since_s)
         nums = data[0].split() if typ == "OK" and data and data[0] else []
