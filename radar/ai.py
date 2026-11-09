@@ -102,7 +102,7 @@ JOBS
 {jobs}"""
 
 
-def score(jobs, profile: dict, limit: int = 80) -> int:
+def score(jobs, profile: dict, limit: int = 160) -> int:
     """Fills ai_* fields on up to `limit` jobs. Returns number scored."""
     todo = jobs[:limit]
     ptext = _profile_text(profile)
