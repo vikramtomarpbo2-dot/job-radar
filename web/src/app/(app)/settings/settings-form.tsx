@@ -10,6 +10,13 @@ const COUNTRIES = [
   { v: "ae", l: "Gulf (UAE region, covers Oman)" }, { v: "in", l: "India" }, { v: "om", l: "Oman" },
   { v: "sa", l: "Saudi Arabia" }, { v: "qa", l: "Qatar" },
 ];
+const JS_SITES = [{ v: "indeed", l: "Indeed" }, { v: "linkedin", l: "LinkedIn" }, { v: "bayt", l: "Bayt" }, { v: "glassdoor", l: "Glassdoor" }];
+const JS_LOCS = [
+  { name: "Oman", country: "oman", label: "Oman" }, { name: "United Arab Emirates", country: "united arab emirates", label: "UAE" },
+  { name: "Saudi Arabia", country: "saudi arabia", label: "Saudi Arabia" }, { name: "Qatar", country: "qatar", label: "Qatar" },
+  { name: "Kuwait", country: "kuwait", label: "Kuwait" }, { name: "Bahrain", country: "bahrain", label: "Bahrain" },
+  { name: "India", country: "india", label: "India" },
+];
 const MODES = [
   { v: "approve", t: "I send each one myself", d: "AI writes the email in the job's Apply kit; you press Send in the app." },
   { v: "auto_score", t: "Ask me on Telegram (recommended)", d: "For strong matches with a recruiter email, AI drafts the email and Telegram shows it. Tap Send and it goes out from your Gmail with your CV." },
@@ -27,6 +34,11 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
   const az = cfg.adzuna?.queries ?? [];
   const ap = cfg.apply ?? {};
   const setAp = (patch: Partial<NonNullable<SearchConfig["apply"]>>) => setCfg((c) => ({ ...c, apply: { ...c.apply, ...patch } }));
+  const jsp = cfg.jobspy ?? {};
+  const setJsp = (patch: Partial<NonNullable<SearchConfig["jobspy"]>>) => setCfg((c) => ({ ...c, jobspy: { ...c.jobspy, ...patch } }));
+  const jspKw = jsp.keywords ?? [];
+  const jspLoc = jsp.locations ?? [];
+  const jspSites = jsp.sites ?? ["indeed", "linkedin", "bayt"];
   const nk = cfg.naukri ?? {};
   const nq = nk.queries ?? [];
   const setNk = (patch: Partial<NonNullable<SearchConfig["naukri"]>>) => setCfg((c) => ({ ...c, naukri: { ...c.naukri, ...patch } }));
@@ -43,6 +55,7 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
       jsearch: { ...cfg.jsearch, queries: js.filter((q) => q.q.trim()) },
       adzuna: { ...cfg.adzuna, queries: az.filter((q) => q.what.trim()) },
       naukri: { ...cfg.naukri, queries: nq.filter((q) => q.keywords.trim()) },
+      jobspy: { ...cfg.jobspy, keywords: jspKw.map((k) => k.trim()).filter(Boolean) },
     };
     const { error } = await createClient().from("settings")
       .update({ config: clean, apply_mode: mode, min_alert_score: minAlert, updated_at: new Date().toISOString() }).eq("id", 1);
@@ -89,6 +102,55 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
             ))}
           </ul>
           <AddBtn onClick={() => setAz([...az, { what: "", country: "in" }])}>Add search</AddBtn>
+        </Panel>
+
+        <Panel className="p-5 md:p-6">
+          <PanelTitle aside={
+            <label className="flex items-center gap-2 text-sm text-muted">
+              <input type="checkbox" className="accent-[var(--lagoon)]" checked={jsp.enabled !== false} onChange={(e) => setJsp({ enabled: e.target.checked })} /> On
+            </label>}>Indeed, LinkedIn &amp; Bayt</PanelTitle>
+          <p className="-mt-2 mb-4 text-sm text-muted">
+            Free. Every keyword is searched in every country once a day ({jspKw.filter((k) => k.trim()).length * jspLoc.length} searches,
+            up to {jspKw.filter((k) => k.trim()).length * jspLoc.length * (jsp.results_per_search ?? 40) * jspSites.length} postings a day before filtering).
+          </p>
+          <p className="mb-2 text-sm text-muted">Job boards</p>
+          <div className="mb-4 flex flex-wrap gap-2">
+            {JS_SITES.map((st) => {
+              const on = jspSites.includes(st.v);
+              return (
+                <button key={st.v} type="button" aria-pressed={on}
+                  onClick={() => setJsp({ sites: on ? jspSites.filter((x) => x !== st.v) : [...jspSites, st.v] })}
+                  className={cn("rounded-full border px-3 py-1.5 text-sm", on ? "border-[var(--lagoon)] bg-[var(--glass-strong)] text-ink" : "border-[var(--stroke)] text-muted")}>
+                  {st.l}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mb-2 text-sm text-muted">Countries</p>
+          <div className="mb-4 flex flex-wrap gap-2">
+            {JS_LOCS.map((lc) => {
+              const on = jspLoc.some((x) => x.country === lc.country);
+              return (
+                <button key={lc.country} type="button" aria-pressed={on}
+                  onClick={() => setJsp({ locations: on ? jspLoc.filter((x) => x.country !== lc.country) : [...jspLoc, lc] })}
+                  className={cn("rounded-full border px-3 py-1.5 text-sm", on ? "border-[var(--lagoon)] bg-[var(--glass-strong)] text-ink" : "border-[var(--stroke)] text-muted")}>
+                  {lc.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mb-2 text-sm text-muted">Keywords</p>
+          <ul className="space-y-2">
+            {jspKw.map((k, i) => (
+              <li key={i} className="flex gap-2">
+                <input className="field" value={k} placeholder="e.g. continuous improvement" aria-label="Keyword"
+                  onChange={(e) => setJsp({ keywords: jspKw.map((x, j) => (j === i ? e.target.value : x)) })} />
+                <RemoveBtn onClick={() => setJsp({ keywords: jspKw.filter((_, j) => j !== i) })} />
+              </li>
+            ))}
+          </ul>
+          <AddBtn onClick={() => setJsp({ keywords: [...jspKw, ""] })}>Add keyword</AddBtn>
+          <p className="mt-3 text-xs text-faint">Glassdoor often blocks automated searches; leave it off unless the others aren&apos;t enough.</p>
         </Panel>
 
         <Panel className="p-5 md:p-6">

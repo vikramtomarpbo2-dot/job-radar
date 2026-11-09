@@ -18,6 +18,11 @@ on:
         type: choice
         default: full
         options: [full, morning, regular, quick]
+      only:
+        description: "Only one source (testing)"
+        type: choice
+        default: all
+        options: [all, jsearch, adzuna, naukri, jobspy, gmail, watchlist]
 
 permissions:
   contents: write
@@ -57,7 +62,7 @@ jobs:
           APP_URL: https://job-finder-phi-murex.vercel.app
           WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
           WHATSAPP_APIKEY: ${{ secrets.WHATSAPP_APIKEY }}
-        run: python main.py --mode "$MODE"
+        run: python main.py --mode "$MODE" ${{ inputs.only && inputs.only != 'all' && format('--only {0}', inputs.only) || '' }}
 
       - name: Save sent-job history
         run: |

@@ -26,6 +26,21 @@ adzuna:
     - {what: "business analyst", where: "Delhi", country: in}
     - {what: "production engineer", where: "Delhi", country: in}
 
+# --- Indeed, LinkedIn, Bayt (free, open-source JobSpy). Each keyword x country is searched once a day.
+jobspy:
+  enabled: true
+  sites: [indeed, linkedin, bayt]
+  hours_old: 36              # only postings from the last 36 hours (each search runs daily, with overlap)
+  results_per_search: 40     # per site
+  keywords: ["operational excellence", "lean six sigma", "continuous improvement", "process excellence",
+             "business excellence", "industrial engineer", "production engineer", "business analyst"]
+  locations:
+    - {name: "Oman", country: "oman", label: "Oman"}
+    - {name: "United Arab Emirates", country: "united arab emirates", label: "UAE"}
+    - {name: "Saudi Arabia", country: "saudi arabia", label: "Saudi Arabia"}
+    - {name: "Qatar", country: "qatar", label: "Qatar"}
+    - {name: "India", country: "india", label: "India"}
+
 # --- Naukri via Apify (needs the APIFY_TOKEN secret). Each keyword is searched once a day.
 # Cost: max_jobs x keywords x 30 days x $0.0008. 6 x 25 x 30 = 4,500 jobs = ~$3.60 of the free $5/month.
 naukri:

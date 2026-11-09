@@ -5,6 +5,7 @@ import imaplib
 import logging
 import os
 import re
+from collections import Counter
 import time
 from email.header import decode_header, make_header
 from email.utils import parseaddr
@@ -155,6 +156,93 @@ def fetch_adzuna(cfg) -> list[Job]:
                 salary="" if predicted else _salary(d.get("salary_min"), d.get("salary_max"), "INR" if country == "in" else ""),
             ))
         log.info("Adzuna  %-55s %3d jobs", f'{q["what"]} {q.get("where", "")} [{country}]'[:55], len(rows))
+    return jobs
+
+
+# ---------------------------------------------------------------- Indeed, LinkedIn, Bayt (open-source JobSpy)
+# JobSpy reads the public job search pages of these boards; nothing logs in, so no account can be affected.
+# Every keyword x country pair is one search; searches are spread over the eight 3-hour slots so each runs once a day.
+JOBSPY_LABEL = {"indeed": "Indeed", "linkedin": "LinkedIn", "bayt": "Bayt", "glassdoor": "Glassdoor", "naukri": "Naukri"}
+
+
+def _jobspy_searches(cfg):
+    kws = [k.strip() for k in cfg.get("keywords", []) if str(k).strip()]
+    locs = [l for l in cfg.get("locations", []) if l.get("name")]
+    return [(k, l) for l in locs for k in kws]
+
+
+def fetch_jobspy(cfg, slot=None) -> list[Job]:
+    try:
+        from jobspy import scrape_jobs
+    except ImportError:
+        log.warning("JobSpy not installed (pip install python-jobspy)")
+        return []
+    import math
+    from concurrent.futures import ThreadPoolExecutor
+
+    searches = _jobspy_searches(cfg)
+    if slot is not None:
+        searches = [s for i, s in enumerate(searches) if i % 8 == slot]
+    sites = [s for s in cfg.get("sites", ["indeed", "linkedin", "bayt"]) if s in JOBSPY_LABEL]
+    if not searches or not sites:
+        return []
+    want, hours = int(cfg.get("results_per_search", 40)), int(cfg.get("hours_old", 36))
+    fails, counts, jobs = Counter(), Counter(), []
+
+    def one(site, term, loc):
+        df = scrape_jobs(site_name=[site], search_term=term, location=loc["name"],
+                         country_indeed=loc.get("country") or loc["name"].lower(), results_wanted=want,
+                         hours_old=hours, description_format="markdown", verbose=0)
+        return site, df.to_dict("records") if df is not None else []
+
+    def num(v):
+        return None if v is None or (isinstance(v, float) and math.isnan(v)) else v
+
+    def txt(v):  # pandas fills gaps with NaN
+        return "" if num(v) is None else str(v).strip()
+
+    for term, loc in searches:
+        with ThreadPoolExecutor(max_workers=len(sites)) as pool:
+            futures = {pool.submit(one, site, term, loc): site for site in sites}
+            for fut, site in futures.items():
+                try:
+                    _, rows = fut.result(timeout=180)
+                except Exception as ex:  # one board failing must not stop the others
+                    fails[site] += 1
+                    log.warning("JobSpy  %-9s %-40s failed: %s", site, f"{term} / {loc['name']}"[:40], str(ex)[:120])
+                    continue
+                counts[site] += len(rows)
+                for d in rows:
+                    title, url = txt(d.get("title")), txt(d.get("job_url"))
+                    if not title or not url:
+                        continue
+                    lo, hi, cur = num(d.get("min_amount")), num(d.get("max_amount")), txt(d.get("currency"))
+                    pay = _salary(lo, hi, cur) if (lo or hi) else ""
+                    if pay and txt(d.get("interval")):
+                        pay += f" / {txt(d['interval']).replace('yearly', 'year').replace('monthly', 'month')}"
+                    emails = d.get("emails")
+                    emails = [e.strip() for e in emails.split(",") if e.strip()] if isinstance(emails, str) \
+                        else [str(e) for e in emails] if isinstance(emails, list) else []
+                    jobs.append(Job(
+                        title=title,
+                        company=txt(d.get("company")),
+                        location=txt(d.get("location")) or loc["name"],
+                        country=loc.get("label") or loc["name"],
+                        url=url,
+                        source=JOBSPY_LABEL[site],
+                        origin="jobspy",
+                        description=txt(d.get("description")),
+                        posted=txt(d.get("date_posted"))[:10],
+                        salary=pay,
+                        emails=emails[:3],
+                    ))
+        log.info("JobSpy  %-45s %s", f"{term} / {loc['name']}"[:45],
+                 " ".join(f"{JOBSPY_LABEL[s]} {counts[s]}" for s in sites))
+        counts.clear()
+    n = len(searches)
+    for site, k in fails.items():
+        if k == n:  # every search failed: worth telling you; a single miss is just noise
+            _err(JOBSPY_LABEL[site], f"all {n} searches failed this run (the site may be blocking automated searches)")
     return jobs
 
 
