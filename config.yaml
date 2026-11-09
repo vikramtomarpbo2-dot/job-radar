@@ -29,7 +29,7 @@ adzuna:
 # --- Indeed, LinkedIn, Bayt (free, open-source JobSpy). Each keyword x country is searched once a day.
 jobspy:
   enabled: true
-  sites: [indeed, linkedin, bayt]
+  sites: [indeed, linkedin]   # bayt also supported, but returns nothing from GitHub servers
   hours_old: 36              # only postings from the last 36 hours (each search runs daily, with overlap)
   results_per_search: 40     # per site
   keywords: ["operational excellence", "lean six sigma", "continuous improvement", "process excellence",
