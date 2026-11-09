@@ -42,9 +42,10 @@ _THINKING = [{"thinkingLevel": "minimal"}, {"thinkingBudget": 0}, None]
 _think_choice: dict = {}
 
 
-def _generate(prompt: str) -> str:
+def _generate(prompt: str, deadline_s: float = 170) -> str:
     base = {"responseMimeType": "application/json", "temperature": 0.2}
     last, tried, queue = "", set(), list(MODELS)
+    t0 = time.monotonic()
     for _ in range(2):
         for model in queue:
             if model in tried:
@@ -53,6 +54,8 @@ def _generate(prompt: str) -> str:
             options = [_think_choice[model]] if model in _think_choice else list(_THINKING)
             attempt = 0
             while options and attempt < 3:
+                if time.monotonic() - t0 > deadline_s:
+                    raise RuntimeError(f"Gemini failed: too slow right now ({last or 'no answer'})")
                 think = options[0]
                 cfg = dict(base, **({"thinkingConfig": think} if think else {}))
                 body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}
@@ -61,8 +64,8 @@ def _generate(prompt: str) -> str:
                                       headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
                 except requests.RequestException as ex:
                     last = f"network error ({type(ex).__name__})"
-                    attempt += 1
-                    time.sleep(5)
+                    attempt += 2  # one retry is enough for a timeout; then try another model
+                    time.sleep(3)
                     continue
                 if r.status_code == 200:
                     if model not in _think_choice:
@@ -139,8 +142,9 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
             data = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
         except (RuntimeError, ValueError) as ex:
             log.error("AI scoring batch failed: %s", ex)
-            if "HTTP 4" in str(ex) and "429" not in str(ex):
-                break  # bad key / model: stop trying
+            if ("HTTP 4" in str(ex) and "429" not in str(ex)) or "network error" in str(ex) or "too slow" in str(ex):
+                log.info("AI scoring stopped for this run; unscored jobs are retried by the next scan")
+                break  # bad key, or Gemini not answering: don't burn the run's time
             continue
         for item in data if isinstance(data, list) else []:
             try:
