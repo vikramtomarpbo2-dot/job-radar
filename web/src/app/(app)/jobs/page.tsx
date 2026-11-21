@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { LIST_COLUMNS, type JobListItem } from "@/lib/types";
-import { Empty, btn } from "@/components/ui";
+import { Empty, btn, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/format";
 import { FilterBar } from "./filter-bar";
 import { JobRow } from "./job-row";
@@ -50,12 +50,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3 px-1 pt-2">
-        <div>
-          <h1 className="reveal hero-text font-display text-[3.2rem] leading-none md:text-[4rem]">Jobs</h1>
-          <p className="mt-1 text-muted">{total} {total === 1 ? "role" : "roles"} match these filters</p>
-        </div>
-      </header>
+      <PageHeader emoji="🔎" tone="pink" title="Jobs" sub={<><span className="font-bold text-ink">{total}</span> {total === 1 ? "role matches" : "roles match"} these filters</>} />
 
       <FilterBar countries={countries} sources={sources} />
 

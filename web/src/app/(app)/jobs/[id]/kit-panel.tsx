@@ -104,14 +104,14 @@ export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab
   return (
     <Panel strong className="p-5 md:p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="font-display text-[30px] leading-tight">Apply kit</h2>
+        <h2 className="flex items-center gap-2 font-display text-[26px] leading-tight"><span aria-hidden="true">🧰</span> Apply kit</h2>
         <Link href={`/jobs/${jobId}/interview`} className={cn(btn.base, btn.ghost, "py-2 text-sm")}><Mic size={15} /> Mock interview</Link>
       </div>
-      <div role="tablist" aria-label="Apply kit" className="glass-flat mb-5 flex gap-1 overflow-x-auto scroll-thin rounded-full p-1">
+      <div role="tablist" aria-label="Apply kit" className="mb-5 flex gap-1 overflow-x-auto scroll-thin rounded-full border-2 border-[var(--edge)] bg-[var(--glass)] p-1">
         {TABS.map((t) => (
           <button key={t.k} role="tab" aria-selected={tab === t.k} onClick={() => { setTab(t.k); setErr(""); }}
-            className={cn("shrink-0 rounded-full px-3.5 py-1.5 text-sm transition-colors",
-              tab === t.k ? "bg-[var(--glass-strong)] text-ink shadow-sm" : "text-muted hover:text-ink")}>
+            className={cn("shrink-0 rounded-full border-2 px-3.5 py-1.5 text-sm font-semibold transition-[background-color,transform] duration-200",
+              tab === t.k ? "border-[var(--c-ink)] bg-[var(--c-yellow)] text-[var(--c-ink)]" : "border-transparent text-muted hover:text-ink")}>
             {t.l}
           </button>
         ))}

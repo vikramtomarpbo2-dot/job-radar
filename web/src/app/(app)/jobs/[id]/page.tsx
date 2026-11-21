@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowUpRight, Building2, MapPin, CalendarDays, Banknote, Mail, Phone, ShieldAlert, TriangleAlert, UserRound, ChevronDown } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Building2, MapPin, CalendarDays, Banknote, Mail, Phone, ShieldAlert, TriangleAlert, UserRound, ChevronDown } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import type { ApplyKit, Job, Outbox } from "@/lib/types";
 import { Panel, PanelTitle, ScoreOrb, Chip, btn } from "@/components/ui";
@@ -29,14 +29,16 @@ export default async function JobPage({ params, searchParams }: {
 
   return (
     <div className="space-y-6">
-      <Link href="/jobs" className="inline-block px-1 pt-2 text-sm text-muted hover:text-ink">Back to jobs</Link>
+      <Link href="/jobs" className={cn(btn.base, btn.ghost, "py-1.5 text-sm")}><ArrowLeft size={15} /> Back to jobs</Link>
 
-      <Panel strong className="p-6 md:p-8">
-        <div className="flex flex-col gap-6 md:flex-row md:items-start">
+      <Panel strong className="relative overflow-hidden p-6 md:p-8">
+        <span aria-hidden="true" className="pointer-events-none absolute -bottom-16 -right-16 hidden h-40 w-40 rounded-full border-2 border-[var(--c-ink)] bg-[var(--c-yellow)] md:block" />
+        <span aria-hidden="true" className="pointer-events-none absolute bottom-6 right-28 hidden h-7 w-7 rotate-12 rounded-[9px] border-2 border-[var(--c-ink)] bg-[var(--c-pink)] md:block" />
+        <div className="relative flex flex-col gap-6 md:flex-row md:items-start">
           <ScoreOrb score={j.ai_score} size={120} label />
           <div className="min-w-0 flex-1">
-            <p className="text-sm text-muted">{scoreWord(j.ai_score)}</p>
-            <h1 className="mt-1 font-display text-[2.4rem] leading-[1.02] md:text-[3.2rem]">{j.title}</h1>
+            <p className="inline-flex rounded-full border-2 border-[var(--edge)] bg-[var(--glass)] px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider">{scoreWord(j.ai_score)}</p>
+            <h1 className="mt-2 font-display text-[2.2rem] leading-[0.98] md:text-[3rem]">{j.title}</h1>
             <div className="mt-4 flex flex-wrap gap-2">
               {j.company && <Chip><Building2 size={13} />{j.company}</Chip>}
               {j.location && <Chip><MapPin size={13} />{flagOf(j.country)} {j.location}</Chip>}
@@ -67,7 +69,7 @@ export default async function JobPage({ params, searchParams }: {
           <Panel className="p-5 md:p-6">
             <details className="group" open={!kit}>
               <summary className="flex cursor-pointer list-none items-center justify-between">
-                <h2 className="font-display text-[26px]">Job description</h2>
+                <h2 className="flex items-center gap-2 font-display text-[24px]"><span aria-hidden="true">📄</span> Job description</h2>
                 <ChevronDown size={18} className="text-muted transition-transform group-open:rotate-180" />
               </summary>
               <div className="mt-4 max-w-[72ch] whitespace-pre-line text-[15px] leading-relaxed text-muted">
@@ -79,7 +81,7 @@ export default async function JobPage({ params, searchParams }: {
 
         <div className="flex min-w-0 flex-col gap-6">
           <Panel className="p-5 md:p-6">
-            <PanelTitle aside={<ScoreButton id={j.id} scored={j.ai_score != null} aiReady={aiConfigured()} />}>AI analysis</PanelTitle>
+            <PanelTitle emoji="🤖" aside={<ScoreButton id={j.id} scored={j.ai_score != null} aiReady={aiConfigured()} />}>AI analysis</PanelTitle>
             {j.ai_reason ? <p className="leading-relaxed">{j.ai_reason}</p>
               : <p className="text-sm text-muted">Not scored yet. Score it to see how well it fits your CV.</p>}
             {(j.nationality_restricted || j.flags.length > 0 || (j.min_experience ?? 0) > 3) && (
@@ -91,20 +93,20 @@ export default async function JobPage({ params, searchParams }: {
             )}
             {j.matched_skills.length > 0 && (
               <div className="mt-5">
-                <p className="mb-2 text-sm text-muted">You bring</p>
-                <div className="flex flex-wrap gap-1.5">{j.matched_skills.map((s) => <Chip key={s} tone="lagoon">{s}</Chip>)}</div>
+                <p className="mb-2 text-sm font-semibold text-muted">💪 You bring</p>
+                <div className="flex flex-wrap gap-1.5">{j.matched_skills.map((s) => <Chip key={s} tone="good">{s}</Chip>)}</div>
               </div>
             )}
             {j.missing_skills.length > 0 && (
               <div className="mt-4">
-                <p className="mb-2 text-sm text-muted">Gaps to address</p>
+                <p className="mb-2 text-sm font-semibold text-muted">🧩 Gaps to address</p>
                 <div className="flex flex-wrap gap-1.5">{j.missing_skills.map((s) => <Chip key={s} tone="amber">{s}</Chip>)}</div>
               </div>
             )}
           </Panel>
 
           <Panel className="p-5 md:p-6">
-            <PanelTitle>Hiring contacts</PanelTitle>
+            <PanelTitle emoji="📇">Hiring contacts</PanelTitle>
             <ul className="space-y-2">
               {j.emails.map((e) => (
                 <li key={e} className="glass-flat flex items-center gap-3 rounded-2xl px-3 py-2.5">
@@ -126,13 +128,13 @@ export default async function JobPage({ params, searchParams }: {
           </Panel>
 
           <Panel className="p-5 md:p-6">
-            <PanelTitle>Interview</PanelTitle>
+            <PanelTitle emoji="🗓️">Interview</PanelTitle>
             <InterviewBox job={{ id: j.id, title: j.title, company: j.company, location: j.location, status: j.status,
               interview_at: j.interview_at, interview_note: j.interview_note }} />
           </Panel>
 
           <Panel className="p-5 md:p-6">
-            <PanelTitle>Your notes</PanelTitle>
+            <PanelTitle emoji="📝">Your notes</PanelTitle>
             <NotesBox id={j.id} initial={j.notes} />
           </Panel>
         </div>

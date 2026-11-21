@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Settings, Watch } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
+import { PageHeader } from "@/components/ui";
 import { SettingsForm } from "./settings-form";
 import { PasswordForm } from "./password-form";
 import { Watchlist } from "./watchlist";
@@ -19,10 +20,8 @@ export default async function SettingsPage() {
   };
   return (
     <div className="space-y-5">
-      <header className="px-1 pt-2">
-        <h1 className="reveal hero-text font-display text-[3.2rem] leading-none md:text-[4rem]">Settings</h1>
-        <p className="mt-1 text-muted">What to search for, how to apply and when to alert you. Changes apply from the next scan.</p>
-      </header>
+      <PageHeader emoji="⚙️" tone="yellow" title="Settings"
+        sub="What to search for, how to apply and when to alert you. Changes apply from the next scan." />
       <SettingsForm initial={data as Settings} status={status} />
       <Watchlist initial={(watch ?? []) as Watch[]} />
       <div className="max-w-xl"><PasswordForm /></div>

@@ -7,11 +7,11 @@ export const metadata: Metadata = {
   description: "Your personal job search: every new opening, scored by AI against your CV.",
   manifest: "/manifest.webmanifest",
   icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: "Job Finder", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "Job Finder", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#aab6ae",
+  themeColor: "#fff6ea",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
