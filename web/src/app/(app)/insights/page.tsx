@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Building2, CalendarClock, Gauge, Hourglass, Send, ArrowUpRight, Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { aiConfigured } from "@/lib/gemini";
-import { Panel, PanelTitle, Chip } from "@/components/ui";
+import { Panel, PanelTitle, Chip, PageHeader } from "@/components/ui";
 import { cn, flagOf, scoreTone, shortDate } from "@/lib/format";
 import { parsePay, fmtRange, median, type Pay } from "@/lib/salary";
 import { topGaps } from "@/lib/insights";
@@ -53,31 +53,29 @@ export default async function InsightsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="px-1 pt-2">
-        <h1 className="reveal hero-text font-display text-[3.2rem] leading-none md:text-[4.4rem]">Insights</h1>
-        <p className="mt-2 max-w-2xl text-muted">How your search is going, what the market pays, and the skills that would open more doors.</p>
-      </header>
+      <PageHeader emoji="📊" tone="sky" title="Insights"
+        sub="How your search is going, what the market pays, and the skills that would open more doors." />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi icon={<Send size={17} />} label="Applied this week" value={lastWeek?.applied ?? 0} sub={`${lastWeek?.found ?? 0} roles found`} />
-        <Kpi icon={<Gauge size={17} />} label="Avg match, applied" value={s.avg_score_applied != null ? `${s.avg_score_applied}%` : "–"} sub={`All roles ${s.avg_score_all ?? "–"}%`} />
-        <Kpi icon={<CalendarClock size={17} />} label="Interview rate" value={`${pct(f.interview, f.applied)}%`} sub="of applications" />
-        <Kpi icon={<Hourglass size={17} />} label="Days to interview" value={s.days_to_interview ?? "–"} sub="median, applied → interview" />
+        <Kpi tile="tile-sky" icon={<Send size={17} />} label="Applied this week" value={lastWeek?.applied ?? 0} sub={`${lastWeek?.found ?? 0} roles found`} />
+        <Kpi tile="tile-yellow" icon={<Gauge size={17} />} label="Avg match, applied" value={s.avg_score_applied != null ? `${s.avg_score_applied}%` : "–"} sub={`All roles ${s.avg_score_all ?? "–"}%`} />
+        <Kpi tile="tile-mint" icon={<CalendarClock size={17} />} label="Interview rate" value={`${pct(f.interview, f.applied)}%`} sub="of applications" />
+        <Kpi tile="tile-pink" icon={<Hourglass size={17} />} label="Days to interview" value={s.days_to_interview ?? "–"} sub="median, applied → interview" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <Panel strong className="p-5 md:p-6">
-          <PanelTitle>Your funnel</PanelTitle>
+          <PanelTitle emoji="🌪️">Your funnel</PanelTitle>
           <ul className="space-y-3">
             {stages.map((st, i) => (
               <li key={st.label}>
                 <div className="mb-1 flex items-baseline justify-between text-sm">
-                  <span>{st.label}</span>
+                  <span className="font-semibold">{st.label}</span>
                   <span className="tabular text-muted">{st.n}{i > 0 && <span className="ml-2 text-faint">{pct(st.n, stages[i - 1].n)}% of {stages[i - 1].label.toLowerCase()}</span>}</span>
                 </div>
-                <div className="h-2.5 rounded-full bg-[var(--track)]">
-                  <div className="h-2.5 rounded-full" style={{ width: `${Math.max(st.n ? 2 : 0, pct(st.n, stages[0].n))}%`,
-                    background: `color-mix(in srgb, var(--lagoon) ${100 - i * 14}%, var(--glow))` }} />
+                <div className="h-4 overflow-hidden rounded-full border-[1.5px] border-[var(--edge)] bg-[var(--track)]">
+                  <div className="h-full rounded-full border-r-[1.5px] border-[var(--edge)]" style={{ width: `${Math.max(st.n ? 3 : 0, pct(st.n, stages[0].n))}%`,
+                    background: FUNNEL[i] }} />
                 </div>
               </li>
             ))}
@@ -86,18 +84,18 @@ export default async function InsightsPage() {
         </Panel>
 
         <Panel className="p-5 md:p-6">
-          <PanelTitle aside={<span className="flex gap-3 text-xs text-muted"><Legend c="var(--lagoon)" l="Found" /><Legend c="var(--glow)" l="Applied" /></span>}>Last 8 weeks</PanelTitle>
+          <PanelTitle emoji="📅" aside={<span className="flex gap-3 text-xs font-medium text-muted"><Legend c="var(--c-violet)" l="Found" /><Legend c="var(--c-yellow)" l="Applied" /></span>}>Last 8 weeks</PanelTitle>
           <Weekly weeks={s.weekly} />
         </Panel>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel className="p-5 md:p-6">
-          <PanelTitle>Where your matches come from</PanelTitle>
+          <PanelTitle emoji="🛰️">Where your matches come from</PanelTitle>
           <SourceTable rows={s.by_source} />
         </Panel>
         <Panel className="p-5 md:p-6">
-          <PanelTitle>By country</PanelTitle>
+          <PanelTitle emoji="🌍">By country</PanelTitle>
           <SourceTable rows={s.by_country.map((r) => ({ ...r, name: `${flagOf(r.name)} ${r.name}` }))} />
           {s.upcoming_interviews.length > 0 && (
             <div className="mt-6">
@@ -105,7 +103,7 @@ export default async function InsightsPage() {
               <ul className="space-y-2">
                 {s.upcoming_interviews.map((iv) => (
                   <li key={iv.id}><Link href={`/jobs/${iv.id}`} className="glass-flat hover-lift flex items-center gap-3 rounded-2xl px-3 py-2.5">
-                    <CalendarClock size={16} className="text-lagoon" /><span className="min-w-0 flex-1 truncate">{iv.title}{iv.company && `, ${iv.company}`}</span>
+                    <span aria-hidden="true">🗓️</span><span className="min-w-0 flex-1 truncate">{iv.title}{iv.company && `, ${iv.company}`}</span>
                     <span className="text-sm text-muted">{shortDate(iv.at)}</span></Link></li>
                 ))}
               </ul>
@@ -115,7 +113,7 @@ export default async function InsightsPage() {
       </div>
 
       <Panel strong className="p-5 md:p-6">
-        <PanelTitle aside={noSalary > 0 ? <SalaryButton missing={noSalary} aiReady={aiConfigured()} /> : null}>What the market pays</PanelTitle>
+        <PanelTitle emoji="💰" aside={noSalary > 0 ? <SalaryButton missing={noSalary} aiReady={aiConfigured()} /> : null}>What the market pays</PanelTitle>
         {!paid.length ? (
           <p className="text-muted">No pay data yet. Most postings hide salary, so let the AI estimate it from the role, level and city.</p>
         ) : (
@@ -153,13 +151,13 @@ export default async function InsightsPage() {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
         <Panel className="p-5 md:p-6">
-          <PanelTitle>Skills employers ask for</PanelTitle>
+          <PanelTitle emoji="🧩">Skills employers ask for</PanelTitle>
           {gaps.length ? (
             <ul className="space-y-3">
               {gaps.map((g) => (
                 <li key={g.name}>
                   <div className="mb-1 flex justify-between gap-3 text-sm"><span className="truncate">{g.name}</span><span className="tabular text-muted">{g.n} job{g.n === 1 ? "" : "s"}</span></div>
-                  <div className="h-2 rounded-full bg-[var(--track)]"><div className="h-2 rounded-full bg-amber" style={{ width: `${(g.n / gaps[0].n) * 100}%` }} /></div>
+                  <div className="h-3 overflow-hidden rounded-full border-[1.5px] border-[var(--edge)] bg-[var(--track)]"><div className="h-full rounded-full border-r-[1.5px] border-[var(--edge)] bg-[var(--c-orange)]" style={{ width: `${(g.n / gaps[0].n) * 100}%` }} /></div>
                 </li>
               ))}
             </ul>
@@ -168,7 +166,7 @@ export default async function InsightsPage() {
         </Panel>
 
         <Panel strong className="p-5 md:p-6">
-          <PanelTitle aside={gaps.length > 0 ? <PlanButton has={Boolean(plan)} aiReady={aiConfigured()} /> : null}>Your learning plan</PanelTitle>
+          <PanelTitle emoji="🎓" aside={gaps.length > 0 ? <PlanButton has={Boolean(plan)} aiReady={aiConfigured()} /> : null}>Your learning plan</PanelTitle>
           {!plan ? (
             <p className="text-muted">A 6-week plan that closes the gaps that cost you the most interviews, with free courses and a project or certificate to prove each skill.</p>
           ) : (
@@ -179,13 +177,13 @@ export default async function InsightsPage() {
                   <div key={sk.skill} className="glass-flat rounded-2xl p-4">
                     <div className="flex items-start justify-between gap-2"><p className="font-medium">{sk.skill}</p><Chip>{sk.weeks} wk</Chip></div>
                     <p className="mt-1 text-sm text-muted">{sk.why}</p>
-                    <ul className="mt-2 space-y-1 text-sm">{sk.steps.map((st) => <li key={st} className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-lagoon" />{st}</li>)}</ul>
+                    <ul className="mt-2 space-y-1 text-sm">{sk.steps.map((st) => <li key={st} className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-good" />{st}</li>)}</ul>
                     {sk.resources.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {sk.resources.map((r) => (
                           <a key={r.name} href={`https://www.google.com/search?q=${encodeURIComponent(`${r.name} ${r.provider}`)}`} target="_blank" rel="noreferrer"
                             className="inline-flex items-center gap-1 rounded-full border border-[var(--stroke)] bg-[var(--glass)] px-2.5 py-1 text-xs hover:text-ink">
-                            {r.name}{r.provider && <span className="text-faint">· {r.provider}</span>}{r.free && <span className="text-lagoon">free</span>}<ArrowUpRight size={11} />
+                            {r.name}{r.provider && <span className="text-faint">· {r.provider}</span>}{r.free && <span className="font-semibold text-good">free</span>}<ArrowUpRight size={11} />
                           </a>
                         ))}
                       </div>
@@ -213,18 +211,20 @@ export default async function InsightsPage() {
   );
 }
 
-function Kpi({ icon, label, value, sub }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub: string }) {
+const FUNNEL = ["var(--c-violet)", "var(--c-pink)", "var(--c-orange)", "var(--c-yellow)", "var(--c-mint)"];
+
+function Kpi({ icon, label, value, sub, tile }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub: string; tile: string }) {
   return (
-    <div className="glass rounded-[24px] p-4 md:p-5">
-      <p className="flex items-center gap-2 text-sm text-muted"><span className="text-lagoon">{icon}</span>{label}</p>
-      <p className="mt-2 font-display text-[40px] leading-none tabular">{value}</p>
-      <p className="mt-1 text-xs text-faint">{sub}</p>
+    <div className={cn("tile reveal rounded-[24px] p-4 md:p-5", tile)}>
+      <p className="flex items-center gap-2 text-sm font-bold"><span className="grid h-7 w-7 place-items-center rounded-full border-[1.5px] border-[var(--c-ink)] bg-white">{icon}</span>{label}</p>
+      <p className="mt-3 font-display text-[42px] leading-none tabular">{value}</p>
+      <p className="muted-ink mt-1 text-xs font-medium">{sub}</p>
     </div>
   );
 }
 
 function Legend({ c, l }: { c: string; l: string }) {
-  return <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />{l}</span>;
+  return <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border-[1.5px] border-[var(--edge)]" style={{ background: c }} />{l}</span>;
 }
 
 function Weekly({ weeks }: { weeks: Analytics["weekly"] }) {
@@ -234,11 +234,11 @@ function Weekly({ weeks }: { weeks: Analytics["weekly"] }) {
       {weeks.map((w) => (
         <div key={w.week} className="group relative flex h-full flex-1 flex-col items-center justify-end gap-2">
           <div className="flex h-full w-full items-end justify-center gap-1">
-            <div className="w-1/2 max-w-4 rounded-full bg-lagoon" style={{ height: `${Math.max(3, (w.found / max) * 100)}%`, opacity: w.found ? 1 : 0.25 }} />
-            <div className="w-1/2 max-w-4 rounded-full bg-glow" style={{ height: `${Math.max(3, (w.applied / max) * 100)}%`, opacity: w.applied ? 1 : 0.25 }} />
+            <div className="w-1/2 max-w-5 rounded-t-[6px] rounded-b-[2px] border-[1.5px] border-[var(--edge)] bg-[var(--c-violet)]" style={{ height: `${Math.max(3, (w.found / max) * 100)}%`, opacity: w.found ? 1 : 0.3 }} />
+            <div className="w-1/2 max-w-5 rounded-t-[6px] rounded-b-[2px] border-[1.5px] border-[var(--edge)] bg-[var(--c-yellow)]" style={{ height: `${Math.max(3, (w.applied / max) * 100)}%`, opacity: w.applied ? 1 : 0.3 }} />
           </div>
           <span className="text-[10px] text-faint">{shortDate(w.week)}</span>
-          <span className="pointer-events-none absolute -top-8 left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-[var(--glass-strong)] px-2 py-1 text-[11px] group-hover:block">
+          <span className="pointer-events-none absolute -top-8 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--edge)] bg-surface px-2 py-1 text-[11px] font-semibold group-hover:block">
             {w.found} found · {w.applied} applied
           </span>
         </div>

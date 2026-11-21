@@ -29,7 +29,7 @@ export function greeting(): string {
 
 export function scoreTone(score: number | null | undefined): string {
   if (score == null) return "var(--faint)";
-  if (score >= 75) return "var(--lagoon)";
+  if (score >= 75) return "var(--good)";
   if (score >= 50) return "var(--amber)";
   return "var(--rose)";
 }

@@ -71,23 +71,23 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="glass-strong max-w-[440px] rounded-[24px] p-5 md:p-6">
+    <form onSubmit={submit} className="glass-strong max-w-[440px] rounded-[28px] p-5 md:p-6">
       <button type="button" onClick={withGoogle} disabled={google}
-        className="flex w-full items-center justify-center gap-3 rounded-[14px] bg-[#fbfaf5] px-4 py-3 text-[15px] font-medium text-[#1f1f1f] shadow-[0_10px_26px_-14px_rgba(30,42,36,0.6)] transition-transform hover:-translate-y-0.5 disabled:opacity-70">
+        className={cn(btn.base, btn.ghost, "w-full rounded-[16px] py-3 text-[15px]")}>
         {google ? <LoaderCircle size={18} className="animate-spin" /> : <GoogleG />}
         Continue with Google
       </button>
-      <div className="my-5 flex items-center gap-3 text-xs text-faint">
+      <div className="my-5 flex items-center gap-3 text-xs font-medium text-faint">
         <span className="h-px flex-1 bg-[var(--stroke-strong)]" /> or use your password <span className="h-px flex-1 bg-[var(--stroke-strong)]" />
       </div>
-      <label htmlFor="email" className="block text-sm text-muted">Email</label>
+      <label htmlFor="email" className="block text-sm font-semibold">Email</label>
       <div className="relative mt-2">
         <Mail size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
         <input id="email" type="email" required autoComplete="email" value={email}
           onChange={(e) => setEmail(e.target.value)} placeholder="you@gmail.com" className="field py-3 pl-12" />
       </div>
 
-      <label htmlFor="password" className="mt-4 block text-sm text-muted">Password</label>
+      <label htmlFor="password" className="mt-4 block text-sm font-semibold">Password</label>
       <div className="relative mt-2">
         <LockKeyhole size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
         <input id="password" type={show ? "text" : "password"} required autoComplete="current-password" value={password}
@@ -99,8 +99,8 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
       </div>
 
       {error && <p className="mt-3 text-sm text-rose" role="alert">{error}</p>}
-      <button type="submit" disabled={busy} className={cn(btn.pill, "mt-6")}>
-        <PillButtonInner icon={busy ? <LoaderCircle size={18} className="animate-spin" /> : <LogIn size={18} />}>Sign in</PillButtonInner>
+      <button type="submit" disabled={busy} className={cn(btn.pill, "mt-6 w-full")}>
+        <PillButtonInner icon={busy ? <LoaderCircle size={18} className="animate-spin" /> : <LogIn size={18} />}>Sign in 👋</PillButtonInner>
       </button>
     </form>
   );
