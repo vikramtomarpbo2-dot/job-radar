@@ -29,7 +29,7 @@ from collections import Counter
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, db, mailer, process, sources, telegram, whatsapp
+from radar import ai, contacts, db, mailer, process, sources, telegram, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -242,7 +242,8 @@ def main():
         msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS if big else [], date_str, interactive)
     if use_db and scan == "morning":
         msgs += morning_extras(now)
-    if use_db:  # applications from your Gmail: draft for strong matches, then send whatever is approved
+    if use_db:  # applications from your Gmail: find missing recruiter emails, draft for strong matches, send approved
+        msgs += contacts.find(cfg.get("apply") or {}, now)
         msgs += mailer.prepare(new, apply_mode, cfg.get("apply") or {}, profile, now,
                                telegram.app_url(), interactive)
         sent_msgs, warn = mailer.deliver(now)

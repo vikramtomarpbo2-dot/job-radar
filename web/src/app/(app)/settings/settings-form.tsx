@@ -232,6 +232,14 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
                 <input type="range" min={1} max={15} value={ap.daily_cap ?? 5} className="mt-2 w-full"
                   onChange={(e) => setAp({ daily_cap: Number(e.target.value) })} />
               </label>
+              <label className="block">
+                <span className="text-sm text-muted">
+                  Email finder: look up {ap.lookups_per_day ?? 1} compan{(ap.lookups_per_day ?? 1) === 1 ? "y" : "ies"} a day
+                  {(ap.lookups_per_day ?? 1) === 0 ? " (off)" : ""} <span className="text-faint">· free Hunter plan ≈ 1 a day</span>
+                </span>
+                <input type="range" min={0} max={5} value={ap.lookups_per_day ?? 1} className="mt-2 w-full"
+                  onChange={(e) => setAp({ lookups_per_day: Number(e.target.value) })} />
+              </label>
               <p className="text-xs text-faint">
                 Always skipped: postings without a recruiter email, nationals-only roles, and any company you emailed in the last 30 days.
                 Emails go out from your Gmail with the CV on your Profile attached.

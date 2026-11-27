@@ -6,6 +6,7 @@ import type { ApplyKit, Job, Outbox } from "@/lib/types";
 import { Panel, PanelTitle, ScoreOrb, Chip, btn } from "@/components/ui";
 import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo } from "@/lib/format";
 import { aiConfigured } from "@/lib/gemini";
+import { companyKey } from "@/lib/autoapply";
 import { StatusControl, NotesBox, ScoreButton, CopyButton, InterviewBox } from "./job-actions";
 import { KitPanel } from "./kit-panel";
 
@@ -23,6 +24,11 @@ export default async function JobPage({ params, searchParams }: {
   ]);
   if (!job) notFound();
   const j = job as Job;
+  const key = companyKey(j.company);
+  const { data: contact } = key && j.emails.length
+    ? await supabase.from("contacts").select("email,name,position,confidence").eq("company_key", key).maybeSingle()
+    : { data: null };
+  const found = contact?.email && j.emails.includes(contact.email) ? contact : null;
   const mailReady = Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
   // eslint-disable-next-line react-hooks/purity -- server component, rendered per request
   const appliedDays = j.applied_at ? Math.floor((Date.now() - new Date(j.applied_at).getTime()) / 86400000) : null;
@@ -110,7 +116,16 @@ export default async function JobPage({ params, searchParams }: {
             <ul className="space-y-2">
               {j.emails.map((e) => (
                 <li key={e} className="glass-flat flex items-center gap-3 rounded-2xl px-3 py-2.5">
-                  <Mail size={16} className="text-lagoon" /><a href={`mailto:${e}`} className="min-w-0 flex-1 truncate hover:underline">{e}</a><CopyButton text={e} />
+                  <Mail size={16} className="shrink-0 text-lagoon" />
+                  <span className="min-w-0 flex-1">
+                    <a href={`mailto:${e}`} className="block truncate hover:underline">{e}</a>
+                    {found?.email === e && (
+                      <span className="block truncate text-xs text-muted">
+                        🔎 Found by the email finder{found.name ? ` · ${found.name}` : ""}{found.position ? `, ${found.position}` : ""}{found.confidence ? ` · ${found.confidence}% sure` : ""}
+                      </span>
+                    )}
+                  </span>
+                  <CopyButton text={e} />
                 </li>
               ))}
               {j.phones.map((p) => (
