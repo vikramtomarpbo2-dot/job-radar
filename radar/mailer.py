@@ -5,8 +5,13 @@ Settings → "How applications are sent":
   auto_score AI drafts emails for strong matches and Telegram asks you; one tap and the next scan sends it
   full_auto  AI drafts and sends to strong matches by itself, within a daily cap
 
-Safety rails: only postings that list a real recruiter email, never nationality-restricted roles, one email per
-company per 30 days, a daily cap, and every send is logged in the outbox and reported on Telegram.
+Safety rails: only postings that list a real recruiter email (from the posting, or found by contacts.py), never
+nationality-restricted roles, one email per company per 30 days, a daily cap, and every send is logged in the outbox
+and reported on Telegram.
+
+Candidates are this scan's new jobs plus earlier strong matches still waiting for review (status new or saved,
+found in the last `max_age_days`, nothing in the outbox yet), so switching auto-apply on also covers jobs already
+in the app.
 """
 import datetime as dt
 import json
@@ -117,7 +122,7 @@ Return JSON: {{"subject": "<subject line, max 12 words, includes the job title>"
 
 
 def draft(job, profile):
-    raw = ai._generate(PROMPT.format(
+    raw = ai._generate(deadline_s=90, prompt=PROMPT.format(
         profile=ai._profile_text(profile), title=job.title, company=job.company or "the company", location=job.location,
         reason=job.ai_reason, matched=", ".join(job.matched_skills), description=(job.description or "")[:5000] or "(none)",
         name_hint=f" ({profile['full_name']})" if profile.get("full_name") else ""))
@@ -128,8 +133,34 @@ def draft(job, profile):
     return subject[:200], body
 
 
+JOB_COLS = "id,title,company,location,description,ai_score,ai_reason,matched_skills,emails,nationality_restricted"
+
+
+def pending(cfg, now, limit=60):
+    """Earlier strong matches with a recruiter email that nobody has applied to or drafted for yet."""
+    from .models import Job
+    min_score, max_age = int(cfg.get("min_score", 80)), int(cfg.get("max_age_days", 21))
+    rows = db.rows(f"jobs?select={JOB_COLS}&status=in.(new,saved)&ai_score=gte.{min_score}"
+                   f"&nationality_restricted=eq.false&emails=neq.{{}}"
+                   f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}&order=ai_score.desc&limit={limit}")
+    if not rows:
+        return []
+    done = {r["job_id"] for r in db.rows(f"outbox?select=job_id&job_id=in.({','.join(r['id'] for r in rows)})")}
+    jobs = []
+    for r in rows:
+        if r["id"] in done:
+            continue
+        j = Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "",
+                description=r.get("description") or "", emails=r.get("emails") or [], ai_score=r.get("ai_score"),
+                ai_reason=r.get("ai_reason") or "", matched_skills=r.get("matched_skills") or [],
+                nationality_restricted=bool(r.get("nationality_restricted")))
+        j.uid = r["id"]
+        jobs.append(j)
+    return jobs
+
+
 def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
-    """Drafts applications for this scan's strong matches. Returns Telegram messages for review mode."""
+    """Drafts applications for strong matches (this scan's and earlier ones). Returns Telegram messages for review mode."""
     if mode not in ("auto_score", "full_auto") or not ai.enabled():
         return []
     min_score, cap = int(cfg.get("min_score", 80)), int(cfg.get("daily_cap", 5))
@@ -146,8 +177,15 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
         log.info("Auto-apply: daily cap of %d reached", cap)
         return []
     seen = {_norm((r.get("jobs") or {}).get("company")) for r in recent} - {""}
+    try:
+        earlier = pending(cfg, now)
+    except RuntimeError as ex:
+        log.warning("Auto-apply: earlier matches unavailable: %s", ex)
+        earlier = []
+    candidates = {j.uid: j for j in new_jobs}
+    candidates.update({j.uid: j for j in earlier})  # database copy wins: it has any email the finder just added
     picks = []
-    for j in sorted(new_jobs, key=lambda j: j.ai_score or 0, reverse=True):
+    for j in sorted(candidates.values(), key=lambda j: j.ai_score or 0, reverse=True):
         to = recruiter_email(j.emails)
         if (j.ai_score or 0) < min_score or not to or j.nationality_restricted:
             continue
@@ -163,7 +201,10 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
     for j, to in picks:
         try:
             subject, body = draft(j, profile)
-        except (RuntimeError, ValueError) as ex:
+        except RuntimeError as ex:  # Gemini down or too slow: the rest waits for the next scan
+            log.warning("Draft failed for %s: %s", j.title, ex)
+            break
+        except ValueError as ex:
             log.warning("Draft failed for %s: %s", j.title, ex)
             continue
         row = {"job_id": j.uid, "to_email": to, "subject": subject, "body": body,

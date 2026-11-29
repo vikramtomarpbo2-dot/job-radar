@@ -101,7 +101,7 @@ export type SearchConfig = {
     priority_keywords?: Record<string, number>;
   };
   digest?: { max_jobs?: number; notify_when_empty?: boolean };
-  apply?: { min_score?: number; daily_cap?: number };
+  apply?: { min_score?: number; daily_cap?: number; max_age_days?: number; lookups_per_day?: number };
   jobspy?: { enabled?: boolean; sites?: string[]; hours_old?: number; results_per_search?: number; keywords?: string[];
     locations?: { name: string; country: string; label: string }[] };
   [k: string]: unknown;
