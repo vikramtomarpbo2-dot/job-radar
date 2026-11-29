@@ -1,4 +1,4 @@
-name: Job Finder scan
+name: Vikram’s Job Search scan
 
 on:
   # Times are UTC (Oman = UTC+4). Minute 11, not :00: GitHub delays and drops many runs scheduled on the hour.

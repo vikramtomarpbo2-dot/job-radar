@@ -43,12 +43,12 @@ export function AutoApply({ mode, eligible, used, cap, minScore, waiting, finder
 
   return (
     <Panel className="p-5 md:p-6">
-      <PanelTitle emoji="🚀">Auto-apply</PanelTitle>
+      <PanelTitle>Auto-apply</PanelTitle>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className={cn("rounded-full border-2 px-2.5 py-0.5 font-bold",
-              auto ? "border-[var(--c-ink)] bg-[var(--c-mint)] text-[var(--c-ink)]" : "border-[var(--stroke-strong)] text-muted")}>
+            <span className={cn("rounded-full px-3 py-1 font-semibold",
+              auto ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted")}>
               {auto ? "Sending automatically" : mode === "auto_score" ? "Asks you on Telegram" : "You send each one"}
             </span>
             <span className="text-muted">{used} of {cap} used today</span>
@@ -96,7 +96,7 @@ export function AutoApply({ mode, eligible, used, cap, minScore, waiting, finder
         <div>
           <p className="mb-2 text-sm font-semibold">Waiting to send ({waiting.length})</p>
           {waiting.length === 0 ? (
-            <p className="rounded-2xl border-2 border-dashed border-[var(--stroke-strong)] px-4 py-6 text-center text-sm text-faint">Nothing waiting. 🎉</p>
+            <p className="rounded-[20px] border border-dashed border-[var(--stroke-strong)] px-4 py-6 text-center text-sm text-faint">Nothing waiting.</p>
           ) : (
             <ul className="space-y-2">
               {waiting.map((w) => (
@@ -106,8 +106,8 @@ export function AutoApply({ mode, eligible, used, cap, minScore, waiting, finder
                       <span className="block truncate text-sm font-semibold">{w.title}{w.company && `, ${w.company}`}</span>
                       <span className="block truncate text-xs text-muted">To {w.to_email}</span>
                     </span>
-                    <span className={cn("shrink-0 rounded-full border-[1.5px] px-2 py-0.5 text-[11px] font-bold",
-                      w.state === "approved" ? "border-[var(--c-ink)] bg-[var(--c-sky)] text-[var(--c-ink)]" : "border-[var(--c-ink)] bg-[var(--c-yellow)] text-[var(--c-ink)]")}>
+                    <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold",
+                      w.state === "approved" ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--btn2-bg)] text-[var(--btn2-fg)]")}>
                       {w.state === "approved" ? "Sends next scan" : "Review"}
                     </span>
                   </Link>

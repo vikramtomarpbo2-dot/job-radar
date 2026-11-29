@@ -22,7 +22,7 @@ import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from . import ai, db
+from . import ai, db, usage
 
 log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
@@ -274,7 +274,9 @@ def deliver(now):
                 final = permanent or tries >= MAX_ATTEMPTS
                 db.patch(f"outbox?job_id=eq.{r['job_id']}", {"attempts": tries, "error": why, "state": "failed" if final else "approved"})
                 failed.append((job, r["to_email"], why, final))
+                usage.hit("gmail_send", error=True)
                 continue
+            usage.hit("gmail_send", 1)
             db.patch(f"outbox?job_id=eq.{r['job_id']}", {"state": "sent", "sent_at": db.iso(now), "error": None, "attempts": (r.get("attempts") or 0) + 1})
             if job.get("status") in ("new", "saved"):
                 db.patch(f"jobs?id=eq.{r['job_id']}", {"status": "applied"})

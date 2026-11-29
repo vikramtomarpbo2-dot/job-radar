@@ -27,10 +27,10 @@ export function JobRow({ job }: { job: JobListItem }) {
   const saved = status === "saved";
 
   return (
-    <li className="glass hover-lift group flex items-center gap-3 rounded-[22px] p-3 pr-2 sm:gap-4 md:p-4">
+    <li className="glass hover-lift group flex items-center gap-3 rounded-[26px] p-3 pr-2 sm:gap-4 md:p-4">
       <ScoreOrb score={job.ai_score} size={52} />
       <Link href={`/jobs/${job.id}`} className="min-w-0 flex-1">
-        <p className="line-clamp-2 font-display text-[17px] leading-tight sm:truncate md:text-[19px]">{job.title}</p>
+        <p className="line-clamp-2 font-display text-[17px] leading-tight sm:truncate md:text-[18px]">{job.title}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
           {job.company && <span className="flex items-center gap-1.5"><Building2 size={14} />{job.company}</span>}
           {job.location && <span className="flex items-center gap-1.5"><MapPin size={14} />{flagOf(job.country)} {job.location}</span>}
@@ -51,7 +51,7 @@ export function JobRow({ job }: { job: JobListItem }) {
         <IconBtn label="Hide" onClick={() => update("hidden")} className="hidden sm:inline-flex"><EyeOff size={18} /></IconBtn>
         {job.url && (
           <a href={job.url} target="_blank" rel="noreferrer" aria-label="Open job posting"
-            className="hidden h-10 w-10 items-center justify-center rounded-full border-2 border-transparent text-muted transition-[transform,border-color] duration-200 hover:rotate-45 hover:border-[var(--edge)] hover:bg-surface hover:text-ink sm:inline-flex">
+            className="hidden h-10 w-10 items-center justify-center rounded-full bg-[var(--c-ink)] text-[var(--c-yellow)] transition-transform duration-200 hover:rotate-45 sm:inline-flex">
             <ArrowUpRight size={18} />
           </a>
         )}
@@ -65,8 +65,8 @@ function IconBtn({ children, label, onClick, active, className }: {
 }) {
   return (
     <button onClick={onClick} aria-label={label} title={label}
-      className={cn(className ?? "inline-flex", "h-10 w-10 items-center justify-center rounded-full border-2 transition-[transform,background-color,border-color] duration-200 hover:-rotate-6 hover:border-[var(--edge)]",
-        active ? "border-[var(--c-ink)] bg-[var(--c-yellow)] text-[var(--c-ink)]" : "border-transparent text-muted hover:bg-surface hover:text-ink")}>
+      className={cn(className ?? "inline-flex", "h-10 w-10 items-center justify-center rounded-full transition-colors duration-150",
+        active ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted hover:bg-[var(--glass-strong)] hover:text-ink")}>
       {children}
     </button>
   );

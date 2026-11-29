@@ -45,7 +45,7 @@ export function FilterBar({ countries, sources }: { countries: string[]; sources
   const active = ["country", "source", "min", "status", "q"].some((k) => sp.get(k));
 
   return (
-    <div className="glass sticky top-3 z-30 rounded-[24px] p-3 md:top-4">
+    <div className="glass sticky top-3 z-30 rounded-[28px] p-3 md:top-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="relative flex-1">
           <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
@@ -65,8 +65,8 @@ export function FilterBar({ countries, sources }: { countries: string[]; sources
             <option value="score">Best match</option>
             <option value="new">Newest</option>
           </select>
-          <label className="col-span-2 flex items-center gap-3 rounded-[14px] border-2 border-[var(--stroke-strong)] bg-surface px-3 py-2 text-sm text-muted sm:col-span-1 lg:w-56">
-            <span className="w-20 shrink-0 whitespace-nowrap font-semibold">🎯 {min}%+</span>
+          <label className="col-span-2 flex items-center gap-3 rounded-[16px] bg-[var(--glass)] px-3.5 py-2.5 text-sm text-muted sm:col-span-1 lg:w-60">
+            <span className="w-20 shrink-0 whitespace-nowrap font-semibold">Match {min}%+</span>
             <input type="range" min={0} max={90} step={5} defaultValue={min} className="min-w-0 flex-1"
               onMouseUp={(e) => set("min", (e.target as HTMLInputElement).value === "0" ? null : (e.target as HTMLInputElement).value)}
               onTouchEnd={(e) => set("min", (e.target as HTMLInputElement).value === "0" ? null : (e.target as HTMLInputElement).value)}
@@ -94,8 +94,8 @@ export function FilterBar({ countries, sources }: { countries: string[]; sources
 function CountryChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
     <button onClick={onClick} aria-pressed={active}
-      className={cn("shrink-0 rounded-full border-2 px-3.5 py-1.5 text-sm font-semibold transition-[transform,background-color,border-color] duration-200 ease-[cubic-bezier(.34,1.56,.64,1)]",
-        active ? "-rotate-2 border-[var(--c-ink)] bg-[var(--c-pink)] text-[var(--c-ink)]" : "border-[var(--stroke-strong)] text-muted hover:-translate-y-0.5 hover:border-[var(--edge)] hover:text-ink")}>
+      className={cn("shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-150",
+        active ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted hover:text-ink")}>
       {label}
     </button>
   );

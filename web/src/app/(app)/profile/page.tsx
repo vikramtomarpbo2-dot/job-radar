@@ -1,3 +1,4 @@
+import { UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
@@ -15,7 +16,7 @@ export default async function ProfilePage() {
   ]);
   return (
     <div className="space-y-5">
-      <PageHeader emoji="🧑‍💼" tone="mint" title="Profile"
+      <PageHeader icon={<UserRound size={22} />} title="Profile"
         sub="The AI scores every job and writes every apply kit from this. Upload your CV and it fills in automatically." />
       <ProfileForm initial={data as Profile} unscored={count ?? 0} aiReady={aiConfigured()} />
       <Autofill profile={data as Profile} />

@@ -7,6 +7,8 @@ import time
 
 import requests
 
+from . import usage
+
 log = logging.getLogger("radar")
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 API = BASE + "/models/{model}:generateContent"
@@ -63,10 +65,12 @@ def _generate(prompt: str, deadline_s: float = 170) -> str:
                     r = requests.post(API.format(model=model), json=body, timeout=75,
                                       headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
                 except requests.RequestException as ex:
+                    usage.hit("gemini", error=True)
                     last = f"network error ({type(ex).__name__})"
                     attempt += 2  # one retry is enough for a timeout; then try another model
                     time.sleep(3)
                     continue
+                usage.hit("gemini", error=r.status_code != 200)
                 if r.status_code == 200:
                     if model not in _think_choice:
                         _think_choice[model] = think

@@ -1,3 +1,4 @@
+import { BriefcaseBusiness } from "lucide-react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { LIST_COLUMNS, type JobListItem } from "@/lib/types";
@@ -50,7 +51,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="space-y-5">
-      <PageHeader emoji="🔎" tone="pink" title="Jobs" sub={<><span className="font-bold text-ink">{total}</span> {total === 1 ? "role matches" : "roles match"} these filters</>} />
+      <PageHeader icon={<BriefcaseBusiness size={22} />} title="Jobs" sub={<><span className="font-bold text-ink">{total}</span> {total === 1 ? "role matches" : "roles match"} these filters</>} />
 
       <FilterBar countries={countries} sources={sources} />
 

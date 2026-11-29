@@ -1,36 +1,40 @@
 import type { ReactNode, CSSProperties } from "react";
+import { Inbox } from "lucide-react";
 import { cn, scoreTone } from "@/lib/format";
 
-export type Tone = "violet" | "pink" | "orange" | "yellow" | "sky" | "mint";
+export type Tone = "violet" | "pink" | "orange" | "yellow" | "sky" | "mint" | "dark";
 
 export function Panel({ className, children, strong }: { className?: string; children: ReactNode; strong?: boolean }) {
-  return <section className={cn(strong ? "glass-strong" : "glass", "rounded-[26px]", className)}>{children}</section>;
+  return <section className={cn(strong ? "glass-strong" : "glass", "rounded-[28px]", className)}>{children}</section>;
 }
 
-export function PanelTitle({ children, aside, emoji }: { children: ReactNode; aside?: ReactNode; emoji?: string }) {
+export function PanelTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-4 flex items-center justify-between gap-3">
-      <h2 className="flex items-center gap-2 font-display text-[22px] leading-tight md:text-[24px]">
-        {emoji && <span aria-hidden="true" className="text-[20px]">{emoji}</span>}
-        {children}
-      </h2>
+      <h2 className="font-display text-[19px] leading-tight md:text-[21px]">{children}</h2>
       {aside}
     </div>
   );
 }
 
-/** Page title row: candy emoji badge, big display title, one-line subtitle. */
-export function PageHeader({ emoji, tone = "violet", title, sub, aside }: {
-  emoji: string; tone?: Tone; title: ReactNode; sub?: ReactNode; aside?: ReactNode;
-}) {
+/** Round icon "button" used as a visual marker (page headers, list rows). */
+export function IconDot({ children, className, lime }: { children: ReactNode; className?: string; lime?: boolean }) {
+  return (
+    <span className={cn("grid shrink-0 place-items-center rounded-full",
+      lime ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-ink", className ?? "h-11 w-11")}>
+      {children}
+    </span>
+  );
+}
+
+/** Page title row: round icon, title, one-line subtitle. */
+export function PageHeader({ icon, title, sub, aside }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; aside?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-4 px-1 pt-1">
       <div className="flex min-w-0 items-center gap-4">
-        <span aria-hidden="true" className={cn("tile reveal grid h-14 w-14 shrink-0 -rotate-6 place-items-center rounded-[18px] text-[28px] md:h-16 md:w-16 md:text-[32px]", `tile-${tone}`)}>
-          {emoji}
-        </span>
+        <IconDot lime className="reveal h-12 w-12 md:h-14 md:w-14">{icon}</IconDot>
         <div className="min-w-0">
-          <h1 className="reveal font-display text-[2.4rem] leading-[0.95] md:text-[3.2rem]" style={{ "--d": 1 } as CSSProperties}>{title}</h1>
+          <h1 className="reveal font-display text-[2rem] leading-[1] md:text-[2.6rem]" style={{ "--d": 1 } as CSSProperties}>{title}</h1>
           {sub && <p className="reveal mt-1.5 max-w-2xl text-[15px] text-muted" style={{ "--d": 2 } as CSSProperties}>{sub}</p>}
         </div>
       </div>
@@ -45,23 +49,22 @@ export function ScoreOrb({ score, size = 56, label }: { score: number | null; si
   return (
     <div className={cn("orb shrink-0", big && "orb-lg")} style={style} role="img" aria-label={score == null ? "Not scored" : `${score}% match`}>
       <span className="flex flex-col items-center">
-        <span className={cn("tabular leading-none", big ? "font-display" : "font-bold")} style={{ fontSize: big ? size * 0.34 : size * 0.3, color: scoreTone(score) }}>
+        <span className={cn("tabular leading-none", big ? "font-display" : "font-semibold")} style={{ fontSize: big ? size * 0.32 : size * 0.3, color: scoreTone(score) }}>
           {score ?? "–"}
         </span>
-        {label && size >= 96 && <span className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-muted">match</span>}
+        {label && size >= 96 && <span className="mt-1 text-[11px] font-medium uppercase tracking-wider text-muted">match</span>}
       </span>
     </div>
   );
 }
 
 export function Chip({ children, tone, className }: { children: ReactNode; tone?: "lagoon" | "amber" | "rose" | "violet" | "pink" | "good"; className?: string }) {
-  const color = tone ? `var(--${tone})` : undefined;
+  const color = tone ? (tone === "lagoon" ? "var(--accent-text)" : `var(--${tone})`) : undefined;
   return (
     <span
-      className={cn("inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 text-xs font-medium leading-none", className)}
+      className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium leading-none", className)}
       style={{
-        borderColor: color ? `color-mix(in srgb, ${color} 45%, transparent)` : "var(--stroke-strong)",
-        background: color ? `color-mix(in srgb, ${color} 13%, var(--surface))` : "var(--glass)",
+        background: color ? `color-mix(in srgb, ${color} 14%, transparent)` : "var(--glass)",
         color: color ?? "var(--muted)",
       }}
     >
@@ -70,32 +73,32 @@ export function Chip({ children, tone, className }: { children: ReactNode; tone?
   );
 }
 
-/** Big CTA: sunny pill with an ink icon tile that wiggles on hover. */
+/** Big CTA: lime pill with a dark round icon. */
 export function PillButtonInner({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <>
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-[var(--c-ink)] text-white transition-transform duration-300 group-hover:-rotate-12">{icon}</span>
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--c-ink)] text-[var(--c-yellow)] transition-transform duration-300 group-hover:-rotate-12">{icon}</span>
       <span className="pr-3">{children}</span>
     </>
   );
 }
 
-const pressBase = "border-2 shadow-[3px_3px_0_var(--edge-shadow)] transition-[transform,box-shadow,background-color,filter] duration-200 ease-[cubic-bezier(.34,1.56,.64,1)] hover:-translate-x-px hover:-translate-y-px hover:shadow-[4px_4px_0_var(--edge-shadow)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_var(--edge-shadow)]";
-const press = cn(pressBase, "border-[var(--edge)]");
+const press = "transition-[transform,filter,background-color,opacity] duration-150 active:scale-[0.97]";
 
 export const btn = {
-  pill: cn("group inline-flex items-center gap-3 rounded-[18px] bg-[var(--c-yellow)] p-1.5 text-[15px] font-bold text-[var(--c-ink)] disabled:opacity-60", pressBase, "border-[var(--c-ink)]"),
-  base: "inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold disabled:opacity-50 disabled:pointer-events-none",
-  primary: cn("bg-lagoon text-[var(--lagoon-ink)] hover:brightness-105", press),
-  ghost: cn("bg-surface text-ink hover:bg-[var(--glass-hover)]", press),
+  pill: cn("group inline-flex items-center gap-3 rounded-full bg-[var(--lagoon)] p-1.5 text-[15px] font-semibold text-[var(--lagoon-ink)] hover:brightness-105 disabled:opacity-60", press),
+  base: "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-50 disabled:pointer-events-none",
+  primary: cn("bg-[var(--lagoon)] text-[var(--lagoon-ink)] hover:brightness-105", press),
+  ghost: cn("bg-[var(--btn2-bg)] text-[var(--btn2-fg)] hover:opacity-90", press),
+  soft: cn("bg-[var(--glass)] text-ink hover:bg-[var(--glass-strong)]", press),
   quiet: "text-muted hover:text-ink transition-colors",
 };
 
-export function Empty({ title, children, emoji = "🛸" }: { title: string; children?: ReactNode; emoji?: string }) {
+export function Empty({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="glass rounded-[26px] px-6 py-12 text-center">
-      <span aria-hidden="true" className="float-slow inline-block text-[44px]">{emoji}</span>
-      <p className="mt-2 font-display text-2xl">{title}</p>
+    <div className="glass rounded-[28px] px-6 py-12 text-center">
+      <IconDot lime className="mx-auto h-14 w-14">{icon ?? <Inbox size={24} />}</IconDot>
+      <p className="mt-4 font-display text-2xl">{title}</p>
       {children && <div className="mx-auto mt-2 max-w-md text-sm text-muted">{children}</div>}
     </div>
   );

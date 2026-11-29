@@ -13,12 +13,14 @@ from email.utils import parseaddr
 import requests
 from bs4 import BeautifulSoup
 
+from . import usage
 from .models import Job, canonical_url
 from .process import _COUNTRY_CODES as _COUNTRY, clean
 
 log = logging.getLogger("radar")
 TIMEOUT = 30
 ERRORS: list[str] = []  # shown at the bottom of the Telegram digest
+LAST_HEADERS: dict = {}  # response headers of the last _get_json call (quota info)
 
 
 class SourceError(Exception):
@@ -49,6 +51,8 @@ def _get_json(url, **kw):
             last = f"network error ({type(ex).__name__})"
             time.sleep(3 * (attempt + 1))
             continue
+        LAST_HEADERS.clear()
+        LAST_HEADERS.update({k.lower(): v for k, v in r.headers.items()})
         if r.status_code == 200:
             try:
                 return r.json()
@@ -92,10 +96,14 @@ def fetch_jsearch(cfg) -> list[Job]:
         try:
             data = _get_json("https://jsearch.p.rapidapi.com/search-v2", headers=headers, params=params)
         except SourceError as ex:
+            usage.hit("jsearch", error=True)
+            _jsearch_quota()
             _err("JSearch", str(ex))
             continue
         payload = data.get("data")  # v2: {"jobs": [...], "cursor": ...}; v1: [...]
         rows = (payload.get("jobs") or []) if isinstance(payload, dict) else (payload or [])
+        usage.hit("jsearch", len(rows))
+        _jsearch_quota()
         for d in rows:
             loc = ", ".join(x for x in (d.get("job_city"), d.get("job_state"), d.get("job_country")) if x)
             exp = (d.get("job_required_experience") or {}).get("required_experience_in_months")
@@ -114,6 +122,12 @@ def fetch_jsearch(cfg) -> list[Job]:
             ))
         log.info("JSearch %-55s %3d jobs", q["q"][:55], len(rows))
     return jobs
+
+
+def _jsearch_quota():
+    h = LAST_HEADERS
+    if "x-ratelimit-requests-remaining" in h:
+        usage.quota("jsearch", h.get("x-ratelimit-requests-remaining"), h.get("x-ratelimit-requests-limit"), "requests/month")
 
 
 # ---------------------------------------------------------------- Adzuna
@@ -139,9 +153,11 @@ def fetch_adzuna(cfg) -> list[Job]:
         try:
             data = _get_json(f"https://api.adzuna.com/v1/api/jobs/{country}/search/1", params=params)
         except SourceError as ex:
+            usage.hit("adzuna", error=True)
             _err("Adzuna", str(ex))
             continue
         rows = data.get("results") or []
+        usage.hit("adzuna", len(rows))
         for d in rows:
             predicted = str(d.get("salary_is_predicted")) == "1"
             jobs.append(Job(
@@ -166,6 +182,8 @@ JOBSPY_LABEL = {"indeed": "Indeed", "linkedin": "LinkedIn", "bayt": "Bayt", "gla
 
 
 def _jobspy_searches(cfg):
+    if cfg.get("searches") is not None:  # built from the universal search (plan.py)
+        return [(s["term"], s["location"]) for s in cfg["searches"] if s.get("term") and (s.get("location") or {}).get("name")]
     kws = [k.strip() for k in cfg.get("keywords", []) if str(k).strip()]
     locs = [l for l in cfg.get("locations", []) if l.get("name")]
     return [(k, l) for l in locs for k in kws]
@@ -209,9 +227,11 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
                     _, rows = fut.result(timeout=180)
                 except Exception as ex:  # one board failing must not stop the others
                     fails[site] += 1
+                    usage.hit(site, error=True)
                     log.warning("JobSpy  %-9s %-40s failed: %s", site, f"{term} / {loc['name']}"[:40], str(ex)[:120])
                     continue
                 counts[site] += len(rows)
+                usage.hit(site, len(rows))
                 for d in rows:
                     title, url = txt(d.get("title")), txt(d.get("job_url"))
                     if not title or not url:
@@ -279,6 +299,8 @@ def fetch_naukri(cfg, slot=None) -> list[Job]:
         return []
     headers = {"Authorization": f"Bearer {token}"}
     used, limit = _apify_usage(headers)
+    if used is not None and limit:
+        usage.quota("naukri", round(limit - used, 2), limit, "USD/month")
     if used is not None and limit and used >= limit * float(cfg.get("stop_at", 0.9)):
         _err("Naukri", f"paused: ${used:.2f} of your ${limit:.2f} monthly Apify credit is used. It resumes when the month resets.")
         return []
@@ -297,8 +319,11 @@ def fetch_naukri(cfg, slot=None) -> list[Job]:
             r = requests.post(f"{APIFY}/acts/{NAUKRI_ACTOR}/run-sync-get-dataset-items", headers=headers,
                               params=params, json=body, timeout=290)
         except requests.RequestException as ex:
+            usage.hit("naukri", error=True)
             _err("Naukri", f"request failed ({type(ex).__name__}), will retry next run")
             continue
+        if not r.ok:
+            usage.hit("naukri", error=True)
         if r.status_code in (401, 403):
             _err("Naukri", "Apify rejected the token. Check the APIFY_TOKEN secret.")
             break
@@ -315,6 +340,8 @@ def fetch_naukri(cfg, slot=None) -> list[Job]:
             rows = r.json()
         except ValueError:
             rows = []
+        n_rows = len(rows) if isinstance(rows, list) else 0
+        usage.hit("naukri", n_rows, amount=n_rows * NAUKRI_PRICE)
         for d in rows if isinstance(rows, list) else []:
             if not d.get("title") or not d.get("jobUrl"):
                 continue
@@ -437,6 +464,7 @@ def fetch_gmail(cfg) -> list[Job]:
         found = parse_alert(msg, patterns)
         log.info("Gmail   %-45s %3d jobs", str(make_header(decode_header(msg.get("Subject", ""))))[:45], len(found))
         jobs += found
+    usage.hit("gmail_alerts", len(jobs))
     return jobs
 
 
@@ -504,10 +532,12 @@ def fetch_watchlist(entries, on_result=None) -> list[Job]:
         try:
             found = _ats_jobs(w["ats"], w["slug"].strip(), w["company"])
             log.info("Watch   %-45s %3d jobs", f'{w["company"]} ({w["ats"]})', len(found))
+            usage.hit("watchlist", len(found))
             jobs += found
             if on_result:
                 on_result(w["id"], len(found), None)
         except SourceError as ex:
+            usage.hit("watchlist", error=True)
             _err(f'Watchlist {w["company"]}', str(ex))
             if on_result:
                 on_result(w["id"], None, str(ex)[:200])

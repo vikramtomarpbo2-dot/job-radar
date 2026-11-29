@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Clock, CalendarClock } from "lucide-react";
+import { Clock, CalendarClock, Bookmark, Send, MessagesSquare, Trophy, CircleSlash } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PIPELINE, type JobStatus } from "@/lib/types";
 import { ScoreOrb } from "@/components/ui";
@@ -13,12 +13,12 @@ export type BoardJob = {
 };
 
 const FOLLOW_UP_DAYS = 7;
-const COLUMN: Record<string, { emoji: string; tile: string; tint: string }> = {
-  saved: { emoji: "🔖", tile: "tile-yellow", tint: "var(--c-yellow)" },
-  applied: { emoji: "🚀", tile: "tile-sky", tint: "var(--c-sky)" },
-  interview: { emoji: "🎤", tile: "tile-mint", tint: "var(--c-mint)" },
-  offer: { emoji: "🏆", tile: "tile-pink", tint: "var(--c-pink)" },
-  rejected: { emoji: "🌧️", tile: "tile-violet", tint: "var(--c-violet)" },
+const COLUMN: Record<string, { icon: React.ReactNode; tile: string }> = {
+  saved: { icon: <Bookmark size={16} />, tile: "tile-yellow" },
+  applied: { icon: <Send size={16} />, tile: "tile-violet" },
+  interview: { icon: <MessagesSquare size={16} />, tile: "tile-mint" },
+  offer: { icon: <Trophy size={16} />, tile: "tile-violet" },
+  rejected: { icon: <CircleSlash size={16} />, tile: "tile-dark" },
 };
 
 export function Board({ initial, now }: { initial: BoardJob[]; now: number }) {
@@ -42,16 +42,17 @@ export function Board({ initial, now }: { initial: BoardJob[]; now: number }) {
             onDragOver={(e) => { e.preventDefault(); setOver(status); }}
             onDragLeave={() => setOver((o) => (o === status ? null : o))}
             onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/plain"); if (id) move(id, status); }}
-            className={cn("flex min-h-[60vh] w-[82vw] shrink-0 snap-start flex-col rounded-[26px] border-2 border-dashed p-2.5 transition-[background-color,border-color,transform] duration-300 sm:w-[300px] xl:w-auto xl:min-w-0",
-              over === status ? "scale-[1.01] border-[var(--edge)]" : "border-[var(--stroke-strong)]")}
-            style={{ background: `color-mix(in srgb, ${look.tint} ${over === status ? 26 : 12}%, transparent)` }}>
-            <header className={cn("tile mb-3 flex items-center justify-between rounded-[18px] px-3 py-2.5", look.tile)} style={{ boxShadow: "3px 3px 0 var(--edge-shadow)" }}>
-              <h2 className="flex items-center gap-2 font-display text-[20px] leading-none"><span aria-hidden="true">{look.emoji}</span>{label}</h2>
-              <span className="rounded-full border-[1.5px] border-[var(--c-ink)] bg-white px-2.5 py-0.5 text-xs font-bold tabular">{col.length}</span>
+            className={cn("flex min-h-[60vh] w-[82vw] shrink-0 snap-start flex-col rounded-[28px] p-2.5 transition-colors duration-200 sm:w-[300px] xl:w-auto xl:min-w-0",
+              over === status ? "bg-[var(--glass-strong)]" : "bg-[var(--surface)]")}>
+            <header className={cn("tile mb-3 flex items-center justify-between rounded-full py-1.5 pl-1.5 pr-2", look.tile)}>
+              <h2 className="flex items-center gap-2 font-display text-[16px] leading-none">
+                <span className={cn("grid h-8 w-8 place-items-center rounded-full", status === "rejected" ? "bg-[var(--glass-strong)]" : "bg-[var(--c-ink)] text-[var(--c-yellow)]")}>{look.icon}</span>{label}
+              </h2>
+              <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold tabular", status === "rejected" ? "bg-[var(--glass-strong)]" : "bg-[var(--c-ink)] text-[var(--c-yellow)]")}>{col.length}</span>
             </header>
             <ul className="flex flex-1 flex-col gap-2">
               {col.map((j) => <Card key={j.id} job={j} onMove={move} now={now} />)}
-              {col.length === 0 && <li className="rounded-2xl px-3 py-8 text-center text-sm font-medium text-faint">Drop a job here 👇</li>}
+              {col.length === 0 && <li className="rounded-[20px] border border-dashed border-[var(--stroke-strong)] px-3 py-8 text-center text-sm text-faint">Drop a job here</li>}
             </ul>
           </section>
         );
@@ -65,7 +66,7 @@ function Card({ job, onMove, now }: { job: BoardJob; onMove: (id: string, s: Job
   const followUp = job.status === "applied" && since >= FOLLOW_UP_DAYS;
   return (
     <li draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", job.id)}
-      className="glass hover-lift cursor-grab rounded-[18px] p-3 active:cursor-grabbing">
+      className="glass-flat hover-lift cursor-grab rounded-[20px] p-3 active:cursor-grabbing">
       <div className="flex gap-3">
         <ScoreOrb score={job.ai_score} size={40} />
         <Link href={`/jobs/${job.id}`} className="min-w-0 flex-1">
@@ -75,7 +76,7 @@ function Card({ job, onMove, now }: { job: BoardJob; onMove: (id: string, s: Job
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 [&>a]:whitespace-nowrap [&>span]:whitespace-nowrap">
         {followUp ? (
-          <Link href={`/jobs/${job.id}?tab=followup`} className="flex items-center gap-1 rounded-full border-[1.5px] border-[var(--c-ink)] bg-[var(--c-orange)] px-2 py-0.5 text-xs font-bold text-[var(--c-ink)]"><Clock size={12} /> Follow up now</Link>
+          <Link href={`/jobs/${job.id}?tab=followup`} className="flex items-center gap-1 rounded-full bg-[var(--c-yellow)] px-2 py-0.5 text-xs font-semibold text-[var(--c-ink)]"><Clock size={12} /> Follow up now</Link>
         ) : job.interview_at && job.status === "interview" ? (
           <Link href={`/jobs/${job.id}/interview`} className="flex items-center gap-1 text-xs text-lagoon hover:underline"><CalendarClock size={12} /> {dateTime(job.interview_at)}</Link>
         ) : (
@@ -83,7 +84,7 @@ function Card({ job, onMove, now }: { job: BoardJob; onMove: (id: string, s: Job
         )}
         <label className="sr-only" htmlFor={`mv-${job.id}`}>Move to</label>
         <select id={`mv-${job.id}`} value={job.status} onChange={(e) => onMove(job.id, e.target.value as JobStatus)}
-          className="ml-auto max-w-full rounded-full border-[1.5px] border-[var(--stroke-strong)] bg-surface px-2 py-1 text-xs font-medium text-muted">
+          className="ml-auto max-w-full rounded-full bg-[var(--glass-strong)] px-2.5 py-1 text-xs font-medium text-muted">
           {PIPELINE.map((p) => <option key={p.status} value={p.status}>{p.label}</option>)}
           <option value="new">Back to review</option>
         </select>
