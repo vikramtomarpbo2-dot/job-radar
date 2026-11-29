@@ -12,7 +12,7 @@ import re
 
 import requests
 
-from . import db
+from . import db, usage
 from .models import norm
 
 log = logging.getLogger("radar")
@@ -65,7 +65,20 @@ def lookup(company: str):
     if r.status_code >= 300:
         raise RuntimeError(f"Hunter error HTTP {r.status_code}: {r.text[:160]}")
     data = (r.json() or {}).get("data") or {}
-    return data.get("domain"), pick(data.get("emails"))
+    contact = pick(data.get("emails"))
+    usage.hit("hunter", 1 if contact else 0)
+    return data.get("domain"), contact
+
+
+def account():
+    """Searches used and left this month on the Hunter plan (free call)."""
+    try:
+        r = requests.get("https://api.hunter.io/v2/account", timeout=20, headers={"X-API-KEY": os.getenv("HUNTER_API_KEY", "").strip()})
+        s = (((r.json() or {}).get("data") or {}).get("requests") or {}).get("searches") or {}
+        if "available" in s:
+            usage.quota("hunter", float(s["available"]) - float(s.get("used") or 0), s["available"], "searches/month")
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        pass
 
 
 def find(cfg: dict, now: dt.datetime) -> list:
@@ -73,6 +86,7 @@ def find(cfg: dict, now: dt.datetime) -> list:
     Returns Telegram lines describing what was found."""
     if not enabled():
         return []
+    account()
     min_score = int(cfg.get("min_score", 80))
     per_day = int(cfg.get("lookups_per_day", 1))
     max_age = int(cfg.get("max_age_days", 21))
@@ -116,6 +130,7 @@ def find(cfg: dict, now: dt.datetime) -> list:
         try:
             domain, contact = lookup(g["company"])
         except QuotaError as ex:
+            usage.hit("hunter", error=True)
             log.warning("Email finder stopped: %s", ex)
             break
         except RuntimeError as ex:

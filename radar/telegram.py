@@ -79,7 +79,7 @@ def _pack(blocks) -> list[str]:
 
 
 def _header(total_new, stats, date_str, shown_count):
-    head = [f"🎯 <b>Job Finder</b> · {_e(date_str)}"]
+    head = [f"🎯 <b>Vikram’s Job Search</b> · {_e(date_str)}"]
     if total_new:
         head.append(f"<b>{total_new} new job{'' if total_new == 1 else 's'}</b> · " + " · ".join(f"{_e(k)} {v}" for k, v in stats.items()))
         if shown_count < total_new:

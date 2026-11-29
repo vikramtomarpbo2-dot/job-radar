@@ -2,17 +2,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, Sun, Moon, LogOut, ChartNoAxesColumn, Search } from "lucide-react";
+import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, Sun, Moon, LogOut, ChartNoAxesColumn, Search, Gauge } from "lucide-react";
 import { cn, timeAgo } from "@/lib/format";
+import { APP_NAME } from "@/lib/brand";
 import { Bell, type BellData } from "./bell";
 
 const NAV = [
-  { href: "/", label: "Dashboard", short: "Home", icon: LayoutDashboard, color: "var(--c-violet)" },
-  { href: "/jobs", label: "Jobs", short: "Jobs", icon: BriefcaseBusiness, color: "var(--c-pink)" },
-  { href: "/tracker", label: "Tracker", short: "Tracker", icon: SquareKanban, color: "var(--c-orange)" },
-  { href: "/insights", label: "Insights", short: "Insights", icon: ChartNoAxesColumn, color: "var(--c-sky)" },
-  { href: "/profile", label: "Profile", short: "Profile", icon: UserRound, color: "var(--c-mint)" },
-  { href: "/settings", label: "Settings", short: "Settings", icon: SlidersHorizontal, color: "var(--c-yellow)" },
+  { href: "/", label: "Dashboard", icon: LayoutDashboard, dock: true },
+  { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness, dock: true },
+  { href: "/tracker", label: "Tracker", icon: SquareKanban, dock: true },
+  { href: "/insights", label: "Insights", icon: ChartNoAxesColumn, dock: true },
+  { href: "/usage", label: "Usage & limits", icon: Gauge, dock: true },
+  { href: "/profile", label: "Profile", icon: UserRound, dock: false },
+  { href: "/settings", label: "Settings", icon: SlidersHorizontal, dock: true },
 ];
 
 export type LastScan = { at: string; errors: number } | null;
@@ -24,7 +26,7 @@ function SyncPill({ scan, className }: { scan: LastScan; className?: string }) {
   const label = scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan";
   return (
     <span title={scan ? `Last scan ${new Date(scan.at).toLocaleString()}${scan.errors ? ` · ${scan.errors} source error(s)` : ""}. Scans run every hour; the full scan is at 8 AM Oman time.` : undefined}
-      className={cn("items-center gap-2 whitespace-nowrap rounded-full border-[1.5px] border-[var(--stroke-strong)] bg-surface px-3 py-1.5 text-xs font-medium text-muted", className ?? "inline-flex")}>
+      className={cn("items-center gap-2 whitespace-nowrap rounded-full bg-[var(--glass)] px-3 py-1.5 text-xs font-medium text-muted", className ?? "inline-flex")}>
       <span className={cn("live-dot", scan?.errors ? "live-dot-warn" : "")} />
       <span suppressHydrationWarning>{label}</span>
     </span>
@@ -37,12 +39,12 @@ const subscribeTheme = (cb: () => void) => {
   window.addEventListener("jf-theme", cb);
   return () => window.removeEventListener("jf-theme", cb);
 };
-const readTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+const readTheme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
-const iconBtn = "inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-transparent text-muted transition-[transform,background-color,border-color] duration-200 hover:-rotate-6 hover:border-[var(--edge)] hover:bg-surface hover:text-ink";
+export const iconBtn = "inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--glass)] text-ink transition-[background-color,transform] duration-150 hover:bg-[var(--glass-strong)] active:scale-95";
 
 export function ThemeToggle({ className }: { className?: string }) {
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light");
+  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "dark");
   function toggle() {
     const next = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
@@ -57,11 +59,11 @@ export function ThemeToggle({ className }: { className?: string }) {
   );
 }
 
-export function Logo({ className }: { className?: string }) {
+export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
   return (
-    <Link href="/" className={cn("wiggle-hover flex items-center gap-2.5", className)}>
-      <img src="/icon.svg" alt="" width={38} height={38} className="wiggle-target rounded-[12px]" />
-      <span className="font-display text-[21px] leading-none">Job Finder</span>
+    <Link href="/" className={cn("flex items-center gap-2.5", className)}>
+      <img src="/icon.svg" alt="" width={40} height={40} className="rounded-[12px]" />
+      {!compact && <span className="font-display text-[17px] leading-tight">{APP_NAME}</span>}
     </Link>
   );
 }
@@ -69,53 +71,52 @@ export function Logo({ className }: { className?: string }) {
 function QuickSearch() {
   return (
     <form action="/jobs" role="search" className="relative hidden w-full max-w-sm md:block">
-      <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
-      <input name="q" className="field rounded-full py-2 pl-10" placeholder="Search jobs, companies, cities…" aria-label="Search jobs" />
+      <Search size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
+      <input name="q" className="field rounded-full py-2.5 pl-11" placeholder="Search jobs, companies, cities…" aria-label="Search jobs" />
     </form>
   );
 }
 
-function NewBadge({ n }: { n: number }) {
-  return <span className="ml-auto rounded-full border-[1.5px] border-[var(--c-ink)] bg-[var(--c-yellow)] px-2 py-px text-[11px] font-bold tabular text-[var(--c-ink)]">{n > 99 ? "99+" : n}</span>;
-}
-
-export function Shell({ children, newCount, lastScan, bell }: { children: React.ReactNode; newCount: number; lastScan: LastScan; bell: BellData }) {
+export function Shell({ children, newCount, lastScan, bell, initial }: {
+  children: React.ReactNode; newCount: number; lastScan: LastScan; bell: BellData; initial?: string;
+}) {
   const path = usePathname();
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[272px_minmax(0,1fr)]">
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh p-4 pr-0 lg:block">
-        <div className="glass flex h-full flex-col rounded-[28px] p-4">
+        <div className="glass flex h-full flex-col rounded-[30px] p-4">
           <Logo className="px-1 pt-1" />
-          <nav aria-label="Main" className="mt-8 flex flex-col gap-1.5">
-            {NAV.map(({ href, label, icon: Icon, color }) => {
+          <nav aria-label="Main" className="mt-8 flex flex-col gap-1">
+            {NAV.map(({ href, label, icon: Icon }) => {
               const active = isActive(path, href);
               return (
                 <Link key={href} href={href} aria-current={active ? "page" : undefined}
-                  className={cn("wiggle-hover group flex items-center gap-3 rounded-[16px] border-2 px-2 py-1.5 text-[15px] font-semibold transition-[transform,background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)]",
-                    active ? "border-[var(--edge)] bg-[var(--glass)] text-ink shadow-[3px_3px_0_var(--edge-shadow)]"
-                      : "border-transparent text-muted hover:translate-x-1 hover:text-ink")}>
-                  <span className="wiggle-target grid h-9 w-9 shrink-0 place-items-center rounded-[11px] border-2"
-                    style={active ? { background: color, borderColor: "var(--c-ink)", color: "var(--c-ink)" }
-                      : { background: `color-mix(in srgb, ${color} 22%, transparent)`, borderColor: "transparent", color: `color-mix(in srgb, ${color} 55%, var(--text))` }}>
-                    <Icon size={18} strokeWidth={2.2} />
+                  className={cn("group flex items-center gap-3 rounded-full py-1.5 pl-1.5 pr-3 text-[15px] font-medium transition-colors",
+                    active ? "bg-[var(--lagoon)] text-[var(--lagoon-ink)]" : "text-muted hover:bg-[var(--glass)] hover:text-ink")}>
+                  <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors",
+                    active ? "bg-[var(--c-ink)] text-[var(--c-yellow)]" : "bg-[var(--glass)] text-ink group-hover:bg-[var(--glass-strong)]")}>
+                    <Icon size={17} />
                   </span>
                   {label}
-                  {href === "/jobs" && newCount > 0 && <NewBadge n={newCount} />}
+                  {href === "/jobs" && newCount > 0 && (
+                    <span className={cn("ml-auto rounded-full px-2 py-px text-[11px] font-semibold tabular",
+                      active ? "bg-[var(--c-ink)] text-[var(--c-yellow)]" : "bg-[var(--c-yellow)] text-[var(--c-ink)]")}>{newCount > 99 ? "99+" : newCount}</span>
+                  )}
                 </Link>
               );
             })}
           </nav>
           <div className="mt-auto space-y-3">
-            <div className="tile tile-yellow rounded-[18px] p-3.5 text-sm">
-              <p className="font-display text-[17px] leading-tight">Radar is on 📡</p>
-              <p className="muted-ink mt-1 text-xs leading-snug">Scans every hour. Full sweep at 8 AM Oman time.</p>
-            </div>
+            <Link href="/usage" className="tile tile-violet block rounded-[22px] p-4 transition-transform hover:-translate-y-0.5">
+              <p className="flex items-center gap-2 font-display text-[16px] leading-tight"><span className="live-dot !bg-[var(--c-ink)]" /> Radar is on</p>
+              <p className="muted-ink mt-1 text-xs leading-snug">Scans every hour, full sweep at 8 AM Oman time. See usage and limits →</p>
+            </Link>
             <SyncPill scan={lastScan} className="flex w-full justify-center" />
             <div className="flex items-center justify-between">
               <ThemeToggle />
               <form action="/auth/signout" method="post">
-                <button className={cn(iconBtn, "w-auto gap-2 px-3 text-sm font-semibold hover:rotate-0")}>
+                <button className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted transition-colors hover:bg-[var(--glass)] hover:text-ink">
                   <LogOut size={16} /> Sign out
                 </button>
               </form>
@@ -124,12 +125,16 @@ export function Shell({ children, newCount, lastScan, bell }: { children: React.
         </div>
       </aside>
 
-      <div className="mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-28 md:px-8 lg:pb-12">
+      <div className="mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-32 md:px-8 lg:pb-12">
         <header className="flex items-center justify-between gap-3 py-4 md:py-5">
-          <Logo className="lg:hidden" />
+          <div className="flex items-center gap-3 lg:hidden">
+            <Link href="/profile" aria-label="Profile"
+              className="grid h-11 w-11 place-items-center rounded-full bg-[var(--c-yellow)] font-display text-lg text-[var(--c-ink)]">{initial || "V"}</Link>
+            <Logo compact />
+          </div>
           {path !== "/jobs" ? <QuickSearch /> : <span className="hidden md:block" />}
-          <div className="flex items-center gap-1.5">
-            <SyncPill scan={lastScan} className="hidden min-[400px]:inline-flex lg:hidden" />
+          <div className="flex items-center gap-2">
+            <SyncPill scan={lastScan} className="hidden min-[420px]:inline-flex lg:hidden" />
             <Bell initial={bell} />
             <ThemeToggle className="lg:hidden" />
             <form action="/auth/signout" method="post" className="hidden md:block lg:hidden">
@@ -142,20 +147,17 @@ export function Shell({ children, newCount, lastScan, bell }: { children: React.
       </div>
 
       {/* Mobile dock */}
-      <nav aria-label="Main" className="glass fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl justify-around rounded-[24px] px-1.5 py-1.5 lg:hidden"
-        style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
-        {NAV.map(({ href, short, icon: Icon, color }) => {
+      <nav aria-label="Main" className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center justify-between rounded-full bg-[var(--dock-bg)] p-2 shadow-[0_18px_40px_-16px_rgba(0,0,0,0.6)] lg:hidden"
+        style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
+        {NAV.filter((n) => n.dock).map(({ href, label, icon: Icon }) => {
           const active = isActive(path, href);
           return (
-            <Link key={href} href={href} aria-current={active ? "page" : undefined}
-              className={cn("relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-2xl px-0.5 py-1 text-[10.5px] font-semibold", active ? "text-ink" : "text-faint")}>
-              <span className={cn("grid h-8 w-11 place-items-center rounded-full border-2 transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)]",
-                active ? "-translate-y-0.5 scale-105 border-[var(--c-ink)] text-[var(--c-ink)]" : "border-transparent")}
-                style={active ? { background: color } : undefined}>
-                <Icon size={19} strokeWidth={2.2} />
-              </span>
-              {short}
-              {href === "/jobs" && newCount > 0 && <span className="absolute right-2 top-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--c-ink)] bg-[var(--c-yellow)]" />}
+            <Link key={href} href={href} aria-current={active ? "page" : undefined} aria-label={label}
+              className={cn("relative grid h-12 w-12 place-items-center rounded-full transition-[background-color,transform] duration-200 active:scale-90",
+                active ? "bg-[var(--dock-active-bg)] text-[var(--dock-active-fg)]" : "text-[var(--dock-fg)]")}>
+              <Icon size={20} />
+              <span className="sr-only">{label}</span>
+              {href === "/jobs" && newCount > 0 && !active && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[var(--c-yellow)] ring-2 ring-[var(--dock-bg)]" />}
             </Link>
           );
         })}

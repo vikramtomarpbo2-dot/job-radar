@@ -1,17 +1,18 @@
 import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
+import { APP_NAME, APP_SHORT } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: { default: "Job Finder", template: "%s · Job Finder" },
+  title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
   description: "Your personal job search: every new opening, scored by AI against your CV.",
   manifest: "/manifest.webmanifest",
   icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: "Job Finder", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: APP_SHORT, statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#fff6ea",
+  themeColor: "#15170f",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

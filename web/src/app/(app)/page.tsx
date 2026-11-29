@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { ArrowUpRight, MapPin, Building2, TriangleAlert, Sparkles, Clock, Inbox, Mic } from "lucide-react";
+import { ArrowUpRight, MapPin, Building2, TriangleAlert, Sparkles, Clock, Inbox, Mic, Radar, ChartNoAxesColumn, SquareKanban, Bookmark, Send, MessagesSquare, Trophy, CalendarClock } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { LIST_COLUMNS, type JobListItem, type Stats } from "@/lib/types";
-import { Panel, PanelTitle, PageHeader, ScoreOrb, Chip, btn, Empty, PillButtonInner } from "@/components/ui";
+import { Panel, PanelTitle, PageHeader, ScoreOrb, btn, Empty, IconDot } from "@/components/ui";
 import { StepCards } from "@/components/step-cards";
 import { CountUp } from "@/components/count-up";
 import { cn, dateTime, flagOf, greeting, scoreTone, scoreWord, shortDate, timeAgo } from "@/lib/format";
@@ -30,91 +30,96 @@ export default async function Dashboard() {
   if (!s || s.total === 0) {
     return (
       <div className="space-y-6">
-        <PageHeader emoji={greetingEmoji()} title={`${greeting()}${firstName ? `, ${firstName}` : ""}`} sub="Your job search at a glance." />
-        <Empty title="No jobs yet" emoji="📡">
+        <PageHeader icon={<Radar size={22} />} title={`${greeting()}${firstName ? `, ${firstName}` : ""}`} sub="Your job search at a glance." />
+        <Empty title="No jobs yet" icon={<Radar size={24} />}>
           Scans run every hour, with the full scan at 8:00 Oman time. You can also start one from GitHub Actions.
         </Empty>
       </div>
     );
   }
 
-  const mood = greetingEmoji();
-
   return (
-    <div className="space-y-8">
-      <section className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <div className="tile tile-hero reveal relative overflow-hidden rounded-[32px] p-6 md:p-8" style={{ boxShadow: "6px 6px 0 var(--edge-shadow)" }}>
-          <Doodles />
-          <div className="relative">
-            <p className="inline-flex items-center gap-2 rounded-full border-2 border-[var(--c-ink)] bg-white px-3 py-1 text-sm font-bold text-[var(--c-ink)]">
-              <span aria-hidden="true">{mood}</span> {greeting()}{firstName ? `, ${firstName}` : ""}
-            </p>
-            <h1 className="mt-5 font-display text-[2.9rem] leading-[0.92] drop-shadow-[2px_2px_0_rgba(28,20,51,0.35)] md:text-[4.4rem]">
-              {s.new_today ? <><CountUp value={s.new_today} /> new roles<br />today 🎉</> : <>Your search,<br />at a glance ✨</>}
-            </h1>
-            <p className="mt-4 max-w-md text-[16px] font-medium leading-relaxed text-white/90">
-              {s.strong} strong matches out of {s.total} open roles{s.avg_score != null && <>, average match {s.avg_score}%</>}.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Link href="/jobs?status=new&sort=new" className={btn.pill}>
-                <PillButtonInner icon={<Inbox size={18} />}>Review {s.status.new ?? 0} new</PillButtonInner>
-              </Link>
-              <Link href="/tracker" className="rounded-full px-3 py-2 text-sm font-bold text-white underline decoration-2 underline-offset-4 hover:decoration-[var(--c-yellow)]">
-                Open tracker →
-              </Link>
+    <div className="space-y-6">
+      <section className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <div className="glass-strong reveal rounded-[32px] p-5 md:p-7">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <IconDot lime className="h-12 w-12"><Radar size={21} /></IconDot>
+              <div className="min-w-0">
+                <p className="truncate text-sm text-muted">{greeting()}{firstName ? `, ${firstName}` : ""}</p>
+                <p className="font-display text-[2.5rem] leading-none md:text-[3.1rem]">
+                  <CountUp value={s.new_today ?? 0} /><span className="ml-2 text-base font-medium tracking-normal text-muted">new today</span>
+                </p>
+              </div>
             </div>
+            <Link href="/insights" aria-label="Insights" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--glass)] hover:bg-[var(--glass-strong)]">
+              <ChartNoAxesColumn size={18} />
+            </Link>
+          </div>
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
+            <span className="rounded-full bg-[color-mix(in_srgb,var(--c-yellow)_16%,transparent)] px-2.5 py-0.5 font-semibold text-lagoon">{s.strong} strong matches</span>
+            out of {s.total} open roles{s.avg_score != null && <> · average match {s.avg_score}%</>}
+          </p>
+          <WeekBars days={s.by_day.slice(-7)} />
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            <Link href="/jobs?status=new&sort=new" className={cn(btn.base, btn.primary, "py-3.5 text-[15px]")}>
+              <Inbox size={18} /> Review {s.status.new ?? 0}
+            </Link>
+            <Link href="/tracker" className={cn(btn.base, btn.ghost, "py-3.5 text-[15px]")}>
+              <SquareKanban size={18} /> Tracker
+            </Link>
           </div>
         </div>
 
         {best ? (
-          <Link href={`/jobs/${best.id}`} className="glass-strong sticker reveal group relative flex flex-col rounded-[32px] p-6 md:p-7"
-            style={{ "--r": "1.2deg", "--d": 2 } as React.CSSProperties}>
-            <span className="absolute -top-3.5 left-6 rotate-[-4deg] rounded-full border-2 border-[var(--c-ink)] bg-[var(--c-yellow)] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[var(--c-ink)]">
-              ⭐ Today&apos;s best match
-            </span>
-            <div className="flex items-start gap-5 pt-2">
-              <ScoreOrb score={best.ai_score} size={104} label />
-              <div className="min-w-0 flex-1">
-                <h2 className="font-display text-[1.7rem] leading-[1.02] md:text-[2rem]">{best.title}</h2>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {best.company && <Chip><Building2 size={13} />{best.company}</Chip>}
-                  {best.location && <Chip><MapPin size={13} />{flagOf(best.country)} {best.location.split(",")[0]}</Chip>}
-                  <Chip tone="good">{scoreWord(best.ai_score)}</Chip>
-                </div>
-              </div>
+          <Link href={`/jobs/${best.id}`} className="tile tile-yellow sticker reveal group flex flex-col rounded-[32px] p-5 md:p-7" style={{ "--d": 2 } as React.CSSProperties}>
+            <div className="flex items-start justify-between gap-3">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[var(--c-ink)] font-display text-lg text-[var(--c-yellow)]">
+                {(best.company || best.title).charAt(0).toUpperCase()}
+              </span>
+              <span className="text-right">
+                <span className="block font-display text-[2.4rem] leading-none tabular">{best.ai_score ?? "–"}<span className="text-lg">%</span></span>
+                <span className="muted-ink text-xs font-medium">{scoreWord(best.ai_score)}</span>
+              </span>
             </div>
-            {best.ai_reason && <p className="mt-4 line-clamp-4 text-[15px] leading-relaxed text-muted">{best.ai_reason}</p>}
-            <span className="mt-auto flex items-center justify-between gap-3 pt-5">
-              <span className={cn(btn.base, btn.primary)}><Sparkles size={16} /> Open apply kit</span>
-              <span className="grid h-11 w-11 place-items-center rounded-full border-2 border-[var(--edge)] transition-transform duration-300 group-hover:rotate-45">
+            <p className="muted-ink mt-4 text-xs font-semibold uppercase tracking-wider">Today&apos;s best match</p>
+            <h2 className="mt-1 font-display text-[1.6rem] leading-[1.05] md:text-[1.9rem]">{best.title}</h2>
+            <p className="muted-ink mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              {best.company && <span className="flex items-center gap-1"><Building2 size={14} />{best.company}</span>}
+              {best.location && <span className="flex items-center gap-1"><MapPin size={14} />{flagOf(best.country)} {best.location.split(",")[0]}</span>}
+            </p>
+            {best.ai_reason && <p className="muted-ink mt-3 line-clamp-3 text-[14px] leading-relaxed">{best.ai_reason}</p>}
+            <span className="mt-auto flex items-center gap-3 pt-5">
+              <span className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[var(--c-yellow)] py-3 text-[15px] font-semibold"><Sparkles size={16} /> Open apply kit</span>
+              <span className="grid h-12 w-12 place-items-center rounded-full bg-[var(--c-ink)] text-[var(--c-yellow)] transition-transform duration-300 group-hover:rotate-45">
                 <ArrowUpRight size={20} />
               </span>
             </span>
           </Link>
         ) : (
-          <Empty title="No matches to review" emoji="🌤️">New roles show up after the next scan.</Empty>
+          <Empty title="No matches to review" icon={<Sparkles size={24} />}>New roles show up after the next scan.</Empty>
         )}
       </section>
 
       <StepCards steps={[
-        { emoji: "📥", tone: "violet", label: "To review", value: s.status.new ?? 0, href: "/jobs?status=new" },
-        { emoji: "🔖", tone: "yellow", label: "Saved", value: s.status.saved ?? 0, href: "/tracker" },
-        { emoji: "🚀", tone: "sky", label: "Applied", value: s.status.applied ?? 0, href: "/tracker" },
-        { emoji: "🎤", tone: "mint", label: "Interviewing", value: s.status.interview ?? 0, href: "/tracker" },
-        { emoji: "🏆", tone: "pink", label: "Offers", value: s.status.offer ?? 0, href: "/tracker" },
+        { icon: <Inbox size={18} />, tone: "violet", label: "To review", value: s.status.new ?? 0, href: "/jobs?status=new" },
+        { icon: <Bookmark size={18} />, tone: "yellow", label: "Saved", value: s.status.saved ?? 0, href: "/tracker" },
+        { icon: <Send size={18} />, tone: "dark", label: "Applied", value: s.status.applied ?? 0, href: "/tracker" },
+        { icon: <MessagesSquare size={18} />, tone: "dark", label: "Interviewing", value: s.status.interview ?? 0, href: "/tracker" },
+        { icon: <Trophy size={18} />, tone: "mint", label: "Offers", value: s.status.offer ?? 0, href: "/tracker" },
       ]} />
 
       {(upcoming ?? []).length > 0 && (
         <Panel className="p-4 md:p-5">
           <div className="flex flex-col gap-3 md:flex-row md:items-center">
-            <p className="flex items-center gap-2 font-display text-[22px] leading-none"><span aria-hidden="true">🗓️</span> Upcoming interviews</p>
+            <p className="flex items-center gap-3 font-display text-[19px] leading-none"><IconDot lime className="h-10 w-10"><CalendarClock size={18} /></IconDot> Upcoming interviews</p>
             <ul className="flex flex-1 flex-col gap-2 md:flex-row md:justify-end">
               {upcoming!.map((iv) => (
                 <li key={iv.id}>
                   <Link href={`/jobs/${iv.id}/interview`} className="glass-flat hover-lift flex items-center gap-3 rounded-2xl px-3 py-2">
                     <span className="min-w-0"><span className="block max-w-[260px] truncate text-sm font-semibold">{iv.title}{iv.company && `, ${iv.company}`}</span>
                       <span className="block text-xs text-muted">{dateTime(iv.interview_at as string)}</span></span>
-                    <span className="flex items-center gap-1 rounded-full bg-lagoon px-2 py-1 text-xs font-semibold text-[var(--lagoon-ink)]"><Mic size={12} /> Practise</span>
+                    <span className="flex items-center gap-1 rounded-full bg-[var(--lagoon)] px-2 py-1 text-xs font-semibold text-[var(--lagoon-ink)]"><Mic size={12} /> Practise</span>
                   </Link>
                 </li>
               ))}
@@ -125,7 +130,7 @@ export default async function Dashboard() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Panel className="p-5 md:p-6">
-          <PanelTitle emoji="👀" aside={<Link href="/jobs?sort=score" className="text-sm font-semibold text-lagoon hover:underline">See all →</Link>}>
+          <PanelTitle aside={<Link href="/jobs?sort=score" className="text-sm font-semibold text-lagoon hover:underline">See all →</Link>}>
             Up next for review
           </PanelTitle>
           <ul className="flex flex-col gap-2">
@@ -149,11 +154,11 @@ export default async function Dashboard() {
 
         <div className="flex flex-col gap-6">
           <Panel className="p-5 md:p-6">
-            <PanelTitle emoji="📈" aside={<span className="text-xs font-medium text-faint">Last 14 days</span>}>New roles found</PanelTitle>
+            <PanelTitle aside={<span className="text-xs font-medium text-faint">Last 14 days</span>}>New roles found</PanelTitle>
             <DayBars days={s.by_day} />
           </Panel>
           <Panel className="p-5 md:p-6">
-            <PanelTitle emoji="🌍">Where the roles are</PanelTitle>
+            <PanelTitle>Where the roles are</PanelTitle>
             <Bars items={s.by_country.map((c) => ({ ...c, name: `${flagOf(c.name)} ${c.name}` }))} tone="var(--c-violet)" />
           </Panel>
         </div>
@@ -161,15 +166,15 @@ export default async function Dashboard() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel className="p-5 md:p-6">
-          <PanelTitle emoji="🎯">Match quality</PanelTitle>
+          <PanelTitle>Match quality</PanelTitle>
           <ScoreBands bands={s.score_bands} />
         </Panel>
         <Panel className="p-5 md:p-6">
-          <PanelTitle emoji="🛰️">Top sources</PanelTitle>
+          <PanelTitle>Top sources</PanelTitle>
           <Bars items={s.by_source} tone="var(--c-orange)" />
         </Panel>
         <Panel className="p-5 md:p-6">
-          <PanelTitle emoji="⏱️">Last scan</PanelTitle>
+          <PanelTitle>Last scan</PanelTitle>
           <LastRun run={s.last_run} />
         </Panel>
       </div>
@@ -177,19 +182,24 @@ export default async function Dashboard() {
   );
 }
 
-function greetingEmoji() {
-  const g = greeting();
-  return g === "Working late" ? "🌙" : g === "Good morning" ? "☀️" : g === "Good afternoon" ? "🌤️" : "🌆";
-}
-
-/** Floating shapes on the hero card. */
-function Doodles() {
+/** Reference-style week chart: rounded bars, today in lime. */
+function WeekBars({ days }: { days: Stats["by_day"] }) {
+  const max = Math.max(1, ...days.map((d) => d.n));
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-      <span className="float-slow absolute -right-6 -top-6 h-28 w-28 rounded-full border-2 border-[var(--c-ink)] bg-[var(--c-yellow)]" style={{ "--r": "0deg" } as React.CSSProperties} />
-      <span className="spin-slow absolute right-16 top-20 hidden text-[38px] sm:block">✳️</span>
-      <span className="float-slow absolute bottom-6 right-8 h-14 w-14 rotate-12 rounded-[14px] border-2 border-[var(--c-ink)] bg-[var(--c-mint)]" style={{ "--r": "12deg", animationDelay: "-2s" } as React.CSSProperties} />
-      <span className="float-slow absolute bottom-24 right-28 hidden h-6 w-6 rounded-full border-2 border-[var(--c-ink)] bg-[var(--c-sky)] md:block" style={{ animationDelay: "-1s" }} />
+    <div className="mt-6 flex h-36 items-end justify-between gap-2" role="img" aria-label="New roles per day this week">
+      {days.map((d, i) => {
+        const today = i === days.length - 1;
+        return (
+          <div key={d.day} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
+            <span className="text-[11px] font-semibold tabular text-muted opacity-0 transition-opacity group-hover:opacity-100">{d.n}</span>
+            <div className={cn("w-2.5 rounded-full transition-[height] duration-700 sm:w-3", today ? "bg-[var(--c-yellow)]" : "bg-[var(--text)]")}
+              style={{ height: `${Math.max(6, (d.n / max) * 100)}%`, opacity: today ? 1 : 0.85 }} />
+            <span className={cn("text-[11px] font-medium", today ? "text-lagoon" : "text-faint")}>
+              {new Date(d.day + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "narrow", timeZone: "UTC" })}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -200,13 +210,13 @@ function DayBars({ days }: { days: Stats["by_day"] }) {
     <div className="flex h-36 items-end gap-1.5" role="img" aria-label="New roles per day over the last 14 days">
       {days.map((d, i) => (
         <div key={d.day} className="group relative flex h-full flex-1 flex-col justify-end">
-          <div className="origin-bottom rounded-t-[8px] rounded-b-[3px] border-[1.5px] border-[var(--edge)] transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] group-hover:scale-y-105"
+          <div className="origin-bottom rounded-full transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] group-hover:scale-y-105"
             style={{
               height: `${Math.max(5, (d.n / max) * 100)}%`,
               background: i === days.length - 1 ? "var(--c-pink)" : d.n ? "var(--c-violet)" : "var(--track)",
               opacity: i === days.length - 1 || !d.n ? 1 : 0.55 + 0.45 * (d.n / max),
             }} />
-          <span className="pointer-events-none absolute -top-8 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--edge)] bg-surface px-2 py-1 text-[11px] font-semibold group-hover:block">
+          <span className="pointer-events-none absolute -top-8 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-[var(--glass-strong)] px-2 py-1 text-[11px] font-semibold group-hover:block">
             {shortDate(d.day)}: {d.n}
           </span>
         </div>
@@ -223,8 +233,8 @@ function Bars({ items, tone }: { items: { name: string; n: number }[]; tone: str
       {items.map((it) => (
         <li key={it.name}>
           <div className="mb-1 flex justify-between text-sm"><span className="truncate font-medium">{it.name}</span><span className="tabular font-semibold text-muted">{it.n}</span></div>
-          <div className="h-3 overflow-hidden rounded-full border-[1.5px] border-[var(--edge)] bg-[var(--track)]">
-            <div className="h-full rounded-full border-r-[1.5px] border-[var(--edge)]" style={{ width: `${(it.n / max) * 100}%`, background: tone }} />
+          <div className="h-3 overflow-hidden rounded-full bg-[var(--track)]">
+            <div className="h-full rounded-full" style={{ width: `${(it.n / max) * 100}%`, background: tone }} />
           </div>
         </li>
       ))}
@@ -242,14 +252,14 @@ function ScoreBands({ bands }: { bands: Stats["score_bands"] }) {
   const total = Math.max(1, rows.reduce((a, r) => a + r.n, 0));
   return (
     <div>
-      <div className="flex h-5 overflow-hidden rounded-full border-2 border-[var(--edge)] bg-[var(--track)]">
+      <div className="flex h-5 overflow-hidden rounded-full bg-[var(--track)]">
         {rows.map((r) => r.n > 0 && <div key={r.label} className="border-r-2 border-[var(--edge)] last:border-r-0" style={{ width: `${(r.n / total) * 100}%`, background: r.tone }} />)}
       </div>
       <ul className="mt-4 flex flex-col gap-2 text-sm">
         {rows.map((r) => (
           <li key={r.label}>
             <Link href={r.href} className="flex items-center gap-2 hover:text-ink">
-              <span className="h-3 w-3 rounded-full border-[1.5px] border-[var(--edge)]" style={{ background: r.tone }} />
+              <span className="h-3 w-3 rounded-full" style={{ background: r.tone }} />
               <span className="flex-1 text-muted">{r.label}</span>
               <span className="tabular font-semibold">{r.n}</span>
             </Link>
@@ -266,8 +276,8 @@ function LastRun({ run }: { run: Stats["last_run"] }) {
     <div className="text-sm">
       <p className="flex items-center gap-2 text-muted"><Clock size={15} /> {timeAgo(run.started_at)}</p>
       <dl className="mt-3 grid grid-cols-3 gap-2">
-        {([["Fetched", run.fetched, "tile-sky"], ["Matched", run.matched, "tile-yellow"], ["New", run.new_jobs, "tile-pink"]] as const).map(([l, n, t]) => (
-          <div key={l} className={cn("tile rounded-[16px] px-3 py-2.5", t)} style={{ boxShadow: "2px 2px 0 var(--edge-shadow)" }}>
+        {([["Fetched", run.fetched, "tile-dark"], ["Matched", run.matched, "tile-yellow"], ["New", run.new_jobs, "tile-violet"]] as const).map(([l, n, t]) => (
+          <div key={l} className={cn("tile rounded-[18px] px-3 py-2.5", t)}>
             <dt className="text-xs font-bold">{l}</dt><dd className="font-display text-[26px] leading-tight tabular">{n}</dd>
           </div>
         ))}

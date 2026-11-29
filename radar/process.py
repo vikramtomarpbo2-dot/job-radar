@@ -100,6 +100,7 @@ def enrich(j):
 
 def run(jobs, f):
     inc, exc = _kw_re(f.get("title_include")), _kw_re(f.get("title_exclude"))
+    companies = _kw_re(f.get("companies"))  # postings from companies you search for always count as your field
     desc_fallback = f.get("include_description_match", True)
     max_y = f.get("max_experience_years")
     pri = [(re.compile(rf"\b{re.escape(k)}\b", re.I), w) for k, w in (f.get("priority_keywords") or {}).items()]
@@ -113,7 +114,7 @@ def run(jobs, f):
         if exc and exc.search(j.title):
             dropped["excluded title"] += 1
             continue
-        if inc and not inc.search(j.title):
+        if inc and not inc.search(j.title) and not (companies and companies.search(j.company)):
             hits = {m.lower() for m in inc.findall(j.description[:3000])} if desc_fallback else set()
             if len(hits) < 2:
                 dropped["not your field"] += 1

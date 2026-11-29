@@ -1,62 +1,51 @@
 "use client";
 import { useState } from "react";
-import { Plus, Trash2, X, LoaderCircle, CircleCheck, TriangleAlert } from "lucide-react";
+import { X, LoaderCircle, CircleCheck, TriangleAlert, Plus, Briefcase, Wrench, Building2, MapPin, Radio, ChevronDown, Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { Settings, SearchConfig } from "@/lib/types";
 import { Panel, PanelTitle, btn } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/format";
+import { LOCATION_GROUPS, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURCES, DEFAULT_BUDGET, coverage, seedFromLegacy, type Loc, type UniversalSearch } from "@/lib/search";
 
-const COUNTRIES = [
-  { v: "ae", l: "Gulf (UAE region, covers Oman)" }, { v: "in", l: "India" }, { v: "om", l: "Oman" },
-  { v: "sa", l: "Saudi Arabia" }, { v: "qa", l: "Qatar" },
-];
-const JS_SITES = [{ v: "indeed", l: "Indeed" }, { v: "linkedin", l: "LinkedIn" }, { v: "bayt", l: "Bayt" }, { v: "glassdoor", l: "Glassdoor" }];
-const JS_LOCS = [
-  { name: "Oman", country: "oman", label: "Oman" }, { name: "United Arab Emirates", country: "united arab emirates", label: "UAE" },
-  { name: "Saudi Arabia", country: "saudi arabia", label: "Saudi Arabia" }, { name: "Qatar", country: "qatar", label: "Qatar" },
-  { name: "Kuwait", country: "kuwait", label: "Kuwait" }, { name: "Bahrain", country: "bahrain", label: "Bahrain" },
-  { name: "India", country: "india", label: "India" },
-];
 const MODES = [
   { v: "approve", t: "I send each one myself", d: "AI writes the email in the job's Apply kit; you press Send in the app." },
   { v: "auto_score", t: "Ask me on Telegram (recommended)", d: "For strong matches with a recruiter email, AI drafts the email and Telegram shows it. Tap Send and it goes out from your Gmail with your CV." },
   { v: "full_auto", t: "Send automatically", d: "Strong matches with a recruiter email get the application straight away, no questions asked. Telegram tells you what was sent." },
 ] as const;
 
-export function SettingsForm({ initial, status }: { initial: Settings; status: { ai: boolean; mail: boolean } }) {
+export function SettingsForm({ initial, status, suggest }: {
+  initial: Settings; status: { ai: boolean; mail: boolean }; suggest: { skills: string[]; companies: string[] };
+}) {
   const [cfg, setCfg] = useState<SearchConfig>(initial.config ?? {});
+  const [search, setSearch] = useState<UniversalSearch>(() => (initial.config?.search as UniversalSearch | undefined) ?? seedFromLegacy(initial.config ?? {}));
   const [mode, setMode] = useState(initial.apply_mode);
   const [minAlert, setMinAlert] = useState(initial.min_alert_score);
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [err, setErr] = useState("");
+  const fresh = !initial.config?.search;
 
-  const js = cfg.jsearch?.queries ?? [];
-  const az = cfg.adzuna?.queries ?? [];
   const ap = cfg.apply ?? {};
   const setAp = (patch: Partial<NonNullable<SearchConfig["apply"]>>) => setCfg((c) => ({ ...c, apply: { ...c.apply, ...patch } }));
-  const jsp = cfg.jobspy ?? {};
-  const setJsp = (patch: Partial<NonNullable<SearchConfig["jobspy"]>>) => setCfg((c) => ({ ...c, jobspy: { ...c.jobspy, ...patch } }));
-  const jspKw = jsp.keywords ?? [];
-  const jspLoc = jsp.locations ?? [];
-  const jspSites = jsp.sites ?? ["indeed", "linkedin", "bayt"];
-  const nk = cfg.naukri ?? {};
-  const nq = nk.queries ?? [];
-  const setNk = (patch: Partial<NonNullable<SearchConfig["naukri"]>>) => setCfg((c) => ({ ...c, naukri: { ...c.naukri, ...patch } }));
-  const nkCost = nq.filter((q) => q.keywords.trim()).length * (nk.max_jobs ?? 25) * 30 * 0.0008;
   const f = cfg.filters ?? {};
-  const setJs = (q: typeof js) => setCfg((c) => ({ ...c, jsearch: { ...c.jsearch, queries: q } }));
-  const setAz = (q: typeof az) => setCfg((c) => ({ ...c, adzuna: { ...c.adzuna, queries: q } }));
   const setF = (patch: Partial<NonNullable<SearchConfig["filters"]>>) => setCfg((c) => ({ ...c, filters: { ...c.filters, ...patch } }));
+  const setPart = <K extends "jsearch" | "naukri" | "jobspy" | "adzuna" | "gmail">(k: K, patch: Partial<NonNullable<SearchConfig[K]>>) =>
+    setCfg((c) => ({ ...c, [k]: { ...(c[k] as object), ...patch } }));
+  const sites = cfg.jobspy?.sites ?? ["indeed", "linkedin"];
+  const on = (k: string) => ["linkedin", "indeed", "glassdoor", "bayt"].includes(k)
+    ? cfg.jobspy?.enabled !== false && sites.includes(k)
+    : (cfg[k as "jsearch"] as { enabled?: boolean } | undefined)?.enabled !== false;
+  function toggleSource(k: string) {
+    if (["linkedin", "indeed", "glassdoor", "bayt"].includes(k)) {
+      const next = on(k) ? sites.filter((x) => x !== k) : [...sites, k];
+      setPart("jobspy", { sites: next, enabled: next.length > 0 });
+    } else setPart(k as "jsearch", { enabled: !on(k) });
+  }
+  const cov = coverage(search, cfg);
+  const days = search.posted_days ?? 1;
 
   async function save() {
     setState("busy"); setErr("");
-    const clean = {
-      ...cfg,
-      jsearch: { ...cfg.jsearch, queries: js.filter((q) => q.q.trim()) },
-      adzuna: { ...cfg.adzuna, queries: az.filter((q) => q.what.trim()) },
-      naukri: { ...cfg.naukri, queries: nq.filter((q) => q.keywords.trim()) },
-      jobspy: { ...cfg.jobspy, keywords: jspKw.map((k) => k.trim()).filter(Boolean) },
-    };
+    const clean = { ...cfg, search: { ...search, roles: tidy(search.roles), skills: tidy(search.skills), companies: tidy(search.companies) } };
     const { error } = await createClient().from("settings")
       .update({ config: clean, apply_mode: mode, min_alert_score: minAlert, updated_at: new Date().toISOString() }).eq("id", 1);
     if (error) { setErr(error.message); setState("idle"); return; }
@@ -66,146 +55,92 @@ export function SettingsForm({ initial, status }: { initial: Settings; status: {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-6">
-        <Panel className="p-5 md:p-6">
-          <PanelTitle aside={<span className="text-xs text-faint">{js.length} searches, 1 request each per day</span>}>Google Jobs searches</PanelTitle>
-          <p className="-mt-2 mb-4 text-sm text-muted">Covers LinkedIn, Indeed, Bayt, Glassdoor and company career sites. Write each like a Google search.</p>
-          <ul className="space-y-2">
-            {js.map((q, i) => (
-              <li key={i} className="flex flex-col gap-2 sm:flex-row">
-                <input className="field" value={q.q} placeholder="e.g. lean engineer jobs in Muscat, Oman"
-                  onChange={(e) => setJs(js.map((x, k) => (k === i ? { ...x, q: e.target.value } : x)))} aria-label="Search" />
-                <div className="flex gap-2">
-                  <select className="field sm:w-56" value={q.country} onChange={(e) => setJs(js.map((x, k) => (k === i ? { ...x, country: e.target.value } : x)))} aria-label="Region">
-                    {COUNTRIES.map((c) => <option key={c.v} value={c.v}>{c.l}</option>)}
-                  </select>
-                  <RemoveBtn onClick={() => setJs(js.filter((_, k) => k !== i))} />
-                </div>
-              </li>
-            ))}
-          </ul>
-          <AddBtn onClick={() => setJs([...js, { q: "", country: "ae" }])}>Add search</AddBtn>
+        <Panel strong className="p-5 md:p-6">
+          <PanelTitle aside={<span className="rounded-full bg-[var(--glass)] px-3 py-1 text-xs font-medium text-muted">One search for every source</span>}>
+            What you&apos;re looking for
+          </PanelTitle>
+          {fresh && (
+            <p className="-mt-1 mb-4 rounded-2xl bg-[color-mix(in_srgb,var(--c-yellow)_12%,transparent)] px-4 py-3 text-sm">
+              Filled in from your old per-source searches. Check it and press <b>Save settings</b>: from then on every source uses only this.
+            </p>
+          )}
+          <Picker icon={<Briefcase size={16} />} label="Roles / designations" values={search.roles} suggestions={ROLE_SUGGESTIONS}
+            placeholder="e.g. Process Engineer" onChange={(roles) => setSearch((x) => ({ ...x, roles }))} />
+          <Picker icon={<Wrench size={16} />} label="Skills" values={search.skills} suggestions={[...new Set([...suggest.skills, ...SKILL_SUGGESTIONS])]}
+            placeholder="e.g. Kaizen" onChange={(skills) => setSearch((x) => ({ ...x, skills }))} />
+          <Picker icon={<Building2 size={16} />} label="Companies" values={search.companies} suggestions={suggest.companies}
+            placeholder="e.g. Bosch" onChange={(companies) => setSearch((x) => ({ ...x, companies }))}
+            hint="Searched by name, and their postings are always kept, whatever the title." />
         </Panel>
 
         <Panel className="p-5 md:p-6">
-          <PanelTitle>Adzuna searches (India)</PanelTitle>
-          <ul className="space-y-2">
-            {az.map((q, i) => (
-              <li key={i} className="flex flex-col gap-2 sm:flex-row">
-                <input className="field" value={q.what} placeholder="Keywords" aria-label="Keywords"
-                  onChange={(e) => setAz(az.map((x, k) => (k === i ? { ...x, what: e.target.value } : x)))} />
-                <div className="flex gap-2">
-                  <input className="field sm:w-40" value={q.where ?? ""} placeholder="City (optional)" aria-label="City"
-                    onChange={(e) => setAz(az.map((x, k) => (k === i ? { ...x, where: e.target.value } : x)))} />
-                  <RemoveBtn onClick={() => setAz(az.filter((_, k) => k !== i))} />
-                </div>
-              </li>
-            ))}
-          </ul>
-          <AddBtn onClick={() => setAz([...az, { what: "", country: "in" }])}>Add search</AddBtn>
+          <PanelTitle aside={<span className="text-xs text-faint">{search.locations.length} selected</span>}>Where</PanelTitle>
+          <Locations value={search.locations} onChange={(locations) => setSearch((x) => ({ ...x, locations }))} />
         </Panel>
 
         <Panel className="p-5 md:p-6">
-          <PanelTitle aside={
-            <label className="flex items-center gap-2 text-sm text-muted">
-              <input type="checkbox" className="accent-[var(--lagoon)]" checked={jsp.enabled !== false} onChange={(e) => setJsp({ enabled: e.target.checked })} /> On
-            </label>}>Indeed, LinkedIn &amp; Bayt</PanelTitle>
-          <p className="-mt-2 mb-4 text-sm text-muted">
-            Free. Every keyword is searched in every country once a day ({jspKw.filter((k) => k.trim()).length * jspLoc.length} searches,
-            up to {jspKw.filter((k) => k.trim()).length * jspLoc.length * (jsp.results_per_search ?? 40) * jspSites.length} postings a day before filtering).
-          </p>
-          <p className="mb-2 text-sm text-muted">Job boards</p>
-          <div className="mb-4 flex flex-wrap gap-2">
-            {JS_SITES.map((st) => {
-              const on = jspSites.includes(st.v);
-              return (
-                <button key={st.v} type="button" aria-pressed={on}
-                  onClick={() => setJsp({ sites: on ? jspSites.filter((x) => x !== st.v) : [...jspSites, st.v] })}
-                  className={cn("rounded-full border px-3 py-1.5 text-sm", on ? "border-[var(--lagoon)] bg-[var(--glass-strong)] text-ink" : "border-[var(--stroke)] text-muted")}>
-                  {st.l}
-                </button>
-              );
-            })}
+          <PanelTitle>Sources</PanelTitle>
+          <div className="flex flex-wrap gap-2">
+            {SOURCES.map((src) => (
+              <button key={src.k} type="button" aria-pressed={on(src.k)} onClick={() => toggleSource(src.k)} title={src.d}
+                className={cn("inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-colors",
+                  on(src.k) ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted hover:text-ink")}>
+                {on(src.k) && <Check size={14} />}{src.l}
+              </button>
+            ))}
           </div>
-          <p className="mb-2 text-sm text-muted">Countries</p>
-          <div className="mb-4 flex flex-wrap gap-2">
-            {JS_LOCS.map((lc) => {
-              const on = jspLoc.some((x) => x.country === lc.country);
-              return (
-                <button key={lc.country} type="button" aria-pressed={on}
-                  onClick={() => setJsp({ locations: on ? jspLoc.filter((x) => x.country !== lc.country) : [...jspLoc, lc] })}
-                  className={cn("rounded-full border px-3 py-1.5 text-sm", on ? "border-[var(--lagoon)] bg-[var(--glass-strong)] text-ink" : "border-[var(--stroke)] text-muted")}>
-                  {lc.label}
-                </button>
-              );
-            })}
-          </div>
-          <p className="mb-2 text-sm text-muted">Keywords</p>
-          <ul className="space-y-2">
-            {jspKw.map((k, i) => (
-              <li key={i} className="flex gap-2">
-                <input className="field" value={k} placeholder="e.g. continuous improvement" aria-label="Keyword"
-                  onChange={(e) => setJsp({ keywords: jspKw.map((x, j) => (j === i ? e.target.value : x)) })} />
-                <RemoveBtn onClick={() => setJsp({ keywords: jspKw.filter((_, j) => j !== i) })} />
-              </li>
+          <label className="mt-5 flex flex-wrap items-center gap-3 text-sm text-muted">
+            Posted within
+            {[1, 3, 7].map((d) => (
+              <button key={d} type="button" onClick={() => setSearch((x) => ({ ...x, posted_days: d }))} aria-pressed={days === d}
+                className={cn("rounded-full px-3.5 py-1.5 font-medium", days === d ? "bg-[var(--btn2-bg)] text-[var(--btn2-fg)]" : "bg-[var(--glass)]")}>
+                {d === 1 ? "1 day" : `${d} days`}
+              </button>
             ))}
-          </ul>
-          <AddBtn onClick={() => setJsp({ keywords: [...jspKw, ""] })}>Add keyword</AddBtn>
-          <p className="mt-3 text-xs text-faint">Glassdoor often blocks automated searches; leave it off unless the others aren&apos;t enough.</p>
-        </Panel>
-
-        <Panel className="p-5 md:p-6">
-          <PanelTitle aside={
-            <label className="flex items-center gap-2 text-sm text-muted">
-              <input type="checkbox" className="accent-[var(--lagoon)]" checked={nk.enabled !== false} onChange={(e) => setNk({ enabled: e.target.checked })} /> On
-            </label>}>Naukri searches</PanelTitle>
-          <p className="-mt-2 mb-4 text-sm text-muted">
-            Each keyword is searched once a day through Apify. Use precise role names; broad words like “5S” bring junk.
-            Leave the city empty for all of India.
-          </p>
-          <ul className="space-y-2">
-            {nq.map((q, i) => (
-              <li key={i} className="flex flex-col gap-2 sm:flex-row">
-                <input className="field" value={q.keywords} placeholder="e.g. Operational Excellence" aria-label="Naukri keywords"
-                  onChange={(e) => setNk({ queries: nq.map((x, k) => (k === i ? { ...x, keywords: e.target.value } : x)) })} />
-                <div className="flex gap-2">
-                  <input className="field sm:w-40" value={q.location ?? ""} placeholder="City (optional)" aria-label="City"
-                    onChange={(e) => setNk({ queries: nq.map((x, k) => (k === i ? { ...x, location: e.target.value } : x)) })} />
-                  <RemoveBtn onClick={() => setNk({ queries: nq.filter((_, k) => k !== i) })} />
-                </div>
-              </li>
-            ))}
-          </ul>
-          <AddBtn onClick={() => setNk({ queries: [...nq, { keywords: "" }] })}>Add keyword</AddBtn>
-          <div className="mt-5 grid gap-4 sm:grid-cols-3">
-            <label className="block text-sm text-muted">Jobs per keyword
-              <input type="number" min={5} max={100} className="field mt-1.5" value={nk.max_jobs ?? 25}
-                onChange={(e) => setNk({ max_jobs: Math.max(5, Math.min(100, Number(e.target.value) || 25)) })} />
-            </label>
-            <label className="block text-sm text-muted">Your experience (years)
-              <input type="number" min={0} max={30} className="field mt-1.5" value={nk.experience ?? ""} placeholder="Any"
-                onChange={(e) => setNk({ experience: e.target.value === "" ? null : Number(e.target.value) })} />
-            </label>
-            <label className="block text-sm text-muted">Posted within
-              <select className="field mt-1.5" value={nk.freshness ?? 1} onChange={(e) => setNk({ freshness: Number(e.target.value) })}>
-                {[1, 3, 7].map((d) => <option key={d} value={d}>{d === 1 ? "1 day" : `${d} days`}</option>)}
-              </select>
-            </label>
-          </div>
-          <p className={cn("mt-3 text-xs", nkCost > 4.5 ? "text-amber" : "text-faint")}>
-            Up to ~${nkCost.toFixed(2)} a month of the free $5 Apify credit. Searches pause automatically at 90%.
-            {nq.length > 8 && " More than 8 keywords: some share a time slot."}
-          </p>
-        </Panel>
-
-        <Panel className="p-5 md:p-6">
-          <PanelTitle>Filters</PanelTitle>
-          <label className="block">
-            <span className="text-sm text-muted">Hide roles asking for more than {f.max_experience_years ?? 3} years of experience</span>
-            <input type="range" min={0} max={10} value={f.max_experience_years ?? 3} className="mt-2 w-full"
-              onChange={(e) => setF({ max_experience_years: Number(e.target.value) })} />
           </label>
-          <TagEditor label="Keep roles whose title mentions" tags={f.title_include ?? []} onChange={(t) => setF({ title_include: t })} />
-          <TagEditor label="Always skip titles containing" tags={f.title_exclude ?? []} onChange={(t) => setF({ title_exclude: t })} tone="rose" />
+          <ul className="mt-5 grid gap-2 text-sm sm:grid-cols-2">
+            <Cov name="Google Jobs" c={cov.jsearch} off={!on("jsearch")} />
+            <Cov name="LinkedIn · Indeed" c={cov.jobspy} off={!on("linkedin") && !on("indeed") && !on("glassdoor") && !on("bayt")} />
+            <Cov name="Naukri" c={cov.naukri} off={!on("naukri")} india />
+            <Cov name="Adzuna" c={cov.adzuna} off={!on("adzuna")} india />
+          </ul>
+          <p className="mt-3 text-xs text-faint">
+            Each role, skill or company is searched in each location. Sources with a limit search a fixed number a day and take turns,
+            so a long list is still fully covered in a few days. Adzuna and Naukri only cover India.
+          </p>
+        </Panel>
+
+        <Panel className="p-5 md:p-6">
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center justify-between">
+              <span className="font-display text-[19px] md:text-[21px]">Advanced</span>
+              <ChevronDown size={18} className="text-muted transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-4 space-y-5">
+              <label className="block">
+                <span className="text-sm text-muted">Hide roles asking for more than {f.max_experience_years ?? 3} years of experience</span>
+                <input type="range" min={0} max={15} value={f.max_experience_years ?? 3} className="mt-2 w-full"
+                  onChange={(e) => setF({ max_experience_years: Number(e.target.value) })} />
+              </label>
+              <TagEditor label="Always skip titles containing" tags={f.title_exclude ?? []} onChange={(t) => setF({ title_exclude: t })} tone="rose" />
+              <TagEditor label="Also keep titles that mention (besides your roles and skills)" tags={f.title_include ?? []} onChange={(t) => setF({ title_include: t })} />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Num label="Google Jobs searches a day" hint="Each uses 1 RapidAPI request" value={cfg.jsearch?.daily ?? DEFAULT_BUDGET.jsearch} min={1} max={30}
+                  onChange={(v) => setPart("jsearch", { daily: v })} />
+                <Num label="LinkedIn · Indeed searches a day" hint="Free; more = longer scans" value={cfg.jobspy?.daily ?? DEFAULT_BUDGET.jobspy} min={8} max={120}
+                  onChange={(v) => setPart("jobspy", { daily: v })} />
+                <Num label="Naukri searches a day" hint={`~$${((cfg.naukri?.daily ?? 6) * (cfg.naukri?.max_jobs ?? 25) * 30 * 0.0008).toFixed(2)} of $5 Apify credit a month`}
+                  value={cfg.naukri?.daily ?? DEFAULT_BUDGET.naukri} min={1} max={20} onChange={(v) => setPart("naukri", { daily: v })} />
+                <Num label="Naukri jobs per search" value={cfg.naukri?.max_jobs ?? 25} min={5} max={100} onChange={(v) => setPart("naukri", { max_jobs: v })} />
+                <Num label="Adzuna searches per scan" hint="8 scans a day; free limit 250 calls a day" value={cfg.adzuna?.daily ?? DEFAULT_BUDGET.adzuna} min={1} max={25}
+                  onChange={(v) => setPart("adzuna", { daily: v })} />
+                <label className="block text-sm text-muted">Your experience on Naukri (years)
+                  <input type="number" min={0} max={30} className="field mt-1.5" value={cfg.naukri?.experience ?? ""} placeholder="Any"
+                    onChange={(e) => setPart("naukri", { experience: e.target.value === "" ? null : Number(e.target.value) })} />
+                </label>
+              </div>
+            </div>
+          </details>
         </Panel>
       </div>
 
@@ -312,19 +247,110 @@ function TagEditor({ label, tags, onChange, tone }: { label: string; tags: strin
   );
 }
 
-function RemoveBtn({ onClick }: { onClick: () => void }) {
+
+const tidy = (xs: string[]) => [...new Map(xs.map((x) => [x.trim().toLowerCase(), x.trim()])).values()].filter(Boolean);
+
+function Picker({ icon, label, values, suggestions, onChange, placeholder, hint }: {
+  icon: React.ReactNode; label: string; values: string[]; suggestions: string[]; onChange: (v: string[]) => void; placeholder: string; hint?: string;
+}) {
+  const [v, setV] = useState("");
+  const has = (t: string) => values.some((x) => x.toLowerCase() === t.toLowerCase());
+  const add = (t: string) => { t = t.trim(); if (t && !has(t)) onChange([...values, t]); setV(""); };
+  const left = suggestions.filter((t) => !has(t) && (!v || t.toLowerCase().includes(v.toLowerCase()))).slice(0, 10);
   return (
-    <button type="button" onClick={onClick} aria-label="Remove search"
-      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-[var(--glass-strong)] hover:text-rose">
-      <Trash2 size={17} />
-    </button>
+    <div className="mt-5 first-of-type:mt-0">
+      <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--glass)]">{icon}</span>{label}
+        <span className="font-normal text-faint">{values.length || ""}</span></p>
+      <div className="flex flex-wrap gap-1.5">
+        {values.map((t) => (
+          <span key={t} className="inline-flex items-center gap-1 rounded-full bg-[var(--c-yellow)] py-1.5 pl-3.5 pr-1.5 text-sm font-medium text-[var(--c-ink)]">
+            {t}
+            <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(values.filter((x) => x !== t))} className="rounded-full p-0.5 hover:bg-black/10"><X size={14} /></button>
+          </span>
+        ))}
+      </div>
+      <input className="field mt-2" value={v} onChange={(e) => setV(e.target.value)} placeholder={`${placeholder}, then Enter`}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(v); } }} aria-label={label} />
+      {left.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {left.map((t) => (
+            <button key={t} type="button" onClick={() => add(t)}
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--glass)] px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:text-ink">
+              <Plus size={12} />{t}
+            </button>
+          ))}
+        </div>
+      )}
+      {hint && <p className="mt-2 text-xs text-faint">{hint}</p>}
+    </div>
   );
 }
 
-function AddBtn({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+function Locations({ value, onChange }: { value: Loc[]; onChange: (v: Loc[]) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const has = (country: string, city: string) => value.some((l) => l.country === country && l.city === city);
+  const toggle = (country: string, city: string) =>
+    onChange(has(country, city) ? value.filter((l) => !(l.country === country && l.city === city)) : [...value, { country, city }]);
   return (
-    <button type="button" onClick={onClick} className={cn(btn.base, btn.ghost, "mt-3")}>
-      <Plus size={16} /> {children}
-    </button>
+    <div className="space-y-2">
+      {LOCATION_GROUPS.map((g) => {
+        const cities = value.filter((l) => l.country === g.country && l.city).length;
+        const whole = has(g.country, "");
+        const expanded = open === g.country || cities > 0;
+        return (
+          <div key={g.country} className="rounded-[22px] bg-[var(--glass)] p-2">
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => toggle(g.country, "")} aria-pressed={whole}
+                className={cn("inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-colors",
+                  whole ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--surface)] text-ink hover:bg-[var(--glass-strong)]")}>
+                <MapPin size={14} />{whole ? `All of ${g.country}` : g.country}
+              </button>
+              <button type="button" onClick={() => setOpen(open === g.country ? null : g.country)}
+                className="ml-auto inline-flex items-center gap-1 rounded-full px-3 py-2 text-xs font-medium text-muted hover:text-ink">
+                {cities ? `${cities} cit${cities === 1 ? "y" : "ies"}` : "Pick cities"}
+                <ChevronDown size={14} className={cn("transition-transform", expanded && "rotate-180")} />
+              </button>
+            </div>
+            {expanded && (
+              <div className="flex flex-wrap gap-1.5 px-1 pb-1 pt-2">
+                {g.cities.map((c) => (
+                  <button key={c} type="button" onClick={() => toggle(g.country, c)} aria-pressed={has(g.country, c)}
+                    className={cn("rounded-full px-3 py-1.5 text-sm transition-colors",
+                      has(g.country, c) ? "bg-[var(--btn2-bg)] font-medium text-[var(--btn2-fg)]" : "bg-[var(--surface)] text-muted hover:text-ink")}>
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <p className="text-xs text-faint">Pick a whole country, specific cities, or both. Every role, skill and company is searched in each one.</p>
+    </div>
+  );
+}
+
+function Cov({ name, c, off, india }: { name: string; c: { searches: number; perDay: number; days: number }; off: boolean; india?: boolean }) {
+  return (
+    <li className={cn("flex items-center gap-3 rounded-2xl bg-[var(--glass)] px-3.5 py-2.5", off && "opacity-50")}>
+      <Radio size={16} className={off ? "text-faint" : "text-lagoon"} />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{name}</span>
+        <span className="block text-xs text-muted">
+          {off ? "Off" : !c.searches ? (india ? "Add an Indian location to use it" : "Add roles and locations")
+            : `${c.perDay} of ${c.searches} searches a day${c.days > 1 ? ` · all covered every ${c.days} days` : ""}`}
+        </span>
+      </span>
+    </li>
+  );
+}
+
+function Num({ label, hint, value, min, max, onChange }: { label: string; hint?: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  return (
+    <label className="block text-sm text-muted">{label}
+      <input type="number" min={min} max={max} className="field mt-1.5" value={value}
+        onChange={(e) => onChange(Math.max(min, Math.min(max, Number(e.target.value) || min)))} />
+      {hint && <span className="mt-1 block text-xs text-faint">{hint}</span>}
+    </label>
   );
 }

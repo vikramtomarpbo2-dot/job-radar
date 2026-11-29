@@ -1,3 +1,4 @@
+import { SquareKanban } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/ui";
 import { Board, type BoardJob } from "./board";
@@ -17,7 +18,7 @@ export default async function TrackerPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader emoji="🗂️" tone="orange" title="Tracker"
+      <PageHeader icon={<SquareKanban size={22} />} title="Tracker"
         sub={applied ? `${applied} applications, ${interviews} reached interview (${rate}%). Drag cards between columns.` : "Save a job or mark one as applied to start your pipeline."} />
       {/* eslint-disable-next-line react-hooks/purity -- server component, rendered per request */}
       <Board initial={jobs} now={Date.now()} />

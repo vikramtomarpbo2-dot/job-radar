@@ -1,23 +1,70 @@
 {
   "id": "/",
-  "name": "Job Finder",
-  "short_name": "Job Finder",
+  "name": "Vikram’s Job Search",
+  "short_name": "Vikram’s Jobs",
   "description": "Every new opening, scored by AI against your CV.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#fff6ea",
-  "theme_color": "#fff6ea",
+  "background_color": "#15170f",
+  "theme_color": "#15170f",
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
   ],
   "shortcuts": [
-    { "name": "New jobs", "url": "/jobs?status=new&sort=new", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Tracker", "url": "/tracker", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Insights", "url": "/insights", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+    {
+      "name": "New jobs",
+      "url": "/jobs?status=new&sort=new",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Tracker",
+      "url": "/tracker",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Insights",
+      "url": "/insights",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }

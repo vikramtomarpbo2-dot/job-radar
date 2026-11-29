@@ -1,7 +1,10 @@
+import { SlidersHorizontal, Gauge, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import type { Settings, Watch } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
-import { PageHeader } from "@/components/ui";
+import Link from "next/link";
+import { PageHeader, btn } from "@/components/ui";
+import { cn } from "@/lib/format";
 import { SettingsForm } from "./settings-form";
 import { PasswordForm } from "./password-form";
 import { Watchlist } from "./watchlist";
@@ -17,13 +20,19 @@ export default async function SettingsPage() {
     supabase.from("watchlist").select("*").order("created_at", { ascending: false }),
   ]);
   const cfg = ((data?.config as { apply?: ApplyCfg } | null)?.apply ?? {}) as ApplyCfg;
-  const [eligible, used, { data: waitRows }, { data: contacts }] = await Promise.all([
+  const [eligible, used, { data: waitRows }, { data: contacts }, { data: prof }, { data: topCo }] = await Promise.all([
     eligibleJobs(supabase, cfg),
     usedToday(supabase),
     supabase.from("outbox").select("job_id,to_email,state,jobs(title,company)").in("state", ["draft", "approved"])
       .order("created_at", { ascending: false }).limit(20),
     supabase.from("contacts").select("company,email,position,checked_at").order("checked_at", { ascending: false }).limit(500),
+    supabase.from("profile").select("skills").eq("id", 1).maybeSingle(),
+    supabase.from("jobs").select("company").gte("ai_score", 70).neq("company", "").limit(500),
   ]);
+  const coCount = new Map<string, number>();
+  for (const r of topCo ?? []) coCount.set(r.company, (coCount.get(r.company) ?? 0) + 1);
+  const suggest = { skills: ((prof?.skills as string[] | null) ?? []).slice(0, 12),
+    companies: [...coCount.entries()].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([c]) => c) };
   const waiting: Waiting[] = (waitRows ?? []).map((w) => {
     const j = (Array.isArray(w.jobs) ? w.jobs[0] : w.jobs) as { title: string; company: string } | null;
     return { job_id: w.job_id, to_email: w.to_email, state: w.state, title: j?.title ?? "Job", company: j?.company ?? "" };
@@ -37,9 +46,13 @@ export default async function SettingsPage() {
   };
   return (
     <div className="space-y-5">
-      <PageHeader emoji="⚙️" tone="yellow" title="Settings"
-        sub="What to search for, how to apply and when to alert you. Changes apply from the next scan." />
-      <SettingsForm initial={data as Settings} status={status} />
+      <PageHeader icon={<SlidersHorizontal size={22} />} title="Settings"
+        sub="What to search for, where, how to apply and when to alert you. Changes apply from the next scan."
+        aside={<div className="flex gap-2">
+          <Link href="/usage" className={cn(btn.base, btn.soft, "py-2 text-sm")}><Gauge size={15} /> Usage & limits</Link>
+          <Link href="/profile" className={cn(btn.base, btn.soft, "py-2 text-sm lg:hidden")}><UserRound size={15} /> Profile</Link>
+        </div>} />
+      <SettingsForm initial={data as Settings} status={status} suggest={suggest} />
       <AutoApply mode={(data as Settings).apply_mode} eligible={eligible.length} used={used} cap={cfg.daily_cap ?? 5}
         minScore={cfg.min_score ?? 80} waiting={waiting} finder={finder} aiReady={status.ai} />
       <Watchlist initial={(watch ?? []) as Watch[]} />

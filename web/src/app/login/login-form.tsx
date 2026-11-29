@@ -7,7 +7,7 @@ import { btn, PillButtonInner } from "@/components/ui";
 import { cn } from "@/lib/format";
 
 const ERRORS: Record<string, string> = {
-  "not-owner": "That email doesn't have access to this Job Finder.",
+  "not-owner": "That email doesn't have access to Vikram’s Job Search.",
   "link-expired": "That sign-in link expired. Sign in with your password instead.",
 };
 
@@ -71,7 +71,7 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="glass-strong max-w-[440px] rounded-[28px] p-5 md:p-6">
+    <form onSubmit={submit} className="glass-strong max-w-[440px] rounded-[30px] p-5 md:p-6">
       <button type="button" onClick={withGoogle} disabled={google}
         className={cn(btn.base, btn.ghost, "w-full rounded-[16px] py-3 text-[15px]")}>
         {google ? <LoaderCircle size={18} className="animate-spin" /> : <GoogleG />}
@@ -100,7 +100,7 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
 
       {error && <p className="mt-3 text-sm text-rose" role="alert">{error}</p>}
       <button type="submit" disabled={busy} className={cn(btn.pill, "mt-6 w-full")}>
-        <PillButtonInner icon={busy ? <LoaderCircle size={18} className="animate-spin" /> : <LogIn size={18} />}>Sign in 👋</PillButtonInner>
+        <PillButtonInner icon={busy ? <LoaderCircle size={18} className="animate-spin" /> : <LogIn size={18} />}>Sign in</PillButtonInner>
       </button>
     </form>
   );

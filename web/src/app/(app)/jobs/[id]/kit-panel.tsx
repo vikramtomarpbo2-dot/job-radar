@@ -104,14 +104,14 @@ export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab
   return (
     <Panel strong className="p-5 md:p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 font-display text-[26px] leading-tight"><span aria-hidden="true">🧰</span> Apply kit</h2>
-        <Link href={`/jobs/${jobId}/interview`} className={cn(btn.base, btn.ghost, "py-2 text-sm")}><Mic size={15} /> Mock interview</Link>
+        <h2 className="font-display text-[22px] leading-tight">Apply kit</h2>
+        <Link href={`/jobs/${jobId}/interview`} className={cn(btn.base, btn.soft, "py-2 text-sm")}><Mic size={15} /> Mock interview</Link>
       </div>
-      <div role="tablist" aria-label="Apply kit" className="mb-5 flex gap-1 overflow-x-auto scroll-thin rounded-full border-2 border-[var(--edge)] bg-[var(--glass)] p-1">
+      <div role="tablist" aria-label="Apply kit" className="mb-5 flex gap-1 overflow-x-auto scroll-thin rounded-full bg-[var(--glass)] p-1">
         {TABS.map((t) => (
           <button key={t.k} role="tab" aria-selected={tab === t.k} onClick={() => { setTab(t.k); setErr(""); }}
-            className={cn("shrink-0 rounded-full border-2 px-3.5 py-1.5 text-sm font-semibold transition-[background-color,transform] duration-200",
-              tab === t.k ? "border-[var(--c-ink)] bg-[var(--c-yellow)] text-[var(--c-ink)]" : "border-transparent text-muted hover:text-ink")}>
+            className={cn("shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200",
+              tab === t.k ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "text-muted hover:text-ink")}>
             {t.l}
           </button>
         ))}
@@ -184,7 +184,7 @@ export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab
               <ul className="space-y-2">
                 {kit.cv_bullets.map((b) => (
                   <li key={b} className="glass-flat flex gap-3 rounded-2xl p-3">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-lagoon" />
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--lagoon)]" />
                     <span className="flex-1 leading-relaxed">{b}</span>
                     <CopyButton text={b} />
                   </li>

@@ -39,7 +39,7 @@ export function Bell({ initial }: { initial: BellData }) {
       newest.current = data[0].found_at;
       try {
         if (alertsOn() && document.hidden) {
-          const n = new Notification(`${fresh.length} new job${fresh.length === 1 ? "" : "s"} on Job Finder`, {
+          const n = new Notification(`${fresh.length} new job${fresh.length === 1 ? "" : "s"} on Vikram’s Job Search`, {
             body: fresh.slice(0, 3).map((j) => `${j.title}${j.company ? ` · ${j.company}` : ""}`).join("\n"), icon: "/icon.svg", tag: "jf-new",
           });
           n.onclick = () => { window.focus(); n.close(); };
@@ -91,11 +91,11 @@ export function Bell({ initial }: { initial: BellData }) {
   return (
     <div ref={box} className="relative">
       <button onClick={toggle} aria-label={unseen ? `${unseen} new jobs` : "Notifications"} aria-expanded={open} aria-haspopup="dialog"
-        className={cn("relative inline-flex h-10 w-10 items-center justify-center rounded-full border-2 transition-[transform,background-color,border-color] duration-200 hover:-rotate-6 hover:border-[var(--edge)] hover:bg-surface hover:text-ink",
-          open ? "border-[var(--edge)] bg-surface text-ink" : "border-transparent text-muted")}>
+        className={cn("relative inline-flex h-11 w-11 items-center justify-center rounded-full text-ink transition-[background-color,transform] duration-150 active:scale-95",
+          open ? "bg-[var(--glass-strong)]" : "bg-[var(--glass)] hover:bg-[var(--glass-strong)]")}>
         <Icon size={18} className={unseen > 0 ? "bell-ring" : undefined} />
         {unseen > 0 && (
-          <span className="absolute -right-1 -top-1 min-w-[20px] rounded-full border-[1.5px] border-[var(--c-ink)] bg-[var(--c-yellow)] px-1 text-center text-[10px] font-bold leading-[17px] tabular text-[var(--c-ink)]">
+          <span className="absolute -right-0.5 -top-0.5 min-w-[19px] rounded-full bg-[var(--c-yellow)] px-1 text-center text-[10px] font-bold leading-[19px] tabular text-[var(--c-ink)] ring-2 ring-[var(--bg)]">
             {unseen > 99 ? "99+" : unseen}
           </span>
         )}
@@ -105,7 +105,7 @@ export function Bell({ initial }: { initial: BellData }) {
         <div role="dialog" aria-label="New jobs"
           className="glass-strong pop-in fixed inset-x-3 top-[72px] z-50 overflow-hidden rounded-[24px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[390px]">
           <div className="flex items-center justify-between gap-3 border-b border-[var(--stroke)] px-4 py-3">
-            <p className="font-display text-[22px] leading-none">New jobs 🔔</p>
+            <p className="font-display text-[19px] leading-none">New jobs</p>
             {freshCount > 0
               ? <span className="text-xs text-muted">{freshCount}{freshCount === 15 ? "+" : ""} since you last looked</span>
               : <span className="flex items-center gap-1.5 text-xs text-muted"><CheckCheck size={14} className="text-good" /> All caught up</span>}
@@ -117,8 +117,8 @@ export function Bell({ initial }: { initial: BellData }) {
                 <li key={j.id}>
                   <Link href={`/jobs/${j.id}`} onClick={() => setOpen(false)}
                     className={cn("flex items-center gap-3 rounded-2xl px-2.5 py-2.5 transition-colors hover:bg-[var(--glass-hover)]", fresh && "bg-[var(--glass)]")}>
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] border-2 text-[13px] font-bold tabular"
-                      style={{ borderColor: scoreTone(j.ai_score), color: scoreTone(j.ai_score), background: `color-mix(in srgb, ${scoreTone(j.ai_score)} 12%, var(--surface))` }}>{j.ai_score ?? "–"}</span>
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[13px] font-semibold tabular"
+                      style={{ color: scoreTone(j.ai_score), background: `color-mix(in srgb, ${scoreTone(j.ai_score)} 14%, transparent)` }}>{j.ai_score ?? "–"}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{j.title}</span>
                       <span className="flex items-center gap-1 truncate text-xs text-muted">
@@ -128,7 +128,7 @@ export function Bell({ initial }: { initial: BellData }) {
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
                       <span className="text-[11px] text-faint" suppressHydrationWarning>{timeAgo(j.found_at)}</span>
-                      {fresh && <span className="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--c-ink)] bg-[var(--c-yellow)]" aria-label="New" />}
+                      {fresh && <span className="h-2 w-2 rounded-full bg-[var(--c-yellow)]" aria-label="New" />}
                     </span>
                   </Link>
                 </li>
@@ -140,8 +140,8 @@ export function Bell({ initial }: { initial: BellData }) {
             <Link href="/jobs?status=new&sort=new" onClick={() => setOpen(false)} className="font-semibold text-lagoon hover:underline">See all new jobs →</Link>
             <button onClick={toggleAlerts} className="flex items-center gap-2 text-muted hover:text-ink" role="switch" aria-checked={alerts}>
               Desktop alerts
-              <span className={cn("relative h-5 w-9 rounded-full border-[1.5px] border-[var(--edge)] transition-colors", alerts ? "bg-lagoon" : "bg-[var(--track)]")}>
-                <span className={cn("absolute top-[1px] h-3.5 w-3.5 rounded-full border-[1.5px] border-[var(--edge)] bg-white transition-all duration-300 ease-[cubic-bezier(.34,1.56,.64,1)]", alerts ? "left-[17px]" : "left-[1px]")} />
+              <span className={cn("relative h-5 w-9 rounded-full transition-colors", alerts ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
+                <span className={cn("absolute top-0.5 h-4 w-4 rounded-full transition-all duration-200", alerts ? "left-[18px] bg-[var(--c-ink)]" : "left-0.5 bg-[var(--muted)]")} />
               </span>
             </button>
           </div>

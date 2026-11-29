@@ -1,4 +1,4 @@
-"""Job Finder scanner: fetch jobs → filter → dedupe → AI score → save → Telegram / WhatsApp.
+"""Vikram’s Job Search scanner: fetch jobs → filter → dedupe → AI score → save → Telegram / WhatsApp.
 
 python main.py                      # normal run (saves + sends)
 python main.py --mode dry-run       # print digest, send nothing, save nothing
@@ -13,7 +13,7 @@ SCAN picks how much to fetch (set by the workflow schedule):
 Naukri keywords and Indeed/LinkedIn/Bayt searches are spread over the eight 3-hour slots so each runs once a day.
   quick    every other hour: Gmail alerts + watchlist only
 Hourly scans message you only when they find new jobs; between 23:00 and 07:00 Oman they arrive silently.
-With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile/watchlist come from the Job Finder app and jobs are
+With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile/watchlist come from the Vikram’s Job Search app and jobs are
 saved there; without them it falls back to config.yaml + seen.json/jobs.csv.
 """
 import argparse
@@ -23,13 +23,15 @@ import json
 import logging
 import os
 import pathlib
+import math
 import sys
+import time
 from collections import Counter
 
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, contacts, db, mailer, process, sources, telegram, whatsapp
+from radar import ai, contacts, db, mailer, plan, process, sources, telegram, usage, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -112,7 +114,7 @@ def morning_extras(now: dt.datetime):
             strong = db.count(f"found_at=gte.{week}&ai_score=gte.75")
             src = Counter(r["source"] for r in db.rows(f"jobs?select=source&found_at=gte.{week}&limit=1000"))
             top = ", ".join(f"{k} {v}" for k, v in src.most_common(3)) or "none"
-            text = (f"📊 <b>Your week in Job Finder</b>\n"
+            text = (f"📊 <b>Your week in Vikram’s Job Search</b>\n"
                     f"New roles: <b>{found}</b> ({strong} strong matches)\nApplications sent: <b>{applied}</b>\n"
                     f"Moved to interview: <b>{interviews}</b>\nTop sources: {telegram._e(top)}")
             if app:
@@ -121,6 +123,9 @@ def morning_extras(now: dt.datetime):
         except RuntimeError as ex:
             log.warning("Weekly report failed: %s", ex)
     return msgs
+
+
+T0 = time.monotonic()
 
 
 def main():
@@ -148,18 +153,23 @@ def main():
                 cfg, min_alert = row["config"], row.get("min_alert_score") or 0
                 apply_mode = row.get("apply_mode") or "approve"
             profile = db.get_profile()
-            log.info("Using settings and profile from Job Finder")
+            log.info("Using settings and profile from Vikram’s Job Search")
         except RuntimeError as ex:
             sources.ERRORS.append(f"Database: {ex}")
             log.error("%s (falling back to config.yaml)", ex)
             use_db = False
     if not cfg:
         cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    if plan.enabled(cfg):  # one universal search (roles/skills/companies x locations) drives every source
+        day_index = oman.date().toordinal()
+        cfg = plan.build(cfg, day_index, day_index * 8 + now.hour // 3)
+        log.info("Universal search: %s", ", ".join(f"{k} {v['per_day']}/{v['searches']} a day"
+                                                    for k, v in plan.coverage(cfg).items()))
 
     if args.mode == "test-telegram":
-        telegram.send(["✅ Job Finder is connected. Your daily digest will arrive here."])
+        telegram.send(["✅ Vikram’s Job Search is connected. Your daily digest will arrive here."])
         if whatsapp.enabled():
-            whatsapp.send("✅ Job Finder is connected. Your daily digest will arrive here.")
+            whatsapp.send("✅ Vikram’s Job Search is connected. Your daily digest will arrive here.")
         return
     if args.mode == "debug-gmail":
         sources.debug_gmail(cfg.get("gmail", {}))
@@ -217,7 +227,7 @@ def main():
     if use_db:
         try:
             db.insert_jobs([j.to_row() for j in new])
-            log.info("Saved %d jobs to Job Finder", len(new))
+            log.info("Saved %d jobs to Vikram’s Job Search", len(new))
         except RuntimeError as ex:
             sources.ERRORS.append(f"Database: {ex}")
             log.error("%s", ex)
@@ -261,6 +271,9 @@ def main():
         scored += ai.score_backlog(profile, db, budget_s=180 if big else 300)
 
     if use_db:
+        if os.getenv("GITHUB_ACTIONS") == "true":  # billed minutes, roughly: this run plus ~1 min of setup
+            usage.hit("github_actions", amount=math.ceil((time.monotonic() - T0) / 60) + 1)
+        usage.save(db, now)
         db.log_run({"fetched": len(jobs), "matched": len(matched), "new_jobs": len(new), "scored": scored,
                     "by_source": dict(stats), "errors": sources.ERRORS})
 
