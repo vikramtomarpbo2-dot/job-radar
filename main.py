@@ -27,6 +27,7 @@ import math
 import sys
 import time
 from collections import Counter
+from types import SimpleNamespace
 
 import yaml
 from dotenv import load_dotenv
@@ -264,8 +265,23 @@ def main():
             mailer.check(now)
     if msgs:
         telegram.send(msgs, silent=silent)
-    if whatsapp.enabled() and (shown or scan == "morning"):
-        whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), date_str))
+    wa_when = (cfg.get("whatsapp") or {}).get("when", "morning")  # morning | every_scan | off
+    if whatsapp.enabled() and wa_when != "off":
+        if wa_when == "every_scan" and (shown or scan == "morning"):
+            whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), date_str))
+        elif wa_when == "morning" and scan == "morning":
+            day_jobs, day_total = shown, len(new)
+            if use_db:  # the whole last day, not just this scan
+                try:
+                    since = db.iso(now - dt.timedelta(hours=24))
+                    rows = db.rows(f"jobs?select=id,title,company,location,ai_score&found_at=gte.{since}&status=neq.hidden"
+                                   f"&ai_score=gte.{min_alert}&order=ai_score.desc.nullslast&limit=5")
+                    day_jobs = [SimpleNamespace(uid=r["id"], title=r["title"], company=r.get("company") or "",
+                                                location=r.get("location") or "", ai_score=r.get("ai_score")) for r in rows]
+                    day_total = db.count(f"found_at=gte.{since}&status=neq.hidden")
+                except RuntimeError as ex:
+                    log.warning("WhatsApp digest: %s", ex)
+            whatsapp.send(whatsapp.digest(day_jobs, day_total, telegram.app_url(), date_str))
 
     if use_db and ai.enabled() and args.mode == "run":  # catch up on jobs a busy scan couldn't score in time
         scored += ai.score_backlog(profile, db, budget_s=180 if big else 300)

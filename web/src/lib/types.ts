@@ -93,6 +93,7 @@ export type SearchConfig = {
   jsearch?: { enabled?: boolean; daily?: number; date_posted?: string; queries?: { q: string; country: string }[] };
   adzuna?: { enabled?: boolean; daily?: number; max_days_old?: number; queries?: { what: string; where?: string; country: string }[] };
   gmail?: { enabled?: boolean; label?: string };
+  whatsapp?: { when?: "morning" | "every_scan" | "off" };
   naukri?: { enabled?: boolean; daily?: number; freshness?: number; max_jobs?: number; experience?: number | null; stop_at?: number;
     queries?: { keywords: string; location?: string }[] };
   filters?: {
