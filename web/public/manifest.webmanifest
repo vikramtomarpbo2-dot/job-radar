@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Vikram’s Job Search",
-  "short_name": "Vikram’s Jobs",
-  "description": "Every new opening, scored by AI against your CV.",
+  "name": "Seeker’s Rest",
+  "short_name": "Seeker’s Rest",
+  "description": "Your calm, AI-powered job search companion.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#15170f",
-  "theme_color": "#15170f",
+  "background_color": "#f4f8ff",
+  "theme_color": "#f4f8ff",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -27,12 +27,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ],
   "shortcuts": [

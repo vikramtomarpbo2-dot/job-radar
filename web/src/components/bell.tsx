@@ -1,61 +1,76 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell as BellIcon, BellRing, CheckCheck, MapPin } from "lucide-react";
+import { Bell as BellIcon, BellRing, CheckCheck, Settings2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { cn, flagOf, scoreTone, timeAgo } from "@/lib/format";
+import { CATEGORIES, NOTE_COLS, alerts, chime, markAllRead, markRead, removeNotes, type Category, type Note, type NotifyPrefs } from "@/lib/notifications";
+import { NoteList } from "./note-list";
+import { cn } from "@/lib/format";
 
-export type BellJob = { id: string; title: string; company: string; location: string; country: string; ai_score: number | null; found_at: string };
-export type BellData = { seenAt: string; items: BellJob[]; unseen: number };
+export type BellData = { items: Note[]; unread: number; prefs: NotifyPrefs };
+const POLL_MS = 60_000;
 
-const POLL_MS = 90_000;
-const COLS = "id,title,company,location,country,ai_score,found_at";
-const ALERT_KEY = "jf-desktop-alerts";
-const alertsOn = () => {
-  try { return localStorage.getItem(ALERT_KEY) === "1" && "Notification" in window && Notification.permission === "granted"; } catch { return false; }
-};
-
-/** Bell in the top bar: badge with jobs found since you last looked, dropdown with the latest finds.
- *  Polls every 90 s while the tab is open and can raise a desktop notification for new arrivals. */
+/** Notification centre: unread badge, categories, mark read / all read, delete, live updates with sound,
+ *  vibration and browser notifications according to the preferences in Settings. */
 export function Bell({ initial }: { initial: BellData }) {
-  const [items, setItems] = useState(initial.items);
-  const [unseen, setUnseen] = useState(initial.unseen);
-  const [seenAt, setSeenAt] = useState(initial.seenAt);
-  const [highlightAfter, setHighlightAfter] = useState(initial.seenAt); // keeps "new" dots while the panel is open
+  const router = useRouter();
+  const [items, setItems] = useState<Note[]>(initial.items);
+  const [unread, setUnread] = useState(initial.unread);
   const [open, setOpen] = useState(false);
-  const [alerts, setAlerts] = useState(() => typeof window !== "undefined" && alertsOn()); // only rendered once the panel opens
-  const newest = useRef(initial.items[0]?.found_at ?? initial.seenAt);
+  const [tab, setTab] = useState<Category | "all">("all");
+  const [ring, setRing] = useState(false);
+  const prefs = useRef(initial.prefs);
   const box = useRef<HTMLDivElement>(null);
+  const seen = useRef(new Set(initial.items.map((n) => n.id)));
+  useEffect(() => { prefs.current = initial.prefs; }, [initial.prefs]);
+
+  const announce = useCallback((n: Note) => {
+    const p = prefs.current;
+    if (!alerts(n, p)) return;
+    setRing(true); setTimeout(() => setRing(false), 4000);
+    if (p.sound) chime(n.priority === "high");
+    if (p.vibrate) { try { navigator.vibrate?.(n.priority === "high" ? [60, 40, 60] : 50); } catch {} }
+    if (p.browser && document.hidden) {
+      try {
+        if ("Notification" in window && Notification.permission === "granted") {
+          const b = new Notification(n.title, { body: n.body ?? "", icon: "/icon-192.png", tag: n.id });
+          b.onclick = () => { window.focus(); if (n.href) router.push(n.href); b.close(); };
+        }
+      } catch {}
+    }
+  }, [router]);
 
   const refresh = useCallback(async () => {
     const sb = createClient();
     const [{ data }, { count }] = await Promise.all([
-      sb.from("jobs").select(COLS).neq("status", "hidden").order("found_at", { ascending: false }).limit(15),
-      sb.from("jobs").select("id", { count: "exact", head: true }).neq("status", "hidden").gt("found_at", seenAt),
+      sb.from("notifications").select(NOTE_COLS).order("created_at", { ascending: false }).limit(40),
+      sb.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
     ]);
     if (!data) return;
-    const fresh = (data as BellJob[]).filter((j) => j.found_at > newest.current);
-    if (fresh.length) {
-      newest.current = data[0].found_at;
-      try {
-        if (alertsOn() && document.hidden) {
-          const n = new Notification(`${fresh.length} new job${fresh.length === 1 ? "" : "s"} on Vikram’s Job Search`, {
-            body: fresh.slice(0, 3).map((j) => `${j.title}${j.company ? ` · ${j.company}` : ""}`).join("\n"), icon: "/icon.svg", tag: "jf-new",
-          });
-          n.onclick = () => { window.focus(); n.close(); };
-        }
-      } catch {}
-    }
-    setItems(data as BellJob[]);
-    setUnseen(count ?? 0);
-  }, [seenAt]);
+    for (const n of data as Note[]) if (!seen.current.has(n.id)) { seen.current.add(n.id); if (!n.read_at) announce(n); }
+    setItems(data as Note[]);
+    setUnread(count ?? 0);
+  }, [announce]);
 
+  // live updates (Supabase Realtime), with polling as a fallback
   useEffect(() => {
-    const id = setInterval(() => { if (!document.hidden || alertsOn()) refresh(); }, POLL_MS);
+    const sb = createClient();
+    const ch = sb.channel("notifications-live")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications" }, (payload: { new: unknown }) => {
+        const n = payload.new as Note;
+        if (seen.current.has(n.id)) return;
+        seen.current.add(n.id);
+        setItems((xs) => [n, ...xs].slice(0, 60));
+        setUnread((u) => u + 1);
+        announce(n);
+      })
+      .subscribe();
+    const id = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
     const onVis = () => { if (!document.hidden) refresh(); };
     document.addEventListener("visibilitychange", onVis);
-    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
-  }, [refresh]);
+    return () => { sb.removeChannel(ch); clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
+  }, [announce, refresh]);
 
   useEffect(() => {
     if (!open) return;
@@ -66,84 +81,77 @@ export function Bell({ initial }: { initial: BellData }) {
     return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
   }, [open]);
 
-  async function markSeen() {
+  const shown = tab === "all" ? items : items.filter((n) => n.category === tab);
+  const unreadIn = (c: Category | "all") => items.filter((n) => !n.read_at && (c === "all" || n.category === c)).length;
+
+  async function toggleRead(n: Note) {
+    const read = !n.read_at;
+    setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read_at: read ? new Date().toISOString() : null } : x)));
+    setUnread((u) => Math.max(0, u + (read ? -1 : 1)));
+    await markRead([n.id], read);
+  }
+  async function del(n: Note) {
+    setItems((xs) => xs.filter((x) => x.id !== n.id));
+    if (!n.read_at) setUnread((u) => Math.max(0, u - 1));
+    await removeNotes([n.id]);
+  }
+  async function openNote(n: Note) {
+    setOpen(false);
+    if (!n.read_at) { setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x))); setUnread((u) => Math.max(0, u - 1)); await markRead([n.id]); }
+  }
+  async function allRead() {
+    const c = tab === "all" ? undefined : tab;
     const now = new Date().toISOString();
-    setUnseen(0); setSeenAt(now);
-    await createClient().from("settings").update({ bell_seen_at: now }).eq("id", 1);
-  }
-  function toggle() {
-    const next = !open;
-    setOpen(next);
-    if (next) { setHighlightAfter(seenAt); if (unseen > 0) markSeen(); }
-  }
-  async function toggleAlerts() {
-    try {
-      if (alerts) { localStorage.setItem(ALERT_KEY, "0"); setAlerts(false); return; }
-      const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-      const on = p === "granted";
-      localStorage.setItem(ALERT_KEY, on ? "1" : "0");
-      setAlerts(on);
-    } catch { setAlerts(false); }
+    const affected = items.filter((n) => !n.read_at && (!c || n.category === c)).length;
+    setItems((xs) => xs.map((x) => (!x.read_at && (!c || x.category === c) ? { ...x, read_at: now } : x)));
+    setUnread((u) => (c ? Math.max(0, u - affected) : 0));
+    await markAllRead(c);
   }
 
-  const Icon = unseen > 0 ? BellRing : BellIcon;
-  const freshCount = items.filter((j) => j.found_at > highlightAfter).length;
+  const Icon = unread > 0 ? BellRing : BellIcon;
   return (
     <div ref={box} className="relative">
-      <button onClick={toggle} aria-label={unseen ? `${unseen} new jobs` : "Notifications"} aria-expanded={open} aria-haspopup="dialog"
+      <button onClick={() => setOpen((o) => !o)} aria-label={unread ? `${unread} unread notifications` : "Notifications"} aria-expanded={open} aria-haspopup="dialog"
         className={cn("relative inline-flex h-11 w-11 items-center justify-center rounded-full text-ink transition-[background-color,transform] duration-150 active:scale-95",
-          open ? "bg-[var(--glass-strong)]" : "bg-[var(--glass)] hover:bg-[var(--glass-strong)]")}>
-        <Icon size={18} className={unseen > 0 ? "bell-ring" : undefined} />
-        {unseen > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 min-w-[19px] rounded-full bg-[var(--c-yellow)] px-1 text-center text-[10px] font-bold leading-[19px] tabular text-[var(--c-ink)] ring-2 ring-[var(--bg)]">
-            {unseen > 99 ? "99+" : unseen}
+          open ? "bg-[var(--glass-strong)]" : "bg-[var(--surface)] shadow-[var(--shadow)] hover:bg-[var(--glass)]")}>
+        <Icon size={19} className={ring || unread > 0 ? "bell-ring" : undefined} />
+        {unread > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 min-w-[20px] rounded-full bg-[var(--rose)] px-1 text-center text-[10px] font-bold leading-[20px] tabular text-white ring-2 ring-[var(--bg)]">
+            {unread > 99 ? "99+" : unread}
           </span>
         )}
       </button>
 
       {open && (
-        <div role="dialog" aria-label="New jobs"
-          className="glass-strong pop-in fixed inset-x-3 top-[72px] z-50 overflow-hidden rounded-[24px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[390px]">
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--stroke)] px-4 py-3">
-            <p className="font-display text-[19px] leading-none">New jobs</p>
-            {freshCount > 0
-              ? <span className="text-xs text-muted">{freshCount}{freshCount === 15 ? "+" : ""} since you last looked</span>
-              : <span className="flex items-center gap-1.5 text-xs text-muted"><CheckCheck size={14} className="text-good" /> All caught up</span>}
+        <div role="dialog" aria-label="Notifications"
+          className="glass-strong pop-in fixed inset-x-3 top-[72px] z-50 flex max-h-[min(78dvh,640px)] flex-col overflow-hidden rounded-[28px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:w-[420px]">
+          <div className="flex items-center justify-between gap-3 px-4 pt-4">
+            <p className="font-display text-[20px] leading-none">Notifications{unread > 0 && <span className="ml-2 align-middle text-sm font-bold text-lagoon">{unread} new</span>}</p>
+            <button onClick={allRead} disabled={!unreadIn(tab)} className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold text-lagoon hover:bg-[var(--glass)] disabled:opacity-40">
+              <CheckCheck size={14} /> Mark all read
+            </button>
           </div>
-          <ul className="max-h-[min(60vh,440px)] overflow-y-auto scroll-thin p-2">
-            {items.map((j) => {
-              const fresh = j.found_at > highlightAfter;
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-4 py-3">
+            {CATEGORIES.map((c) => {
+              const n = unreadIn(c.k);
               return (
-                <li key={j.id}>
-                  <Link href={`/jobs/${j.id}`} onClick={() => setOpen(false)}
-                    className={cn("flex items-center gap-3 rounded-2xl px-2.5 py-2.5 transition-colors hover:bg-[var(--glass-hover)]", fresh && "bg-[var(--glass)]")}>
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[13px] font-semibold tabular"
-                      style={{ color: scoreTone(j.ai_score), background: `color-mix(in srgb, ${scoreTone(j.ai_score)} 14%, transparent)` }}>{j.ai_score ?? "–"}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{j.title}</span>
-                      <span className="flex items-center gap-1 truncate text-xs text-muted">
-                        {j.company && <span className="truncate">{j.company}</span>}
-                        {j.location && <><MapPin size={11} className="shrink-0" /><span className="truncate">{flagOf(j.country)} {j.location.split(",")[0]}</span></>}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="text-[11px] text-faint" suppressHydrationWarning>{timeAgo(j.found_at)}</span>
-                      {fresh && <span className="h-2 w-2 rounded-full bg-[var(--c-yellow)]" aria-label="New" />}
-                    </span>
-                  </Link>
-                </li>
+                <button key={c.k} onClick={() => setTab(c.k)} aria-pressed={tab === c.k}
+                  className={cn("shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition-colors",
+                    tab === c.k ? "btn-grad" : "bg-[var(--glass)] text-muted hover:text-ink")}>
+                  {c.l}{n > 0 && <span className={cn("ml-1.5 rounded-full px-1.5", tab === c.k ? "bg-white/25" : "bg-[var(--surface)] text-lagoon")}>{n}</span>}
+                </button>
               );
             })}
-            {!items.length && <li className="px-3 py-8 text-center text-sm text-muted">No jobs yet. New finds show up here after each scan.</li>}
-          </ul>
+          </div>
+          <div className="flex-1 overflow-y-auto scroll-thin px-2 pb-2">
+            <NoteList items={shown.slice(0, 30)} compact onOpen={openNote} onToggleRead={toggleRead} onDelete={del}
+              empty={tab === "all" ? "Nothing yet. New jobs, replies and reminders show up here." : "Nothing in this category."} />
+          </div>
           <div className="flex items-center justify-between gap-3 border-t border-[var(--stroke)] px-4 py-3 text-sm">
-            <Link href="/jobs?status=new&sort=new" onClick={() => setOpen(false)} className="font-semibold text-lagoon hover:underline">See all new jobs →</Link>
-            <button onClick={toggleAlerts} className="flex items-center gap-2 text-muted hover:text-ink" role="switch" aria-checked={alerts}>
-              Desktop alerts
-              <span className={cn("relative h-5 w-9 rounded-full transition-colors", alerts ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
-                <span className={cn("absolute top-0.5 h-4 w-4 rounded-full transition-all duration-200", alerts ? "left-[18px] bg-[var(--c-ink)]" : "left-0.5 bg-[var(--muted)]")} />
-              </span>
-            </button>
+            <Link href="/notifications" onClick={() => setOpen(false)} className="font-bold text-lagoon hover:underline">See all history →</Link>
+            <Link href="/settings#notifications" onClick={() => setOpen(false)} className="flex items-center gap-1.5 text-muted hover:text-ink">
+              <Settings2 size={15} /> Preferences
+            </Link>
           </div>
         </div>
       )}

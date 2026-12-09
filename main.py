@@ -1,4 +1,4 @@
-"""Vikram’s Job Search scanner: fetch jobs → filter → dedupe → AI score → save → Telegram / WhatsApp.
+"""Seeker’s Rest scanner: fetch jobs → filter → dedupe → AI score → save → Telegram / WhatsApp.
 
 python main.py                      # normal run (saves + sends)
 python main.py --mode dry-run       # print digest, send nothing, save nothing
@@ -13,7 +13,7 @@ SCAN picks how much to fetch (set by the workflow schedule):
 Naukri keywords and Indeed/LinkedIn/Bayt searches are spread over the eight 3-hour slots so each runs once a day.
   quick    every other hour: Gmail alerts + watchlist only
 Hourly scans message you only when they find new jobs; between 23:00 and 07:00 Oman they arrive silently.
-With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile/watchlist come from the Vikram’s Job Search app and jobs are
+With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile/watchlist come from the Seeker’s Rest app and jobs are
 saved there; without them it falls back to config.yaml + seen.json/jobs.csv.
 """
 import argparse
@@ -32,7 +32,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, contacts, db, mailer, plan, process, sources, telegram, usage, whatsapp
+from radar import ai, contacts, db, mailer, notify, plan, process, replies, sources, telegram, usage, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -91,6 +91,8 @@ def morning_extras(now: dt.datetime):
                     f"{' at ' + telegram._e(j['company']) if j['company'] else ''} {days} days ago with no update.")
             markup = {"inline_keyboard": [[{"text": "✍️ Write follow-up", "url": f"{app}/jobs/{j['id']}?tab=followup"}]]} if app else None
             msgs.append((text, markup) if markup else text)
+            notify.add("applications", "follow_up", f"Follow up with {j['company'] or 'the recruiter'}?",
+                       f"You applied to {j['title']} {days} days ago with no update.", f"/jobs/{j['id']}?tab=followup")
         db.mark_reminded([j["id"] for j in due], db.iso(now))
     except RuntimeError as ex:
         log.warning("Follow-up check failed: %s", ex)
@@ -103,6 +105,8 @@ def morning_extras(now: dt.datetime):
                     f"{chr(10) + telegram._e(j['interview_note']) if j.get('interview_note') else ''}")
             markup = {"inline_keyboard": [[{"text": "🎤 Practise now", "url": f"{app}/jobs/{j['id']}/interview"}]]} if app else None
             msgs.append((text, markup) if markup else text)
+            notify.add("interviews", "interview", f"Interview today at {when:%H:%M}", f"{j['title']}{' at ' + j['company'] if j['company'] else ''}"
+                       f"{'. ' + j['interview_note'] if j.get('interview_note') else ''}", f"/jobs/{j['id']}/interview", "high")
     except RuntimeError as ex:
         log.warning("Interview check failed: %s", ex)
 
@@ -115,7 +119,7 @@ def morning_extras(now: dt.datetime):
             strong = db.count(f"found_at=gte.{week}&ai_score=gte.75")
             src = Counter(r["source"] for r in db.rows(f"jobs?select=source&found_at=gte.{week}&limit=1000"))
             top = ", ".join(f"{k} {v}" for k, v in src.most_common(3)) or "none"
-            text = (f"📊 <b>Your week in Vikram’s Job Search</b>\n"
+            text = (f"📊 <b>Your week in Seeker’s Rest</b>\n"
                     f"New roles: <b>{found}</b> ({strong} strong matches)\nApplications sent: <b>{applied}</b>\n"
                     f"Moved to interview: <b>{interviews}</b>\nTop sources: {telegram._e(top)}")
             if app:
@@ -127,6 +131,27 @@ def morning_extras(now: dt.datetime):
 
 
 T0 = time.monotonic()
+
+
+def daily_notifications(now: dt.datetime, min_alert: int):
+    """Morning: today's top picks, plus a CV tip on Mondays."""
+    try:
+        since = db.iso(now - dt.timedelta(hours=24))
+        picks = db.rows(f"jobs?select=id,title,company,ai_score&found_at=gte.{since}&status=neq.hidden"
+                        f"&ai_score=gte.{max(min_alert, 60)}&order=ai_score.desc.nullslast&limit=3")
+        if picks:
+            notify.add("jobs", "daily_picks", "Your top picks for today",
+                       " · ".join(f"{p['title']}{' (' + p['company'] + ')' if p.get('company') else ''} {p['ai_score']}%" for p in picks), "/")
+        if (now + dt.timedelta(hours=4)).isoweekday() == 1:
+            rows = db.rows(f"jobs?select=missing_skills&ai_score=gte.70&found_at=gte.{db.iso(now - dt.timedelta(days=30))}&limit=400")
+            gaps = Counter(s.strip().lower() for r in rows for s in (r.get("missing_skills") or []) if s.strip())
+            if gaps:
+                skill, n = gaps.most_common(1)[0]
+                notify.add("assistant", "resume_tip", f"CV tip: {skill.title()} keeps coming up",
+                           f"{n} strong matches this month ask for it. If you have it, add it to your profile and CV; if not, see your learning plan.",
+                           "/profile")
+    except RuntimeError as ex:
+        log.warning("Daily notifications failed: %s", ex)
 
 
 def main():
@@ -154,7 +179,7 @@ def main():
                 cfg, min_alert = row["config"], row.get("min_alert_score") or 0
                 apply_mode = row.get("apply_mode") or "approve"
             profile = db.get_profile()
-            log.info("Using settings and profile from Vikram’s Job Search")
+            log.info("Using settings and profile from Seeker’s Rest")
         except RuntimeError as ex:
             sources.ERRORS.append(f"Database: {ex}")
             log.error("%s (falling back to config.yaml)", ex)
@@ -168,9 +193,9 @@ def main():
                                                     for k, v in plan.coverage(cfg).items()))
 
     if args.mode == "test-telegram":
-        telegram.send(["✅ Vikram’s Job Search is connected. Your daily digest will arrive here."])
+        telegram.send(["✅ Seeker’s Rest is connected. Your daily digest will arrive here."])
         if whatsapp.enabled():
-            whatsapp.send("✅ Vikram’s Job Search is connected. Your daily digest will arrive here.")
+            whatsapp.send("✅ Seeker’s Rest is connected. Your daily digest will arrive here.")
         return
     if args.mode == "debug-gmail":
         sources.debug_gmail(cfg.get("gmail", {}))
@@ -228,7 +253,14 @@ def main():
     if use_db:
         try:
             db.insert_jobs([j.to_row() for j in new])
-            log.info("Saved %d jobs to Vikram’s Job Search", len(new))
+            log.info("Saved %d jobs to Seeker’s Rest", len(new))
+            if new:
+                strong = [j for j in new if (j.ai_score or 0) >= max(min_alert, 70)]
+                top = max(new, key=lambda j: j.ai_score or 0)
+                best = f"Best: {top.title}{' at ' + top.company if top.company else ''}" + (f" ({top.ai_score}%)" if top.ai_score is not None else "")
+                notify.add("jobs", "new_jobs", f"{len(new)} new job{'s' if len(new) != 1 else ''} found",
+                           f"{len(strong)} strong match{'es' if len(strong) != 1 else ''}. {best}.", "/jobs?status=new&sort=new",
+                           "high" if (top.ai_score or 0) >= 85 else "normal" if strong else "low")
         except RuntimeError as ex:
             sources.ERRORS.append(f"Database: {ex}")
             log.error("%s", ex)
@@ -253,6 +285,11 @@ def main():
         msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS if big else [], date_str, interactive)
     if use_db and scan == "morning":
         msgs += morning_extras(now)
+    if use_db and scan in ("morning", "full", "regular") and args.mode == "run":
+        replies.check(now, telegram.app_url())
+    if use_db and big and sources.ERRORS:
+        notify.add("system", "source_error", f"{len(sources.ERRORS)} source problem{'s' if len(sources.ERRORS) != 1 else ''} in today's scan",
+                   "; ".join(sources.ERRORS)[:500], "/usage")
     if use_db:  # applications from your Gmail: find missing recruiter emails, draft for strong matches, send approved
         msgs += contacts.find(cfg.get("apply") or {}, now)
         msgs += mailer.prepare(new, apply_mode, cfg.get("apply") or {}, profile, now,
@@ -289,7 +326,16 @@ def main():
     if use_db:
         if os.getenv("GITHUB_ACTIONS") == "true":  # billed minutes, roughly: this run plus ~1 min of setup
             usage.hit("github_actions", amount=math.ceil((time.monotonic() - T0) / 60) + 1)
+        if scan == "morning":
+            daily_notifications(now, min_alert)
+            for r in usage.rows(now):
+                lim, left = r.get("quota_limit"), r.get("quota_remaining")
+                if lim and left is not None and left < lim * 0.2:
+                    name = {"jsearch": "Google Jobs", "naukri": "Naukri credit", "hunter": "Email finder"}.get(r["source"], r["source"].title())
+                    notify.add("system", "usage_low", f"{name} is running low",
+                               f"{left:g} of {lim:g} {r.get('quota_unit') or ''} left.", "/usage", "high")
         usage.save(db, now)
+        notify.save(db)
         db.log_run({"fetched": len(jobs), "matched": len(matched), "new_jobs": len(new), "scored": scored,
                     "by_source": dict(stats), "errors": sources.ERRORS})
 

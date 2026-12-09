@@ -7,7 +7,7 @@ import { btn, PillButtonInner } from "@/components/ui";
 import { cn } from "@/lib/format";
 
 const ERRORS: Record<string, string> = {
-  "not-owner": "That email doesn't have access to Vikram’s Job Search.",
+  "not-owner": "That email doesn't have access to Seeker’s Rest.",
   "link-expired": "That sign-in link expired. Sign in with your password instead.",
 };
 

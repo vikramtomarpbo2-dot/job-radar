@@ -6,9 +6,10 @@ import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHor
 import { cn, timeAgo } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { Bell, type BellData } from "./bell";
+import { Companion } from "./companion";
 
 const NAV = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard, dock: true },
+  { href: "/", label: "Home", icon: LayoutDashboard, dock: true },
   { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness, dock: true },
   { href: "/tracker", label: "Tracker", icon: SquareKanban, dock: true },
   { href: "/insights", label: "Insights", icon: ChartNoAxesColumn, dock: true },
@@ -39,12 +40,12 @@ const subscribeTheme = (cb: () => void) => {
   window.addEventListener("jf-theme", cb);
   return () => window.removeEventListener("jf-theme", cb);
 };
-const readTheme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+const readTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 
-export const iconBtn = "inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--glass)] text-ink transition-[background-color,transform] duration-150 hover:bg-[var(--glass-strong)] active:scale-95";
+export const iconBtn = "inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-ink shadow-[var(--shadow)] transition-[background-color,transform] duration-150 hover:bg-[var(--glass)] active:scale-95";
 
 export function ThemeToggle({ className }: { className?: string }) {
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "dark");
+  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light");
   function toggle() {
     const next = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
@@ -62,8 +63,8 @@ export function ThemeToggle({ className }: { className?: string }) {
 export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <Link href="/" className={cn("flex items-center gap-2.5", className)}>
-      <img src="/icon.svg" alt="" width={40} height={40} className="rounded-[12px]" />
-      {!compact && <span className="font-display text-[17px] leading-tight">{APP_NAME}</span>}
+      <img src="/icon-192.png" alt="" width={42} height={42} className="rounded-[14px] shadow-[0_6px_16px_-8px_rgba(76,155,245,0.6)]" />
+      {!compact && <span className="font-display text-[19px] leading-tight">{APP_NAME}</span>}
     </Link>
   );
 }
@@ -92,16 +93,16 @@ export function Shell({ children, newCount, lastScan, bell, initial }: {
               const active = isActive(path, href);
               return (
                 <Link key={href} href={href} aria-current={active ? "page" : undefined}
-                  className={cn("group flex items-center gap-3 rounded-full py-1.5 pl-1.5 pr-3 text-[15px] font-medium transition-colors",
-                    active ? "bg-[var(--lagoon)] text-[var(--lagoon-ink)]" : "text-muted hover:bg-[var(--glass)] hover:text-ink")}>
+                  className={cn("group flex items-center gap-3 rounded-full py-1.5 pl-1.5 pr-3 text-[15px] font-bold transition-colors",
+                    active ? "btn-grad" : "text-muted hover:bg-[var(--glass)] hover:text-ink")}>
                   <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors",
-                    active ? "bg-[var(--c-ink)] text-[var(--c-yellow)]" : "bg-[var(--glass)] text-ink group-hover:bg-[var(--glass-strong)]")}>
+                    active ? "bg-white/25 text-white" : "bg-[var(--glass)] text-ink group-hover:bg-[var(--glass-strong)]")}>
                     <Icon size={17} />
                   </span>
                   {label}
                   {href === "/jobs" && newCount > 0 && (
-                    <span className={cn("ml-auto rounded-full px-2 py-px text-[11px] font-semibold tabular",
-                      active ? "bg-[var(--c-ink)] text-[var(--c-yellow)]" : "bg-[var(--c-yellow)] text-[var(--c-ink)]")}>{newCount > 99 ? "99+" : newCount}</span>
+                    <span className={cn("ml-auto rounded-full px-2 py-px text-[11px] font-bold tabular",
+                      active ? "bg-white/25 text-white" : "bg-[var(--rose)] text-white")}>{newCount > 99 ? "99+" : newCount}</span>
                   )}
                 </Link>
               );
@@ -109,7 +110,7 @@ export function Shell({ children, newCount, lastScan, bell, initial }: {
           </nav>
           <div className="mt-auto space-y-3">
             <Link href="/usage" className="tile tile-violet block rounded-[22px] p-4 transition-transform hover:-translate-y-0.5">
-              <p className="flex items-center gap-2 font-display text-[16px] leading-tight"><span className="live-dot !bg-[var(--c-ink)]" /> Radar is on</p>
+              <p className="flex items-center gap-2 font-display text-[16px] leading-tight"><span className="live-dot" /> Radar is on</p>
               <p className="muted-ink mt-1 text-xs leading-snug">Scans every hour, full sweep at 8 AM Oman time. See usage and limits →</p>
             </Link>
             <SyncPill scan={lastScan} className="flex w-full justify-center" />
@@ -129,7 +130,7 @@ export function Shell({ children, newCount, lastScan, bell, initial }: {
         <header className="flex items-center justify-between gap-3 py-4 md:py-5">
           <div className="flex items-center gap-3 lg:hidden">
             <Link href="/profile" aria-label="Profile"
-              className="grid h-11 w-11 place-items-center rounded-full bg-[var(--c-yellow)] font-display text-lg text-[var(--c-ink)]">{initial || "V"}</Link>
+              className="btn-grad grid h-11 w-11 place-items-center rounded-full font-display text-lg">{initial || "S"}</Link>
             <Logo compact />
           </div>
           {path !== "/jobs" ? <QuickSearch /> : <span className="hidden md:block" />}
@@ -147,17 +148,18 @@ export function Shell({ children, newCount, lastScan, bell, initial }: {
       </div>
 
       {/* Mobile dock */}
-      <nav aria-label="Main" className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center justify-between rounded-full bg-[var(--dock-bg)] p-2 shadow-[0_18px_40px_-16px_rgba(0,0,0,0.6)] lg:hidden"
+      <Companion />
+      <nav aria-label="Main" className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center justify-between rounded-full border border-[var(--stroke)] bg-[var(--dock-bg)] p-2 shadow-[0_18px_40px_-16px_rgba(56,99,170,0.55)] backdrop-blur-xl lg:hidden"
         style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
         {NAV.filter((n) => n.dock).map(({ href, label, icon: Icon }) => {
           const active = isActive(path, href);
           return (
             <Link key={href} href={href} aria-current={active ? "page" : undefined} aria-label={label}
               className={cn("relative grid h-12 w-12 place-items-center rounded-full transition-[background-color,transform] duration-200 active:scale-90",
-                active ? "bg-[var(--dock-active-bg)] text-[var(--dock-active-fg)]" : "text-[var(--dock-fg)]")}>
+                active ? "bg-[var(--dock-active-bg)] text-[var(--dock-active-fg)] shadow-[var(--glow-shadow)]" : "text-[var(--dock-fg)]")}>
               <Icon size={20} />
               <span className="sr-only">{label}</span>
-              {href === "/jobs" && newCount > 0 && !active && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[var(--c-yellow)] ring-2 ring-[var(--dock-bg)]" />}
+              {href === "/jobs" && newCount > 0 && !active && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[var(--rose)]" />}
             </Link>
           );
         })}
