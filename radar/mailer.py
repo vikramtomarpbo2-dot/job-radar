@@ -122,7 +122,7 @@ Return JSON: {{"subject": "<subject line, max 12 words, includes the job title>"
 
 
 def draft(job, profile):
-    raw = ai._generate(deadline_s=90, prompt=PROMPT.format(
+    raw = ai._generate(deadline_s=90, kind="write", prompt=PROMPT.format(
         profile=ai._profile_text(profile), title=job.title, company=job.company or "the company", location=job.location,
         reason=job.ai_reason, matched=", ".join(job.matched_skills), description=(job.description or "")[:5000] or "(none)",
         name_hint=f" ({profile['full_name']})" if profile.get("full_name") else ""))
@@ -157,6 +157,9 @@ def pending(cfg, now, limit=60):
         j.uid = r["id"]
         jobs.append(j)
     return jobs
+
+
+EVENTS: dict = {"drafted": [], "sent": [], "failed": []}  # this run's application activity, for the WhatsApp update
 
 
 def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
@@ -220,6 +223,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
             continue
         log.info("Auto-apply: %s %s → %s", "queued" if auto else "drafted", j.title, to)
         if not auto:
+            EVENTS["drafted"].append({"id": j.uid, "title": j.title, "company": j.company, "score": j.ai_score, "to": to})
             notify.add("applications", "draft_ready", f"Application ready for {j.company or j.title}",
                        f"{j.title} ({j.ai_score}% match). Check the email and press Send.", f"/jobs/{j.uid}?tab=email")
         if not auto:
@@ -278,6 +282,8 @@ def deliver(now):
                 db.patch(f"outbox?job_id=eq.{r['job_id']}", {"attempts": tries, "error": why, "state": "failed" if final else "approved"})
                 failed.append((job, r["to_email"], why, final))
                 if final:
+                    EVENTS["failed"].append({"id": r["job_id"], "title": job.get("title", ""), "company": job.get("company", ""), "why": why})
+                if final:
                     notify.add("system", "send_failed", f"Couldn't send your application to {job.get('company') or r['to_email']}",
                                why, f"/jobs/{r['job_id']}?tab=email", "high")
                 usage.hit("gmail_send", error=True)
@@ -287,6 +293,8 @@ def deliver(now):
             if job.get("status") in ("new", "saved"):
                 db.patch(f"jobs?id=eq.{r['job_id']}", {"status": "applied"})
             sent.append((job, r["to_email"], r.get("mode"), bool(cv)))
+            EVENTS["sent"].append({"id": r["job_id"], "title": job.get("title", ""), "company": job.get("company", ""),
+                                   "to": r["to_email"], "cv": bool(cv)})
             notify.add("applications", "auto_sent", f"Application sent to {job.get('company') or r['to_email']}",
                        f"{job.get('title', '')} → {r['to_email']}{' with your CV' if cv else ''}.", f"/jobs/{r['job_id']}")
             log.info("Sent application: %s → %s", job.get("title"), r["to_email"])

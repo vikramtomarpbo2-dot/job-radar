@@ -40,8 +40,14 @@ def min_years(text: str):
     return min(vals) if vals else None
 
 
+_AT = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\}|\s@\s)\s*", re.I)
+_DOT = re.compile(r"\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\})\s*", re.I)
+
+
 def emails(text: str) -> list[str]:
+    """Emails in a posting, including disguised ones like "hr [at] acme [dot] com" or "hr @ acme.com"."""
     out = []
+    text = _DOT.sub(".", _AT.sub("@", text or ""))
     for m in EMAIL_RE.findall(text):
         m = m.lower().rstrip(".")
         if not SKIP_EMAIL.search(m) and m not in out:

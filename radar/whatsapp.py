@@ -399,3 +399,31 @@ def digest(jobs, total_new, app_url, when: dt.datetime | None = None, kind: str 
         foot.append(f"📲 *See all:* {app_url}/jobs?status=new&sort=new")
     foot.append("_🟢 80%+ · 🟡 60%+ · 🟠 below 60% match_")
     return "\n".join(head + [LINE] + ["\n\n".join(body)] + foot) if body else "\n".join(head + foot)
+
+
+def apply_update(events: dict, app_url: str) -> str:
+    """WhatsApp note about this scan's applications: sent, waiting for your OK, failed. '' when nothing happened."""
+    sent, drafted, failed = events.get("sent") or [], events.get("drafted") or [], events.get("failed") or []
+    if not (sent or drafted or failed):
+        return ""
+    out = ["📤 *Application update* · Seeker’s Rest"]
+    if sent:
+        out += ["", f"✅ *Sent* ({len(sent)})"]
+        for i, e in enumerate(sent[:6]):
+            out.append(f"{RANK[i]} *{_clean(e['title'], 60)}*{' · ' + _clean(e['company'], 40) if e.get('company') else ''}")
+            out.append(f"     📧 {e['to']}{' · 📎 CV attached' if e.get('cv') else ''}")
+    if drafted:
+        out += ["", f"📝 *Ready for your OK* ({len(drafted)})"]
+        for i, e in enumerate(drafted[:6]):
+            sc = e.get("score")
+            out.append(f"{RANK[i]} *{_clean(e['title'], 60)}*{' · ' + _clean(e['company'], 40) if e.get('company') else ''}"
+                       f"{f'  {_dot(sc)} {sc}%' if sc is not None else ''}")
+            if app_url:
+                out.append(f"     👉 {app_url}/jobs/{e['id']}?tab=email")
+    if failed:
+        out += ["", f"⚠️ *Couldn't send* ({len(failed)})"]
+        for e in failed[:4]:
+            out.append(f"• {_clean(e['title'], 50)}{' · ' + _clean(e['company'], 30) if e.get('company') else ''}: {_clean(e.get('why'), 90)}")
+    if drafted and app_url:
+        out += ["", "_Tip: Settings → Auto-apply → Send automatically skips this step._"]
+    return "\n".join(out)
