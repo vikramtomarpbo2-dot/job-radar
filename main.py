@@ -209,9 +209,9 @@ def main():
     tiers = {k: set(v) | ({"jobspy", "adzuna"} if scale else set()) for k, v in TIER_SOURCES.items()}
 
     if args.mode == "test-telegram":
-        msg = "✅ Seeker’s Rest is connected. Your daily digest will arrive here."
-        if whatsapp.enabled():
-            whatsapp.send(msg, verify=True)  # waits for Twilio's delivery result so the report below is real
+        msg = "✅ Seeker’s Rest is connected. Your job alerts will arrive here 🚀"
+        if whatsapp.enabled():  # waits for the delivery result so the report below is real
+            whatsapp.send("✅ *Seeker’s Rest is connected*\nYour job alerts will arrive here 🚀", verify=True)
         telegram.send([msg + "\n\n" + telegram._e(whatsapp.report())])
         return
     if args.mode == "debug-gmail":
@@ -323,21 +323,27 @@ def main():
         telegram.send(msgs, silent=silent)
     wa_when = (cfg.get("whatsapp") or {}).get("when", "morning")  # morning | every_scan | off
     if whatsapp.enabled() and wa_when != "off":
-        if wa_when == "every_scan" and ((shown and not silent) or scan == "morning"):  # no night-time buzzing
-            whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), date_str))
-        elif wa_when == "morning" and scan == "morning":
-            day_jobs, day_total = shown, len(new)
-            if use_db:  # the whole last day, not just this scan
+        if scan == "morning":  # the 8 AM round-up of the whole last day
+            day_jobs, day_total, day_strong = shown, len(new), sum((j.ai_score or 0) >= 80 for j in new)
+            if use_db:
                 try:
                     since = db.iso(now - dt.timedelta(hours=24))
-                    rows = db.rows(f"jobs?select=id,title,company,location,ai_score&found_at=gte.{since}&status=neq.hidden"
-                                   f"&ai_score=gte.{min_alert}&order=ai_score.desc.nullslast&limit=5")
+                    rows = db.rows("jobs?select=id,title,company,location,ai_score,salary,ai_salary,source,min_experience,emails"
+                                   f"&found_at=gte.{since}&status=neq.hidden&ai_score=gte.{min_alert}"
+                                   "&order=ai_score.desc.nullslast&limit=5")
                     day_jobs = [SimpleNamespace(uid=r["id"], title=r["title"], company=r.get("company") or "",
-                                                location=r.get("location") or "", ai_score=r.get("ai_score")) for r in rows]
+                                                location=r.get("location") or "", ai_score=r.get("ai_score"),
+                                                salary=r.get("salary") or "", ai_salary=r.get("ai_salary") or "",
+                                                source=r.get("source") or "", min_experience=r.get("min_experience"),
+                                                emails=r.get("emails") or []) for r in rows]
                     day_total = db.count(f"found_at=gte.{since}&status=neq.hidden")
+                    day_strong = db.count(f"found_at=gte.{since}&status=neq.hidden&ai_score=gte.80")
                 except RuntimeError as ex:
                     log.warning("WhatsApp digest: %s", ex)
-            whatsapp.send(whatsapp.digest(day_jobs, day_total, telegram.app_url(), date_str))
+            whatsapp.send(whatsapp.digest(day_jobs, day_total, telegram.app_url(), kind="morning", strong=day_strong))
+        elif wa_when == "every_scan" and shown and not silent:  # hourly alerts; quiet at night
+            whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), kind="scan",
+                                          strong=sum((j.ai_score or 0) >= 80 for j in new)))
 
     if use_db and ai.enabled() and args.mode == "run":  # catch up on jobs a busy scan couldn't score in time
         scored += ai.score_backlog(profile, db, budget_s=180 if big else 300)
