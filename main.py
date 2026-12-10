@@ -330,6 +330,10 @@ def main():
             mailer.check(now)
     if msgs:
         telegram.send(msgs, silent=silent)
+    if whatsapp.enabled() and not silent and (cfg.get("whatsapp") or {}).get("when", "morning") != "off":
+        update = whatsapp.apply_update(mailer.EVENTS, telegram.app_url())
+        if update:
+            whatsapp.send(update)
     wa_when = (cfg.get("whatsapp") or {}).get("when", "morning")  # morning | every_scan | off
     if whatsapp.enabled() and wa_when != "off":
         if scan == "morning":  # the 8 AM round-up of the whole last day
@@ -355,7 +359,7 @@ def main():
                                           strong=sum((j.ai_score or 0) >= 80 for j in new)))
 
     if use_db and ai.enabled() and args.mode == "run":  # catch up on jobs a busy scan couldn't score in time
-        scored += ai.score_backlog(profile, db, budget_s=180 if big else 300)
+        scored += ai.score_backlog(profile, db, budget_s=180 if big else 300, limit=100)
 
     if use_db:
         if os.getenv("GITHUB_ACTIONS") == "true":  # billed minutes, roughly: this run plus ~1 min of setup
