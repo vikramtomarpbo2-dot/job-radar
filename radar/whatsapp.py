@@ -25,7 +25,7 @@ from . import usage
 log = logging.getLogger("radar")
 GRAPH = "https://graph.facebook.com"
 TWILIO = "https://api.twilio.com/2010-04-01/Accounts"
-SANDBOX = "+1 415 523 8886"
+SANDBOX = "the sandbox number shown in Twilio Console → Messaging → Try it out → Send a WhatsApp message"
 ATTEMPTS: list = []  # what the last send() tried: [{"provider", "ok", "detail"}], shown by the test message
 
 # Twilio error codes -> what to fix (https://www.twilio.com/docs/api/errors)
@@ -34,13 +34,13 @@ TWILIO_HINTS = {
     20404: "Twilio can't find that account: TWILIO_ACCOUNT_SID is wrong (it starts with AC).",
     21211: "WHATSAPP_PHONE isn't a valid number: use country code + number, e.g. 919876543210.",
     21614: "WHATSAPP_PHONE isn't a valid mobile number: use country code + number, e.g. 919876543210.",
-    21910: f"From and To don't match: TWILIO_WHATSAPP_FROM must be the sandbox number {SANDBOX}.",
+    21910: f"From and To don't match: TWILIO_WHATSAPP_FROM must be {SANDBOX}.",
     63003: "WhatsApp can't reach WHATSAPP_PHONE: check the country code and that the number has WhatsApp.",
-    63007: f"TWILIO_WHATSAPP_FROM isn't your Twilio WhatsApp sender: for the sandbox set it to {SANDBOX}.",
-    63015: (f"Your WhatsApp hasn't joined the Twilio sandbox, or the join expired (every 3 days). From the number in "
-            f"WHATSAPP_PHONE, send the 'join <two-words>' code shown in Twilio Console → Messaging → Try it out → "
-            f"Send a WhatsApp message, to {SANDBOX}. Then run the test again."),
-    63016: f"Outside WhatsApp's 24-hour window: send any message to {SANDBOX} on WhatsApp, then run the test again.",
+    63007: f"TWILIO_WHATSAPP_FROM isn't your Twilio WhatsApp sender: set it to {SANDBOX}.",
+    63015: ("Your WhatsApp hasn't joined the Twilio sandbox, or the join expired (every 3 days). From the number in "
+            "WHATSAPP_PHONE, send the 'join <two-words>' code shown in Twilio Console → Messaging → Try it out → "
+            "Send a WhatsApp message, to the number in TWILIO_WHATSAPP_FROM. Then run the test again."),
+    63016: "Outside WhatsApp's 24-hour window: send any message to the number in TWILIO_WHATSAPP_FROM on WhatsApp, then run the test again.",
     63018: "Twilio's rate limit: try again in a minute.",
     63024: "Invalid recipient: WHATSAPP_PHONE must be your WhatsApp number with country code, e.g. 919876543210.",
     63112: "Meta disabled the WhatsApp business account behind this sender.",
@@ -91,7 +91,7 @@ def checks() -> list:
         out.append(f"WHATSAPP_PHONE has {len(phone)} digits: add the country code, e.g. 91 then your 10-digit number.")
     frm = re.sub(r"[^\d]", "", os.getenv("TWILIO_WHATSAPP_FROM", ""))
     if frm and phone and frm == phone:
-        out.append(f"TWILIO_WHATSAPP_FROM is your own number: it must be Twilio's sender (sandbox: {SANDBOX}).")
+        out.append(f"TWILIO_WHATSAPP_FROM is your own number: it must be Twilio's sender, {SANDBOX}.")
     return out
 
 
