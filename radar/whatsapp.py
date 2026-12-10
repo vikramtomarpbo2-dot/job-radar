@@ -5,8 +5,14 @@ starts must use a template Meta has approved, so the digest goes out as the sing
 template (default name "job_digest", language "en"; change with WA_TEMPLATE / WA_TEMPLATE_LANG).
 Template values may not contain line breaks, so the digest is flattened to one line.
 
+Or Twilio (TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_WHATSAPP_FROM + WHATSAPP_PHONE). With Twilio's free
+WhatsApp Sandbox, free-form messages only arrive within 24 hours of your last message to the sandbox number, and you
+re-join every 3 days; so each digest ends with a nudge to reply. With an approved template, set TWILIO_CONTENT_SID
+and the digest goes in as its {{1}} value instead.
+
 Fallback: CallMeBot (WHATSAPP_PHONE + WHATSAPP_APIKEY), free for personal use, plain text to your own number.
 """
+import json
 import logging
 import os
 import re
@@ -27,12 +33,16 @@ def meta_enabled() -> bool:
     return bool(os.getenv("WA_TOKEN") and os.getenv("WA_PHONE_ID") and _phone())
 
 
+def twilio_enabled() -> bool:
+    return bool(os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and os.getenv("TWILIO_WHATSAPP_FROM") and _phone())
+
+
 def callmebot_enabled() -> bool:
     return bool(_phone() and os.getenv("WHATSAPP_APIKEY"))
 
 
 def enabled() -> bool:
-    return meta_enabled() or callmebot_enabled()
+    return meta_enabled() or twilio_enabled() or callmebot_enabled()
 
 
 def one_line(text: str, limit: int = 900) -> str:
@@ -69,6 +79,35 @@ def _send_meta(text: str) -> bool:
     return False
 
 
+def _send_twilio(text: str) -> bool:
+    sid, token = os.getenv("TWILIO_ACCOUNT_SID", "").strip(), os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+    frm = os.getenv("TWILIO_WHATSAPP_FROM", "").strip()
+    frm = frm if frm.startswith("whatsapp:") else "whatsapp:+" + re.sub(r"[^\d]", "", frm)
+    data = {"From": frm, "To": "whatsapp:+" + _phone()}
+    if os.getenv("TWILIO_CONTENT_SID"):
+        data["ContentSid"] = os.getenv("TWILIO_CONTENT_SID").strip()
+        data["ContentVariables"] = json.dumps({"1": one_line(text)})
+    else:  # free-form (sandbox): only delivered inside the 24-hour window, so ask for a reply to keep it open
+        data["Body"] = (text[:1450] + "\n\n↩️ Reply anything to keep these alerts coming.")
+    try:
+        r = requests.post(f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json", data=data, auth=(sid, token), timeout=30)
+    except requests.RequestException as ex:
+        usage.hit("whatsapp", error=True)
+        log.warning("WhatsApp (Twilio) send failed (%s)", type(ex).__name__)
+        return False
+    try:
+        res = r.json()
+    except ValueError:
+        res = {}
+    if r.status_code in (200, 201) and not res.get("error_code"):
+        usage.hit("whatsapp", 1)
+        log.info("Sent WhatsApp digest (Twilio, %s)", res.get("status", "queued"))
+        return True
+    usage.hit("whatsapp", error=True)
+    log.warning("WhatsApp (Twilio) send failed: HTTP %s %s %s", r.status_code, res.get("code", ""), str(res.get("message", r.text))[:200])
+    return False
+
+
 def _send_callmebot(text: str) -> bool:
     try:
         r = requests.get("https://api.callmebot.com/whatsapp.php", timeout=40, params={
@@ -90,6 +129,8 @@ def _send_callmebot(text: str) -> bool:
 def send(text: str) -> bool:
     if meta_enabled():
         return _send_meta(text)
+    if twilio_enabled():
+        return _send_twilio(text)
     if callmebot_enabled():
         return _send_callmebot(text)
     return False
