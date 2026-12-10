@@ -1,8 +1,10 @@
 import type { SearchConfig } from "./types";
 
 /** Universal search (mirrors radar/plan.py): roles, skills and companies x locations drive every source. */
-export type Loc = { country: string; city: string };
-export type UniversalSearch = { roles: string[]; skills: string[]; companies: string[]; locations: Loc[]; posted_days?: number };
+export type Loc = { country: string; city: string; weight?: number };
+export type UniversalSearch = { roles: string[]; skills: string[]; companies: string[]; locations: Loc[]; posted_days?: number;
+  max_experience?: number | null; any_fresher?: boolean };
+export const PRIORITIES = [{ w: 4, l: "Top" }, { w: 2, l: "High" }, { w: 1, l: "Normal" }, { w: 0.5, l: "Low" }];
 
 export const LOCATION_GROUPS: { country: string; cities: string[] }[] = [
   { country: "Oman", cities: ["Muscat", "Sohar", "Salalah", "Duqm", "Nizwa", "Sur"] },
@@ -11,8 +13,9 @@ export const LOCATION_GROUPS: { country: string; cities: string[] }[] = [
   { country: "Qatar", cities: ["Doha"] },
   { country: "Kuwait", cities: ["Kuwait City"] },
   { country: "Bahrain", cities: ["Manama"] },
-  { country: "India", cities: ["Delhi NCR", "Gurugram", "Noida", "Mumbai", "Pune", "Bengaluru", "Hyderabad", "Chennai",
-    "Ahmedabad", "Kolkata", "Jaipur", "Indore", "Vadodara", "Chandigarh", "Coimbatore"] },
+  { country: "India", cities: ["New Delhi", "Delhi NCR", "Gurugram", "Noida", "Greater Noida", "Faridabad", "Ghaziabad", "Mumbai",
+    "Navi Mumbai", "Thane", "Pune", "Bengaluru", "Hyderabad", "Chennai", "Ahmedabad", "Kolkata", "Jaipur", "Indore", "Vadodara",
+    "Chandigarh", "Coimbatore", "Lucknow", "Nagpur", "Aurangabad", "Nashik"] },
 ];
 
 export const ROLE_SUGGESTIONS = ["Operational Excellence Specialist", "Continuous Improvement Engineer", "Lean Six Sigma Engineer",
@@ -23,13 +26,15 @@ export const SKILL_SUGGESTIONS = ["Lean Six Sigma", "Six Sigma Green Belt", "Con
   "5S", "TPM", "Value Stream Mapping", "Root Cause Analysis", "Minitab", "Power BI", "SAP", "Data Analysis", "Project Management"];
 
 export const DEFAULT_BUDGET = { jsearch: 6, naukri: 6, jobspy: 48, adzuna: 6 } as const;
+export const SCALE_BUDGET = { jobspy: 320, adzuna: 10 } as const;
 export const SOURCES = [
   { k: "jsearch", l: "Google Jobs", d: "LinkedIn, Indeed, Bayt and company sites via Google" },
   { k: "linkedin", l: "LinkedIn", d: "Public job search" },
   { k: "indeed", l: "Indeed", d: "Public job search" },
   { k: "glassdoor", l: "Glassdoor", d: "Often blocks automated searches" },
   { k: "bayt", l: "Bayt", d: "Gulf jobs, often empty from GitHub servers" },
-  { k: "naukri", l: "Naukri", d: "India only, via Apify" },
+  { k: "naukri_free", l: "Naukri (free)", d: "India only, public search alongside LinkedIn and Indeed" },
+  { k: "naukri", l: "Naukri (Apify)", d: "India only, paid from the $5 monthly Apify credit" },
   { k: "adzuna", l: "Adzuna", d: "India only" },
   { k: "gmail", l: "Job-alert emails", d: "Your Gmail JobAlerts label" },
 ] as const;
@@ -61,17 +66,40 @@ export function terms(s: UniversalSearch) {
   return [...s.roles, ...s.skills, ...s.companies].map((t) => t.trim()).filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
 }
 
-/** Searches per source and how many run a day (same numbers as plan.coverage in the scanner). */
-export function coverage(s: UniversalSearch, cfg: SearchConfig) {
+/** Searches per source and how many run a day (same numbers as plan.coverage in the scanner), plus a rough
+ *  estimate of postings scanned a day. */
+export function coverage(s: UniversalSearch, cfg: SearchConfig, scale = false) {
   const n = terms(s).length;
+  const india = s.locations.filter((l) => l.country === "India");
   const all = n * s.locations.length;
-  const india = n * s.locations.filter((l) => l.country === "India").length;
-  const b = (k: keyof typeof DEFAULT_BUDGET) => Number((cfg[k] as { daily?: number } | undefined)?.daily ?? DEFAULT_BUDGET[k]);
-  const row = (searches: number, perDay: number) => ({ searches, perDay: Math.min(searches, perDay), days: searches ? Math.ceil(searches / Math.max(1, Math.min(searches, perDay))) : 0 });
-  return {
-    jsearch: row(all, b("jsearch")),
-    jobspy: row(all, b("jobspy")),
-    naukri: row(india, b("naukri")),
-    adzuna: { searches: india, perDay: Math.min(india, b("adzuna") * 8), days: india ? Math.ceil(india / (b("adzuna") * 8)) : 0 },
+  const nIndia = n * india.length;
+  const b = (k: keyof typeof DEFAULT_BUDGET) => {
+    const own = (cfg[k] as { daily?: number } | undefined)?.daily;
+    return Number(own ?? (scale && k in SCALE_BUDGET ? SCALE_BUDGET[k as keyof typeof SCALE_BUDGET] : DEFAULT_BUDGET[k]));
   };
+  const row = (searches: number, budget: number, runs = 1, repeat = false) => {
+    const perDay = repeat ? budget * runs : Math.min(searches, budget * runs);
+    return { searches, perDay, days: searches ? Math.ceil(searches / Math.max(1, Math.min(searches, budget * runs))) : 0 };
+  };
+  const jobspy = row(all, b("jobspy"), 1, scale);
+  const res = {
+    jsearch: row(all, b("jsearch")),
+    jobspy,
+    naukri: row(nIndia, b("naukri")),
+    adzuna: row(nIndia, b("adzuna"), scale ? 24 : 8),
+  };
+  // rough yield: postings a site search returns on average
+  const sites = cfg.jobspy?.sites ?? ["indeed", "linkedin"];
+  const w = s.locations.reduce((a, l) => a + (l.weight ?? 1), 0) || 1;
+  const indiaShare = india.reduce((a, l) => a + (l.weight ?? 1), 0) / w;
+  const per = Math.min(cfg.jobspy?.results_per_search ?? (scale ? 50 : 40), 50) * 0.6;
+  const indiaSites = sites.filter((x) => x !== "bayt").length;
+  const gulfSites = sites.filter((x) => x !== "naukri").length;
+  const jobspyOn = cfg.jobspy?.enabled !== false;
+  const est = Math.round(
+    (jobspyOn ? jobspy.perDay * (indiaShare * indiaSites + (1 - indiaShare) * gulfSites) * per : 0)
+    + (cfg.adzuna?.enabled !== false ? res.adzuna.perDay * 30 : 0)
+    + (cfg.naukri?.enabled !== false ? res.naukri.perDay * (cfg.naukri?.max_jobs ?? 25) : 0)
+    + (cfg.jsearch?.enabled !== false ? res.jsearch.perDay * 10 : 0) + 200);
+  return { ...res, estimate: est };
 }

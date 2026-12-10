@@ -14,7 +14,7 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 API = BASE + "/models/{model}:generateContent"
 MODELS = [m for m in (os.getenv("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest") if m]
 _SKIP = re.compile(r"lite|tts|image|live|audio|embedding|thinking|robotics|native|computer")
-BATCH = 8
+BATCH = 12  # jobs per Gemini call: fewer calls, stays inside free daily limits
 
 
 def enabled() -> bool:

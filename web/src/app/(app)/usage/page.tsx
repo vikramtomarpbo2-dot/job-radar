@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Gauge, Globe, Network, Search, BriefcaseBusiness, Coins, Mail, Building2, Sparkles, AtSign, Send, Timer, TriangleAlert, Settings2 } from "lucide-react";
+import { Gauge, Globe, Network, Search, Database, BriefcaseBusiness, Coins, Mail, Building2, Sparkles, AtSign, Send, Timer, TriangleAlert, Settings2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import type { SearchConfig } from "@/lib/types";
 import { PageHeader, Panel, PanelTitle, btn } from "@/components/ui";
@@ -23,6 +23,10 @@ const DEFS: Def[] = [
   { key: "bayt", name: "Bayt", via: "Public search · free", icon: <Search size={18} />, kind: "free", unit: "searches" },
   { key: "naukri", name: "Naukri", via: "Apify · $0.0008 per job", icon: <BriefcaseBusiness size={18} />, kind: "money", planKey: "naukri", unit: "searches",
     note: "Pauses itself at 90% of the monthly Apify credit." },
+  { key: "naukri_free", name: "Naukri (free)", via: "Public search · free", icon: <BriefcaseBusiness size={18} />, kind: "free", planKey: "jobspy", unit: "searches",
+    note: "India only. Searched alongside LinkedIn and Indeed." },
+  { key: "database", name: "Database storage", via: "Supabase free plan", icon: <Database size={18} />, kind: "quota", unit: "MB",
+    note: "Weak old postings are trimmed after 14 days and removed after 120; saved, applied and 50%+ jobs are kept." },
   { key: "adzuna", name: "Adzuna", via: "Adzuna API · India", icon: <Coins size={18} />, kind: "daily", dailyLimit: 250, planKey: "adzuna", unit: "calls" },
   { key: "gmail_alerts", name: "Job-alert emails", via: "Your Gmail · free", icon: <Mail size={18} />, kind: "free", unit: "scans" },
   { key: "watchlist", name: "Company watchlist", via: "Career pages · free", icon: <Building2 size={18} />, kind: "free", unit: "checks" },
@@ -48,7 +52,7 @@ export default async function UsagePage() {
   const rows = (data ?? []) as Row[];
   const cfg = (st?.config ?? {}) as SearchConfig;
   const search = cfg.search as UniversalSearch | undefined;
-  const cov = search ? coverage(search, cfg) : null;
+  const cov = search ? coverage(search, cfg, Boolean(cfg.scale?.enabled)) : null;
   const today = omanDay();
   const month = today.slice(0, 7);
   const week = Array.from({ length: 7 }, (_, i) => omanDay(6 - i));
@@ -65,7 +69,7 @@ export default async function UsagePage() {
     let used = 0, limit = 0, left: number | null = null, period = "", leftLabel = "";
     if (d.kind === "quota" && q) {
       limit = Number(q.quota_limit); left = Number(q.quota_remaining); used = limit - left; period = (q.quota_unit ?? "").split("/")[1] ?? "month";
-      leftLabel = `${fmt(left)} ${d.unit} left this ${period}`;
+      leftLabel = d.unit === "MB" ? `${fmt(used)} MB used of ${fmt(limit)} MB` : `${fmt(left)} ${d.unit} left this ${period}`;
     } else if (d.kind === "money" && q) {
       limit = Number(q.quota_limit); left = Number(q.quota_remaining); used = limit - left; period = "month";
       leftLabel = `$${fmt(left, 2)} of $${fmt(limit, 2)} credit left`;
@@ -80,7 +84,7 @@ export default async function UsagePage() {
     const metric = d.kind === "minutes" ? "amount" : ["gemini", "gmail_send", "hunter", "whatsapp"].includes(d.key) ? "calls" : "results";
     const spark = week.map((day) => rs.find((r) => r.day === day)?.[metric] ?? 0).map(Number);
     return { d, t, rs, pct, leftLabel, limit, spark, monthSpent: sum(monthRows, "amount") };
-  }).filter((c) => c.rs.length > 0 || ["jsearch", "linkedin", "indeed", "naukri", "adzuna", "gemini", "gmail_send", "github_actions"].includes(c.d.key));
+  }).filter((c) => c.rs.length > 0 || ["jsearch", "linkedin", "indeed", "naukri_free", "naukri", "adzuna", "gemini", "gmail_send", "github_actions", "database"].includes(c.d.key));
 
   const warn = cards.filter((c) => c.limit && c.pct >= 80);
 

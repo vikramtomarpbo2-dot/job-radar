@@ -89,7 +89,9 @@ export type Profile = {
 };
 
 export type SearchConfig = {
-  search?: { roles: string[]; skills: string[]; companies: string[]; locations: { country: string; city: string }[]; posted_days?: number };
+  search?: { roles: string[]; skills: string[]; companies: string[]; locations: { country: string; city: string; weight?: number }[];
+    posted_days?: number; max_experience?: number | null; any_fresher?: boolean };
+  scale?: { enabled?: boolean; github_ok?: boolean };
   jsearch?: { enabled?: boolean; daily?: number; date_posted?: string; queries?: { q: string; country: string }[] };
   adzuna?: { enabled?: boolean; daily?: number; max_days_old?: number; queries?: { what: string; where?: string; country: string }[] };
   gmail?: { enabled?: boolean; label?: string };
@@ -104,7 +106,7 @@ export type SearchConfig = {
   };
   digest?: { max_jobs?: number; notify_when_empty?: boolean };
   apply?: { min_score?: number; daily_cap?: number; max_age_days?: number; lookups_per_day?: number };
-  jobspy?: { enabled?: boolean; daily?: number; sites?: string[]; hours_old?: number; results_per_search?: number; keywords?: string[];
+  jobspy?: { enabled?: boolean; daily?: number; workers?: number; sites?: string[]; hours_old?: number; results_per_search?: number; keywords?: string[];
     locations?: { name: string; country: string; label: string }[] };
   [k: string]: unknown;
 };
