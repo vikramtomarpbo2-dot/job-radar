@@ -10,6 +10,7 @@ import { PasswordForm } from "./password-form";
 import { Watchlist } from "./watchlist";
 import { AutoApply, type Finder, type Waiting } from "./auto-apply";
 import { NotifyPrefsPanel } from "./notify-prefs";
+import { WaBot } from "./wa-bot";
 import { prefsOf } from "@/lib/notifications";
 import { eligibleJobs, usedToday, type ApplyCfg } from "@/lib/autoapply";
 
@@ -55,6 +56,7 @@ export default async function SettingsPage() {
           <Link href="/profile" className={cn(btn.base, btn.soft, "py-2 text-sm lg:hidden")}><UserRound size={15} /> Profile</Link>
         </div>} />
       <SettingsForm initial={data as Settings} status={status} suggest={suggest} />
+      <WaBot />
       <AutoApply mode={(data as Settings).apply_mode} eligible={eligible.length} used={used} cap={cfg.daily_cap ?? 5}
         minScore={cfg.min_score ?? 80} waiting={waiting} finder={finder} aiReady={status.ai} />
       <NotifyPrefsPanel initial={prefsOf((data as { notify_prefs?: unknown } | null)?.notify_prefs)} />

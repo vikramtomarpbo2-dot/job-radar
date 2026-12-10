@@ -323,7 +323,7 @@ def main():
         telegram.send(msgs, silent=silent)
     wa_when = (cfg.get("whatsapp") or {}).get("when", "morning")  # morning | every_scan | off
     if whatsapp.enabled() and wa_when != "off":
-        if wa_when == "every_scan" and (shown or scan == "morning"):
+        if wa_when == "every_scan" and ((shown and not silent) or scan == "morning"):  # no night-time buzzing
             whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), date_str))
         elif wa_when == "morning" and scan == "morning":
             day_jobs, day_total = shown, len(new)

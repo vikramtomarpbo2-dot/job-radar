@@ -1,0 +1,14 @@
+{
+  "name": "seekers-rest-wa-bot",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Sends Seeker’s Rest job alerts from your spare phone's WhatsApp to yours.",
+  "type": "module",
+  "main": "bot.mjs",
+  "scripts": { "start": "node bot.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.1.1",
+    "pino": "9.7.0"
+  }
+}
