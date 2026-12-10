@@ -64,7 +64,7 @@ class Job:
         return {
             "id": self.uid, "key": self.key, "title": self.title[:300], "company": self.company[:200],
             "location": self.location[:200], "country": self.country, "url": self.url,
-            "source": self.source, "origin": self.origin, "description": self.description[:20000],
+            "source": self.source, "origin": self.origin, "description": self.description[:8000],
             "posted": self.posted or None, "salary": self.salary, "emails": self.emails,
             "phones": self.phones, "flags": self.flags, "keyword_score": self.score,
             "ai_score": self.ai_score, "ai_reason": self.ai_reason or None,

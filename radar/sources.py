@@ -182,14 +182,30 @@ JOBSPY_LABEL = {"indeed": "Indeed", "linkedin": "LinkedIn", "bayt": "Bayt", "gla
 
 
 def _jobspy_searches(cfg):
-    if cfg.get("searches") is not None:  # built from the universal search (plan.py)
-        return [(s["term"], s["location"]) for s in cfg["searches"] if s.get("term") and (s.get("location") or {}).get("name")]
+    """(term, location, sites) for each search. Built from the universal search (plan.py) when there is one."""
+    default_sites = [s for s in cfg.get("sites", ["indeed", "linkedin"]) if s in JOBSPY_LABEL]
+    if cfg.get("searches") is not None:
+        return [(s["term"], s["location"], [x for x in (s.get("sites") or default_sites) if x in JOBSPY_LABEL])
+                for s in cfg["searches"] if s.get("term") and (s.get("location") or {}).get("name")]
     kws = [k.strip() for k in cfg.get("keywords", []) if str(k).strip()]
     locs = [l for l in cfg.get("locations", []) if l.get("name")]
-    return [(k, l) for l in locs for k in kws]
+    return [(k, l, [x for x in default_sites if x != "naukri" or (l.get("label") or l["name"]) == "India"]) for l in locs for k in kws]
+
+
+_EXP_RANGE = re.compile(r"(\d+)\s*(?:-|to)\s*\d+|(\d+)\s*\+?", re.I)
+
+
+def _min_years(text: str):
+    m = _EXP_RANGE.search(text or "")
+    if not m:
+        return None
+    v = int(next(g for g in m.groups() if g))
+    return v if v <= 30 else None
 
 
 def fetch_jobspy(cfg, slot=None) -> list[Job]:
+    """Indeed, LinkedIn, Naukri, Bayt, Glassdoor public searches. `slot` = which part of the day's searches to run
+    (cfg["slots"] parts, 8 by default, 24 in scale mode); None runs all."""
     try:
         from jobspy import scrape_jobs
     except ImportError:
@@ -199,19 +215,15 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
     from concurrent.futures import ThreadPoolExecutor
 
     searches = _jobspy_searches(cfg)
+    slots = int(cfg.get("slots", 8))
     if slot is not None:
-        searches = [s for i, s in enumerate(searches) if i % 8 == slot]
-    sites = [s for s in cfg.get("sites", ["indeed", "linkedin", "bayt"]) if s in JOBSPY_LABEL]
-    if not searches or not sites:
+        searches = [s for i, s in enumerate(searches) if i % slots == slot % slots]
+    searches = [s for s in searches if s[2]]
+    if not searches:
         return []
     want, hours = int(cfg.get("results_per_search", 40)), int(cfg.get("hours_old", 36))
-    fails, counts, jobs = Counter(), Counter(), []
-
-    def one(site, term, loc):
-        df = scrape_jobs(site_name=[site], search_term=term, location=loc["name"],
-                         country_indeed=loc.get("country") or loc["name"].lower(), results_wanted=want,
-                         hours_old=hours, description_format="markdown", verbose=0)
-        return site, df.to_dict("records") if df is not None else []
+    workers = max(1, min(6, int(cfg.get("workers", 1))))
+    fails, attempts, jobs = Counter(), Counter(), []
 
     def num(v):
         return None if v is None or (isinstance(v, float) and math.isnan(v)) else v
@@ -219,19 +231,29 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
     def txt(v):  # pandas fills gaps with NaN
         return "" if num(v) is None else str(v).strip()
 
-    for term, loc in searches:
+    def one(site, term, loc):
+        df = scrape_jobs(site_name=[site], search_term=term, location=loc["name"],
+                         country_indeed=loc.get("country") or loc["name"].lower(), results_wanted=want,
+                         hours_old=hours, description_format="markdown", verbose=0)
+        return df.to_dict("records") if df is not None else []
+
+    def run_search(item):
+        term, loc, sites = item
+        found, counts = [], {}
         with ThreadPoolExecutor(max_workers=len(sites)) as pool:
-            futures = {pool.submit(one, site, term, loc): site for site in sites}
-            for fut, site in futures.items():
+            futures = {site: pool.submit(one, site, term, loc) for site in sites}
+            for site, fut in futures.items():
+                key = "naukri_free" if site == "naukri" else site
+                attempts[site] += 1
                 try:
-                    _, rows = fut.result(timeout=180)
+                    rows = fut.result(timeout=240)
                 except Exception as ex:  # one board failing must not stop the others
                     fails[site] += 1
-                    usage.hit(site, error=True)
+                    usage.hit(key, error=True)
                     log.warning("JobSpy  %-9s %-40s failed: %s", site, f"{term} / {loc['name']}"[:40], str(ex)[:120])
                     continue
-                counts[site] += len(rows)
-                usage.hit(site, len(rows))
+                counts[site] = len(rows)
+                usage.hit(key, len(rows))
                 for d in rows:
                     title, url = txt(d.get("title")), txt(d.get("job_url"))
                     if not title or not url:
@@ -243,7 +265,12 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
                     emails = d.get("emails")
                     emails = [e.strip() for e in emails.split(",") if e.strip()] if isinstance(emails, str) \
                         else [str(e) for e in emails] if isinstance(emails, list) else []
-                    jobs.append(Job(
+                    exp_text = txt(d.get("experience_range"))
+                    years = _min_years(exp_text) if exp_text else None
+                    desc = txt(d.get("description"))
+                    if exp_text and exp_text not in desc:
+                        desc = f"Experience: {exp_text}\n{desc}".strip()
+                    found.append(Job(
                         title=title,
                         company=txt(d.get("company")),
                         location=txt(d.get("location")) or loc["name"],
@@ -251,18 +278,22 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
                         url=url,
                         source=JOBSPY_LABEL[site],
                         origin="jobspy",
-                        description=txt(d.get("description")),
+                        description=desc,
                         posted=txt(d.get("date_posted"))[:10],
                         salary=pay,
                         emails=emails[:3],
+                        exp_months=years * 12 if years is not None else None,
                     ))
-        log.info("JobSpy  %-45s %s", f"{term} / {loc['name']}"[:45],
-                 " ".join(f"{JOBSPY_LABEL[s]} {counts[s]}" for s in sites))
-        counts.clear()
-    n = len(searches)
+        log.info("JobSpy  %-45s %s", f"{term} / {loc['name']}"[:45], " ".join(f"{JOBSPY_LABEL[s]} {n}" for s, n in counts.items()))
+        return found
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for found in pool.map(run_search, searches):
+            jobs += found
     for site, k in fails.items():
-        if k == n:  # every search failed: worth telling you; a single miss is just noise
-            _err(JOBSPY_LABEL[site], f"all {n} searches failed this run (the site may be blocking automated searches)")
+        if k == attempts[site] and k >= 2:  # every search failed: worth telling you; a single miss is just noise
+            _err(JOBSPY_LABEL[site], f"all {k} searches failed this run (the site may be blocking automated searches)")
+    log.info("JobSpy  %d searches, %d postings", len(searches), len(jobs))
     return jobs
 
 
@@ -376,8 +407,24 @@ _SKIP_TEXT = re.compile(
     r"jobs? (for|matching)|recommended|similar jobs|update|edit|settings|click here|here)\b", re.I)
 
 
+EXTRA_PATTERNS = [  # Indian and fresher job boards whose alert emails are worth reading too
+    {"match": r"foundit\.in/job/|monsterindia\.com/job/", "source": "Foundit"},
+    {"match": r"shine\.com/jobs/", "source": "Shine"},
+    {"match": r"timesjobs\.com/job-detail", "source": "TimesJobs"},
+    {"match": r"internshala\.com/(job|internship)/detail", "source": "Internshala"},
+    {"match": r"apna\.co/job/", "source": "Apna"},
+    {"match": r"iimjobs\.com/j/", "source": "IIMJobs"},
+    {"match": r"hirist\.(com|tech)/j/", "source": "Hirist"},
+    {"match": r"glassdoor\.(co\.in|com)/(job-listing|partner/jobListing)", "source": "Glassdoor"},
+    {"match": r"cutshort\.io/job/", "source": "Cutshort"},
+    {"match": r"instahyre\.com/job-", "source": "Instahyre"},
+]
+
+
 def _patterns(cfg):
-    return [(re.compile(p["match"], re.I), p["source"]) for p in cfg.get("link_patterns", [])]
+    have = {p["source"] for p in cfg.get("link_patterns", [])}
+    pats = list(cfg.get("link_patterns", [])) + [p for p in EXTRA_PATTERNS if p["source"] not in have]
+    return [(re.compile(p["match"], re.I), p["source"]) for p in pats]
 
 
 def _iter_messages(cfg):

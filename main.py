@@ -83,6 +83,14 @@ def morning_extras(now: dt.datetime):
     except RuntimeError as ex:
         log.warning("Cleanup failed: %s", ex)
 
+    try:  # keep the free 500 MB database healthy at high volume
+        res = db.rpc("cleanup_jobs", {"p_slim_days": 14, "p_delete_days": 120}) or {}
+        log.info("Cleanup: slimmed %s, deleted %s, database %s MB", res.get("slimmed"), res.get("deleted"), res.get("db_mb"))
+        if res.get("db_mb") is not None:
+            usage.quota("database", round(500 - float(res["db_mb"]), 1), 500, "MB")
+    except RuntimeError as ex:
+        log.warning("Database cleanup failed: %s", ex)
+
     try:  # follow-up reminders
         due = db.due_followups(db.iso(now - dt.timedelta(days=FOLLOW_UP_DAYS)))
         for j in due:
@@ -186,11 +194,19 @@ def main():
             use_db = False
     if not cfg:
         cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    # "Free max": many more searches, spread over every hourly run. It needs unlimited Actions minutes, so on
+    # GitHub's own machines it only runs when you've said the repository is public.
+    scale = plan.enabled(cfg) and plan.scale_on(cfg)
+    scale_blocked = False
+    if scale and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and not (cfg.get("scale") or {}).get("github_ok"):
+        scale, scale_blocked = False, True
+        log.warning("Free max is on, but this run is on GitHub's machines: using normal limits (see docs/RUNNER.md)")
     if plan.enabled(cfg):  # one universal search (roles/skills/companies x locations) drives every source
         day_index = oman.date().toordinal()
-        cfg = plan.build(cfg, day_index, day_index * 8 + now.hour // 3)
-        log.info("Universal search: %s", ", ".join(f"{k} {v['per_day']}/{v['searches']} a day"
-                                                    for k, v in plan.coverage(cfg).items()))
+        cfg = plan.build(cfg, day_index, day_index * 24 + now.hour if scale else day_index * 8 + now.hour // 3, scale=scale)
+        log.info("Universal search%s: %s", " (Free max)" if scale else "", ", ".join(
+            f"{k} {v['per_day']}/{v['searches']} a day" for k, v in plan.coverage(cfg, scale).items()))
+    tiers = {k: set(v) | ({"jobspy", "adzuna"} if scale else set()) for k, v in TIER_SOURCES.items()}
 
     if args.mode == "test-telegram":
         telegram.send(["✅ Seeker’s Rest is connected. Your daily digest will arrive here."])
@@ -206,9 +222,11 @@ def main():
         sc = cfg.get(name) or {}
         if (args.only and args.only != name) or not sc.get("enabled", True):
             continue
-        if name not in TIER_SOURCES[scan]:
+        if name not in tiers[scan]:
             continue
-        if name in ("naukri", "jobspy"):  # spread over the eight 3-hour slots: each search runs once a day
+        if name == "jobspy" and scale:  # 24 hourly slots (a manual full scan also runs just this hour's share)
+            jobs += fetch(sc, now.hour)
+        elif name in ("naukri", "jobspy"):  # spread over the eight 3-hour slots: each search runs once a day
             jobs += fetch(sc, None if scan == "full" else now.hour // 3)
         else:
             jobs += fetch(sc)
@@ -235,7 +253,7 @@ def main():
     scored = 0
     if new and ai.enabled() and args.mode != "dry-run":
         new.sort(key=lambda j: j.score, reverse=True)
-        scored = ai.score(new, profile, budget_s=360)
+        scored = ai.score(new, profile, limit=240 if scale else 160, budget_s=420 if scale else 360)
     new.sort(key=lambda j: j.rank, reverse=True)
 
     dcfg = cfg.get("digest", {})
@@ -328,10 +346,15 @@ def main():
             usage.hit("github_actions", amount=math.ceil((time.monotonic() - T0) / 60) + 1)
         if scan == "morning":
             daily_notifications(now, min_alert)
+            if scale_blocked:
+                notify.add("system", "scale_blocked", "Free max is waiting for your own scanning computer",
+                           "Scans still run on GitHub's free minutes with normal limits. Set up a runner (docs/RUNNER.md) "
+                           "or tick “My repository is public” in Settings.", "/settings")
             for r in usage.rows(now):
                 lim, left = r.get("quota_limit"), r.get("quota_remaining")
                 if lim and left is not None and left < lim * 0.2:
-                    name = {"jsearch": "Google Jobs", "naukri": "Naukri credit", "hunter": "Email finder"}.get(r["source"], r["source"].title())
+                    name = {"jsearch": "Google Jobs", "naukri": "Naukri credit", "hunter": "Email finder",
+                            "database": "Database storage"}.get(r["source"], r["source"].title())
                     notify.add("system", "usage_low", f"{name} is running low",
                                f"{left:g} of {lim:g} {r.get('quota_unit') or ''} left.", "/usage", "high")
         usage.save(db, now)

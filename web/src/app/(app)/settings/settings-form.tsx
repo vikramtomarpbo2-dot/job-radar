@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { Settings, SearchConfig } from "@/lib/types";
 import { Panel, PanelTitle, btn } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/format";
-import { LOCATION_GROUPS, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURCES, DEFAULT_BUDGET, coverage, seedFromLegacy, type Loc, type UniversalSearch } from "@/lib/search";
+import { LOCATION_GROUPS, PRIORITIES, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURCES, DEFAULT_BUDGET, SCALE_BUDGET, coverage, seedFromLegacy, type Loc, type UniversalSearch } from "@/lib/search";
 
 const MODES = [
   { v: "approve", t: "I send each one myself", d: "AI writes the email in the job's Apply kit; you press Send in the app." },
@@ -31,16 +31,20 @@ export function SettingsForm({ initial, status, suggest }: {
   const setPart = <K extends "jsearch" | "naukri" | "jobspy" | "adzuna" | "gmail">(k: K, patch: Partial<NonNullable<SearchConfig[K]>>) =>
     setCfg((c) => ({ ...c, [k]: { ...(c[k] as object), ...patch } }));
   const sites = cfg.jobspy?.sites ?? ["indeed", "linkedin"];
-  const on = (k: string) => ["linkedin", "indeed", "glassdoor", "bayt"].includes(k)
-    ? cfg.jobspy?.enabled !== false && sites.includes(k)
+  const JOBSPY: Record<string, string> = { linkedin: "linkedin", indeed: "indeed", glassdoor: "glassdoor", bayt: "bayt", naukri_free: "naukri" };
+  const on = (k: string) => k in JOBSPY
+    ? cfg.jobspy?.enabled !== false && sites.includes(JOBSPY[k])
     : (cfg[k as "jsearch"] as { enabled?: boolean } | undefined)?.enabled !== false;
   function toggleSource(k: string) {
-    if (["linkedin", "indeed", "glassdoor", "bayt"].includes(k)) {
-      const next = on(k) ? sites.filter((x) => x !== k) : [...sites, k];
+    if (k in JOBSPY) {
+      const site = JOBSPY[k];
+      const next = sites.includes(site) ? sites.filter((x) => x !== site) : [...sites, site];
       setPart("jobspy", { sites: next, enabled: next.length > 0 });
     } else setPart(k as "jsearch", { enabled: !on(k) });
   }
-  const cov = coverage(search, cfg);
+  const scale = Boolean(cfg.scale?.enabled);
+  const setScale = (patch: Partial<NonNullable<SearchConfig["scale"]>>) => setCfg((c) => ({ ...c, scale: { ...c.scale, ...patch } }));
+  const cov = coverage(search, cfg, scale);
   const days = search.posted_days ?? 1;
 
   async function save() {
@@ -71,6 +75,28 @@ export function SettingsForm({ initial, status, suggest }: {
           <Picker icon={<Building2 size={16} />} label="Companies" values={search.companies} suggestions={suggest.companies}
             placeholder="e.g. Bosch" onChange={(companies) => setSearch((x) => ({ ...x, companies }))}
             hint="Searched by name, and their postings are always kept, whatever the title." />
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm font-semibold">Experience I have
+              <select className="field mt-1.5" value={search.max_experience ?? ""}
+                onChange={(e) => setSearch((x) => ({ ...x, max_experience: e.target.value === "" ? null : Number(e.target.value) }))}>
+                <option value="0">Fresher (0 years)</option>
+                <option value="1">Up to 1 year</option>
+                <option value="2">Up to 2 years</option>
+                <option value="3">Up to 3 years</option>
+                <option value="5">Up to 5 years</option>
+                <option value="">Don&apos;t filter by experience</option>
+              </select>
+              <span className="mt-1 block text-xs font-normal text-faint">Roles asking for more than this are skipped.</span>
+            </label>
+            <button type="button" role="switch" aria-checked={Boolean(search.any_fresher)} onClick={() => setSearch((x) => ({ ...x, any_fresher: !x.any_fresher }))}
+              className="flex items-center gap-3 rounded-[20px] bg-[var(--glass)] px-4 py-3 text-left">
+              <span className="min-w-0 flex-1"><span className="block text-sm font-bold">Open to any entry-level job</span>
+                <span className="block text-xs text-muted">Also keep fresher / trainee / 0-1 year roles outside the list above. Your roles still rank first.</span></span>
+              <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", search.any_fresher ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
+                <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", search.any_fresher ? "left-[22px]" : "left-0.5")} />
+              </span>
+            </button>
+          </div>
         </Panel>
 
         <Panel className="p-5 md:p-6">
@@ -100,10 +126,13 @@ export function SettingsForm({ initial, status, suggest }: {
           </label>
           <ul className="mt-5 grid gap-2 text-sm sm:grid-cols-2">
             <Cov name="Google Jobs" c={cov.jsearch} off={!on("jsearch")} />
-            <Cov name="LinkedIn · Indeed" c={cov.jobspy} off={!on("linkedin") && !on("indeed") && !on("glassdoor") && !on("bayt")} />
-            <Cov name="Naukri" c={cov.naukri} off={!on("naukri")} india />
+            <Cov name="LinkedIn · Indeed · Naukri (free)" c={cov.jobspy} off={!on("linkedin") && !on("indeed") && !on("naukri_free") && !on("glassdoor") && !on("bayt")} />
+            <Cov name="Naukri (Apify)" c={cov.naukri} off={!on("naukri")} india />
             <Cov name="Adzuna" c={cov.adzuna} off={!on("adzuna")} india />
           </ul>
+          <p className="mt-4 rounded-2xl bg-[color-mix(in_srgb,var(--lagoon)_10%,transparent)] px-4 py-3 text-sm">
+            ≈ <b className="tabular">{cov.estimate.toLocaleString("en-US")}</b> postings scanned a day before duplicates are removed.
+          </p>
           <p className="mt-3 text-xs text-faint">
             Each role, skill or company is searched in each location. Sources with a limit search a fixed number a day and take turns,
             so a long list is still fully covered in a few days. Adzuna and Naukri only cover India.
@@ -145,6 +174,30 @@ export function SettingsForm({ initial, status, suggest }: {
       </div>
 
       <div className="flex min-w-0 flex-col gap-6">
+        <Panel strong className="p-5 md:p-6">
+          <PanelTitle aside={<button type="button" role="switch" aria-checked={scale} onClick={() => setScale({ enabled: !scale })}
+            className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", scale ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
+            <span className={cn("absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all", scale ? "left-[22px]" : "left-0.5")} /></button>}>
+            Free max
+          </PanelTitle>
+          <p className="-mt-2 text-sm text-muted">
+            Searches every hour instead of every 3 hours, {SCALE_BUDGET.jobspy} LinkedIn / Indeed / Naukri searches a day and Adzuna&apos;s full free limit.
+            Aims for 25,000–30,000 postings a day at no cost.
+          </p>
+          {scale && (
+            <div className="mt-4 space-y-3 text-sm">
+              <p className="rounded-2xl bg-[var(--glass)] px-4 py-3">
+                It needs more scan time than GitHub&apos;s free 2,000 minutes, so scans must run on <b>your own computer</b> (a PC that stays on,
+                or a free cloud server) or in a <b>public repository</b>. Follow <b>docs/RUNNER.md</b> in the repository. Until then, scans keep normal limits.
+              </p>
+              <label className="flex items-center gap-2 font-semibold">
+                <input type="checkbox" checked={Boolean(cfg.scale?.github_ok)} onChange={(e) => setScale({ github_ok: e.target.checked })} />
+                My repository is public (GitHub minutes are unlimited)
+              </label>
+            </div>
+          )}
+        </Panel>
+
         <Panel strong className="p-5 md:p-6">
           <PanelTitle>How applications are sent</PanelTitle>
           <div className="space-y-2" role="radiogroup">
@@ -339,6 +392,28 @@ function Locations({ value, onChange }: { value: Loc[]; onChange: (v: Loc[]) => 
         );
       })}
       <p className="text-xs text-faint">Pick a whole country, specific cities, or both. Every role, skill and company is searched in each one.</p>
+      {value.length > 0 && (
+        <div className="mt-3 rounded-[22px] bg-[var(--glass)] p-3">
+          <p className="mb-2 text-sm font-bold">Priority <span className="font-normal text-muted">· higher priority places get more of each day&apos;s searches</span></p>
+          <ul className="space-y-1.5">
+            {value.map((l) => {
+              const total = value.reduce((a, x) => a + (x.weight ?? 1), 0) || 1;
+              return (
+                <li key={`${l.country}/${l.city}`} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">{l.city || `All of ${l.country}`}
+                    <span className="ml-1.5 text-xs font-normal text-faint">{Math.round(((l.weight ?? 1) / total) * 100)}%</span></span>
+                  <span className="flex gap-1">
+                    {PRIORITIES.map((p) => (
+                      <button key={p.w} type="button" onClick={() => onChange(value.map((x) => (x === l ? { ...x, weight: p.w } : x)))}
+                        className={cn("rounded-full px-2.5 py-1 text-xs font-bold", (l.weight ?? 1) === p.w ? "btn-grad" : "bg-[var(--surface)] text-muted")}>{p.l}</button>
+                    ))}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
