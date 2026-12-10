@@ -34,7 +34,7 @@ const DEFS: Def[] = [
     note: "Google doesn't report the free quota left; if it runs out, errors show here and scoring resumes next scan." },
   { key: "hunter", name: "Email finder", via: "Hunter.io", icon: <AtSign size={18} />, kind: "quota", unit: "searches" },
   { key: "gmail_send", name: "Application emails", via: "Your Gmail", icon: <Send size={18} />, kind: "daily", dailyLimit: 500, unit: "emails" },
-  { key: "whatsapp", name: "WhatsApp digest", via: "Meta Cloud API or CallMeBot", icon: <Mail size={18} />, kind: "free", unit: "messages",
+  { key: "whatsapp", name: "WhatsApp digest", via: "Meta, Twilio or CallMeBot", icon: <Mail size={18} />, kind: "free", unit: "messages",
     note: "Meta charges per message (India is about ₹0.1 each); CallMeBot is free." },
   { key: "github_actions", name: "Scan time", via: "GitHub Actions", icon: <Timer size={18} />, kind: "minutes", monthlyLimit: 2000, unit: "minutes",
     note: "Approximate. 2,000 free minutes a month for private repositories; public ones are unlimited." },
