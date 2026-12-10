@@ -1,6 +1,10 @@
 """WhatsApp alerts.
 
-Preferred: Meta's official WhatsApp Cloud API (WA_TOKEN + WA_PHONE_ID + WHATSAPP_PHONE). Messages the business
+Best: your own spare phone (wa-bot/). The scanner queues messages in the wa_outbox table and the bot on the spare
+phone sends them from the spare number to yours: free, full text, no templates. Used whenever the bot has checked in
+during the last week (Settings → WhatsApp phone bot).
+
+Or: Meta's official WhatsApp Cloud API (WA_TOKEN + WA_PHONE_ID + WHATSAPP_PHONE). Messages the business
 starts must use a template Meta has approved, so the digest goes out as the single {{1}} value of a utility
 template (default name "job_digest", language "en"; change with WA_TEMPLATE / WA_TEMPLATE_LANG).
 Template values may not contain line breaks, so the digest is flattened to one line.
@@ -12,6 +16,7 @@ TWILIO_CONTENT_SID and, when free text is refused, the digest goes into the temp
 
 Fallback: CallMeBot (WHATSAPP_PHONE + WHATSAPP_APIKEY), free for personal use, plain text to your own number.
 """
+import datetime as dt
 import json
 import logging
 import os
@@ -20,7 +25,7 @@ import time
 
 import requests
 
-from . import usage
+from . import db, usage
 
 log = logging.getLogger("radar")
 GRAPH = "https://graph.facebook.com"
@@ -62,6 +67,72 @@ def _note(provider: str, ok: bool, detail: str) -> bool:
     return ok
 
 
+BOT_DAYS = 7  # queue for the phone bot if it checked in this recently; it delivers anything under 36 hours old
+_BOT: dict = {}
+
+
+def bot_state(refresh: bool = False) -> dict:
+    """The spare-phone bot's row ({} when there's no database or no bot)."""
+    if refresh or "row" not in _BOT:
+        row = {}
+        if db.enabled():
+            try:
+                row = (db.rows("wa_bot?id=eq.1&select=key_hash,last_seen,state,detail") or [{}])[0]
+            except RuntimeError as ex:
+                log.warning("WhatsApp phone bot status unavailable: %s", ex)
+        _BOT["row"] = row
+    return _BOT["row"]
+
+
+def _bot_age(row) -> dt.timedelta | None:
+    try:
+        seen = dt.datetime.fromisoformat(str(row.get("last_seen")).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt.datetime.now(dt.timezone.utc) - seen
+
+
+def _ago(age: dt.timedelta | None) -> str:
+    if age is None:
+        return "never"
+    m = int(age.total_seconds() // 60)
+    return "just now" if m < 2 else f"{m} min ago" if m < 120 else f"{m // 60} h ago" if m < 2880 else f"{m // 1440} days ago"
+
+
+def bot_enabled() -> bool:
+    row = bot_state()
+    age = _bot_age(row)
+    return bool(row.get("key_hash")) and age is not None and age < dt.timedelta(days=BOT_DAYS)
+
+
+def _send_bot(text: str, verify: bool = False) -> bool:
+    try:
+        rows = db.post("wa_outbox", {"body": text[:3900], "kind": "test" if verify else "digest"}, prefer="return=representation")
+    except RuntimeError as ex:
+        log.warning("WhatsApp phone bot: couldn't queue (%s)", ex)
+        return _note("Phone bot", False, "couldn't queue the message in the database")
+    usage.hit("whatsapp", 1)
+    if not verify:
+        log.info("Queued WhatsApp digest for the phone bot")
+        return _note("Phone bot", True, "queued for your spare phone")
+    mid, deadline = (rows or [{}])[0].get("id"), time.time() + 75
+    while mid and time.time() < deadline:  # the bot checks every ~15 seconds
+        time.sleep(5)
+        try:
+            r = (db.rows(f"wa_outbox?id=eq.{mid}&select=sent_at,error,attempts") or [{}])[0]
+        except RuntimeError:
+            continue
+        if r.get("sent_at"):
+            return _note("Phone bot", True, "sent from your spare phone")
+        if (r.get("attempts") or 0) >= 5:
+            return _note("Phone bot", False, f"the spare phone couldn't send it: {_mask(r.get('error'))[:200]}")
+    row = bot_state(refresh=True)
+    return _note("Phone bot", False, (
+        f"queued, but the spare phone hasn't sent it yet (bot last seen {_ago(_bot_age(row))}, "
+        f"{row.get('state') or 'unknown'}{': ' + _mask(row.get('detail'))[:120] if row.get('detail') else ''}). "
+        "Check the spare phone: Termux running, internet on. It will still go out when the phone is back."))
+
+
 def meta_enabled() -> bool:
     return bool(os.getenv("WA_TOKEN") and os.getenv("WA_PHONE_ID") and _phone())
 
@@ -75,7 +146,7 @@ def callmebot_enabled() -> bool:
 
 
 def enabled() -> bool:
-    return meta_enabled() or twilio_enabled() or callmebot_enabled()
+    return bot_enabled() or meta_enabled() or twilio_enabled() or callmebot_enabled()
 
 
 def twilio_missing() -> list:
@@ -243,8 +314,10 @@ def _send_callmebot(text: str) -> bool:
 
 
 def send(text: str, verify: bool = False) -> bool:
-    """Try each configured provider in turn (Meta, Twilio, CallMeBot) until one sends."""
+    """Try each configured provider in turn (phone bot, Meta, Twilio, CallMeBot) until one sends."""
     ATTEMPTS.clear()
+    if bot_enabled() and _send_bot(text, verify):
+        return True
     if meta_enabled() and _send_meta(text):
         return True
     if twilio_enabled() and _send_twilio(text, verify):
@@ -256,8 +329,12 @@ def report() -> str:
     """Plain-text WhatsApp status for the test message."""
     lines = [f"⚠️ {c}" for c in checks()]
     if not ATTEMPTS:
-        miss = twilio_missing()
-        lines.insert(0, "WhatsApp: ❌ not set up. Missing GitHub secrets: " + ", ".join(miss) if miss else "WhatsApp: ❌ not sent.")
+        row = bot_state()
+        if row.get("key_hash"):
+            lines.insert(0, f"WhatsApp: ❌ phone bot not seen for a week (last seen {_ago(_bot_age(row))}). "
+                            "Open Termux on the spare phone and start it again.")
+        else:
+            lines.insert(0, "WhatsApp: ❌ not set up. Easiest: Settings → WhatsApp phone bot, with your spare phone.")
         return "\n".join(lines)
     ok = any(a["ok"] for a in ATTEMPTS)
     head = ["WhatsApp: " + ("✅ " if ok else "❌ ") + ("sent" if ok else "failed")]

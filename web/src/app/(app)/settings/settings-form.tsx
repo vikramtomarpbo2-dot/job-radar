@@ -255,7 +255,7 @@ export function SettingsForm({ initial, status, suggest }: {
               );
             })}
           </div>
-          <p className="mt-2 text-xs text-faint">Needs the WhatsApp secrets in GitHub. With Meta&apos;s API each message costs a little, so once a day is cheapest.</p>
+          <p className="mt-2 text-xs text-faint">Sent by your <a href="#whatsapp" className="underline">WhatsApp phone bot</a> (free, so &ldquo;Every scan&rdquo; is fine) or the WhatsApp secrets in GitHub. Nothing is sent overnight except the 8 AM digest.</p>
         </Panel>
 
         <Panel className="p-5 md:p-6">
