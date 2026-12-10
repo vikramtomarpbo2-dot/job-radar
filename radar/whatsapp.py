@@ -7,8 +7,8 @@ Template values may not contain line breaks, so the digest is flattened to one l
 
 Or Twilio (TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_WHATSAPP_FROM + WHATSAPP_PHONE). With Twilio's free
 WhatsApp Sandbox, free-form messages only arrive within 24 hours of your last message to the sandbox number, and you
-re-join every 3 days; so each digest ends with a nudge to reply. With an approved template, set TWILIO_CONTENT_SID
-and the digest goes in as its {{1}} value instead.
+re-join every 3 days; so each digest ends with a nudge to reply. Trial senders take only approved templates: set
+TWILIO_CONTENT_SID and, when free text is refused, the digest goes into the template's {{1}}, {{2}}... slots instead.
 
 Fallback: CallMeBot (WHATSAPP_PHONE + WHATSAPP_APIKEY), free for personal use, plain text to your own number.
 """
@@ -40,6 +40,7 @@ TWILIO_HINTS = {
     63015: ("Your WhatsApp hasn't joined the Twilio sandbox, or the join expired (every 3 days). From the number in "
             "WHATSAPP_PHONE, send the 'join <two-words>' code shown in Twilio Console → Messaging → Try it out → "
             "Send a WhatsApp message, to the number in TWILIO_WHATSAPP_FROM. Then run the test again."),
+    21654: "This Twilio WhatsApp number only sends approved message templates, not free text.",
     63016: "Outside WhatsApp's 24-hour window: send any message to the number in TWILIO_WHATSAPP_FROM on WhatsApp, then run the test again.",
     63018: "Twilio's rate limit: try again in a minute.",
     63024: "Invalid recipient: WHATSAPP_PHONE must be your WhatsApp number with country code, e.g. 919876543210.",
@@ -150,42 +151,75 @@ def _twilio_status(sid, token, msg_sid, wait=20) -> dict:
     return res
 
 
-def _send_twilio(text: str, verify: bool = False) -> bool:
-    sid, token = os.getenv("TWILIO_ACCOUNT_SID", "").strip(), os.getenv("TWILIO_AUTH_TOKEN", "").strip()
-    frm = os.getenv("TWILIO_WHATSAPP_FROM", "").strip()
-    frm = frm if frm.startswith("whatsapp:") else "whatsapp:+" + re.sub(r"[^\d]", "", frm)
-    data = {"From": frm, "To": "whatsapp:+" + _phone()}
-    if os.getenv("TWILIO_CONTENT_SID"):
-        data["ContentSid"] = os.getenv("TWILIO_CONTENT_SID").strip()
-        data["ContentVariables"] = json.dumps({"1": one_line(text)})
-    else:  # free-form (sandbox): only delivered inside the 24-hour window, so ask for a reply to keep it open
-        data["Body"] = (text[:1450] + "\n\n↩️ Reply anything to keep these alerts coming.")
+def _template_vars(sid, token, csid, text) -> dict:
+    """Fill whatever {{n}} slots the template has: the digest headline, then the rest, then the app link."""
+    keys = ["1"]
+    try:
+        r = requests.get(f"https://content.twilio.com/v1/Content/{csid}", auth=(sid, token), timeout=15)
+        keys = sorted((r.json().get("variables") or {"1": ""}).keys(), key=lambda k: (len(k), k)) or keys
+    except (requests.RequestException, ValueError, AttributeError):
+        pass
+    if len(keys) == 1:
+        return {keys[0]: one_line(text)}
+    lines = [ln for ln in text.split("\n") if ln.strip()]
+    vals = {keys[0]: one_line(lines[0] if lines else "Seeker’s Rest", 200),
+            keys[1]: one_line("\n".join(lines[1:]) or "Open Seeker’s Rest for details", 700)}
+    for k in keys[2:]:
+        vals[k] = os.getenv("APP_URL", "").strip() or "Seeker’s Rest"
+    return vals
+
+
+def _twilio_post(sid, token, data, poll) -> tuple:
+    """-> (ok, status, error_code, message)."""
     try:
         r = requests.post(f"{TWILIO}/{sid}/Messages.json", data=data, auth=(sid, token), timeout=30)
     except requests.RequestException as ex:
-        usage.hit("whatsapp", error=True)
-        log.warning("WhatsApp (Twilio) send failed (%s)", type(ex).__name__)
-        return _note("Twilio", False, f"couldn't reach Twilio ({type(ex).__name__})")
+        return False, "", "", f"couldn't reach Twilio ({type(ex).__name__})"
     try:
         res = r.json()
     except ValueError:
         res = {}
-    if r.status_code in (200, 201) and not res.get("error_code"):
-        status = res.get("status", "queued")
-        if verify and res.get("sid"):
-            res = _twilio_status(sid, token, res["sid"]) or res
-            status = res.get("status", status)
-            if status in ("failed", "undelivered") or res.get("error_code"):
-                usage.hit("whatsapp", error=True)
-                detail = _twilio_fail(res.get("error_code"), res.get("error_message") or "", status)
-                log.warning("WhatsApp (Twilio) %s: %s", status, detail)
-                return _note("Twilio", False, detail)
+    if r.status_code not in (200, 201) or res.get("error_code"):
+        code = res.get("code") or res.get("error_code") or (20003 if r.status_code == 401 else "")
+        return False, f"HTTP {r.status_code}", code, res.get("message") or res.get("error_message") or r.text
+    status = res.get("status", "queued")
+    if poll and res.get("sid"):
+        res = _twilio_status(sid, token, res["sid"]) or res
+        status = res.get("status", status)
+        if status in ("failed", "undelivered") or res.get("error_code"):
+            return False, status, res.get("error_code") or "", res.get("error_message") or ""
+    return True, status, "", ""
+
+
+NEEDS_TEMPLATE = {21654, 63016, 63051}  # sender only takes approved templates / outside the 24-hour window
+
+
+def _send_twilio(text: str, verify: bool = False) -> bool:
+    """Full digest as free text first (works in the sandbox's 24-hour window); if Twilio says this sender or this
+    moment needs an approved template and TWILIO_CONTENT_SID is set, send it as that template instead."""
+    sid, token = os.getenv("TWILIO_ACCOUNT_SID", "").strip(), os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+    csid = os.getenv("TWILIO_CONTENT_SID", "").strip()
+    frm = os.getenv("TWILIO_WHATSAPP_FROM", "").strip()
+    frm = frm if frm.startswith("whatsapp:") else "whatsapp:+" + re.sub(r"[^\d]", "", frm)
+    base = {"From": frm, "To": "whatsapp:+" + _phone()}
+    body = text[:1450] + "\n\n↩️ Reply anything to keep these alerts coming."
+    ok, status, code, msg = _twilio_post(sid, token, {**base, "Body": body}, poll=verify or bool(csid))
+    how = "free text"
+    if not ok and csid and str(code).isdigit() and int(code) in NEEDS_TEMPLATE:
+        data = {**base, "ContentSid": csid, "ContentVariables": json.dumps(_template_vars(sid, token, csid, text))}
+        ok, status, code, msg = _twilio_post(sid, token, data, poll=verify)
+        how = "template"
+    if ok:
         usage.hit("whatsapp", 1)
-        log.info("Sent WhatsApp digest (Twilio, %s)", status)
-        return _note("Twilio", True, {"delivered": "delivered", "read": "delivered and read"}.get(
-            status, f"accepted ({status}); not confirmed delivered yet, check your WhatsApp"))
+        log.info("Sent WhatsApp digest (Twilio %s, %s)", how, status)
+        return _note("Twilio", True, {"delivered": f"delivered ({how})", "read": f"delivered and read ({how})"}.get(
+            status, f"accepted as {how} ({status}); not confirmed delivered yet, check your WhatsApp"))
     usage.hit("whatsapp", error=True)
-    detail = _twilio_fail(res.get("code") or (20003 if r.status_code == 401 else ""), res.get("message", r.text), f"HTTP {r.status_code}")
+    detail = msg if not code and msg.startswith("couldn't") else _twilio_fail(code, msg, status)
+    if str(code).isdigit() and int(code) in NEEDS_TEMPLATE and not csid:
+        detail += (" → This Twilio number needs an approved template. Copy the Content SID (starts with HX) from "
+                   "Twilio Console → Messaging → Try it out → Send a WhatsApp message (or Content Template Builder) "
+                   "into GitHub secret TWILIO_CONTENT_SID.")
     log.warning("WhatsApp (Twilio) send failed: %s", detail)
     return _note("Twilio", False, detail)
 
