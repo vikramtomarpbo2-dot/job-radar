@@ -209,9 +209,10 @@ def main():
     tiers = {k: set(v) | ({"jobspy", "adzuna"} if scale else set()) for k, v in TIER_SOURCES.items()}
 
     if args.mode == "test-telegram":
-        telegram.send(["✅ Seeker’s Rest is connected. Your daily digest will arrive here."])
+        msg = "✅ Seeker’s Rest is connected. Your daily digest will arrive here."
         if whatsapp.enabled():
-            whatsapp.send("✅ Seeker’s Rest is connected. Your daily digest will arrive here.")
+            whatsapp.send(msg, verify=True)  # waits for Twilio's delivery result so the report below is real
+        telegram.send([msg + "\n\n" + telegram._e(whatsapp.report())])
         return
     if args.mode == "debug-gmail":
         sources.debug_gmail(cfg.get("gmail", {}))
