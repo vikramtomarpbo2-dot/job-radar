@@ -5,14 +5,14 @@ import { APP_NAME, APP_SHORT } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
-  description: "Your personal job search: every new opening, scored by AI against your CV.",
+  description: "Your calm, AI-powered job search companion: every new opening, scored against your CV.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: APP_SHORT, statusBarStyle: "black-translucent" },
+  icons: { icon: [{ url: "/favicon-64.png", sizes: "64x64" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: APP_SHORT, statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#15170f",
+  themeColor: "#f4f8ff",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

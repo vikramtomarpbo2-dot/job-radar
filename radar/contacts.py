@@ -12,7 +12,7 @@ import re
 
 import requests
 
-from . import db, usage
+from . import db, notify, usage
 from .models import norm
 
 log = logging.getLogger("radar")
@@ -148,6 +148,9 @@ def find(cfg: dict, now: dt.datetime) -> list:
         if contact:
             _fill(g["ids"], contact["email"])
             found.append((g, contact))
+            notify.add("assistant", "contact_found", f"Found a recruiter email for {g['company']}",
+                       f"{contact['email']}{' (' + contact['position'] + ')' if contact.get('position') else ''}. Auto-apply can reach them now.",
+                       f"/jobs/{g['ids'][0]}")
             log.info("Email finder: %s → %s (%s%%)", g["company"], contact["email"], contact["confidence"])
         else:
             log.info("Email finder: no hiring address for %s", g["company"])

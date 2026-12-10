@@ -9,6 +9,8 @@ import { SettingsForm } from "./settings-form";
 import { PasswordForm } from "./password-form";
 import { Watchlist } from "./watchlist";
 import { AutoApply, type Finder, type Waiting } from "./auto-apply";
+import { NotifyPrefsPanel } from "./notify-prefs";
+import { prefsOf } from "@/lib/notifications";
 import { eligibleJobs, usedToday, type ApplyCfg } from "@/lib/autoapply";
 
 export const metadata = { title: "Settings" };
@@ -16,7 +18,7 @@ export const metadata = { title: "Settings" };
 export default async function SettingsPage() {
   const supabase = await createClient();
   const [{ data }, { data: watch }] = await Promise.all([
-    supabase.from("settings").select("config,apply_mode,min_alert_score,mail_ok,mail_checked_at,mail_error").eq("id", 1).single(),
+    supabase.from("settings").select("config,apply_mode,min_alert_score,mail_ok,mail_checked_at,mail_error,notify_prefs").eq("id", 1).single(),
     supabase.from("watchlist").select("*").order("created_at", { ascending: false }),
   ]);
   const cfg = ((data?.config as { apply?: ApplyCfg } | null)?.apply ?? {}) as ApplyCfg;
@@ -55,6 +57,7 @@ export default async function SettingsPage() {
       <SettingsForm initial={data as Settings} status={status} suggest={suggest} />
       <AutoApply mode={(data as Settings).apply_mode} eligible={eligible.length} used={used} cap={cfg.daily_cap ?? 5}
         minScore={cfg.min_score ?? 80} waiting={waiting} finder={finder} aiReady={status.ai} />
+      <NotifyPrefsPanel initial={prefsOf((data as { notify_prefs?: unknown } | null)?.notify_prefs)} />
       <Watchlist initial={(watch ?? []) as Watch[]} />
       <div className="max-w-xl"><PasswordForm /></div>
     </div>

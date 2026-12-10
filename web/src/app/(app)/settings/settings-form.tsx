@@ -190,6 +190,19 @@ export function SettingsForm({ initial, status, suggest }: {
             <input type="range" min={0} max={90} step={5} value={minAlert} className="mt-2 w-full" onChange={(e) => setMinAlert(Number(e.target.value))} />
           </label>
           <p className="mt-2 text-xs text-faint">Every job still appears here on the dashboard.</p>
+          <p className="mt-5 text-sm text-muted">WhatsApp digest</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {([["morning", "Once a day, 8 AM"], ["every_scan", "Every scan with matches"], ["off", "Off"]] as const).map(([v, l]) => {
+              const cur = (cfg.whatsapp?.when ?? "morning") === v;
+              return (
+                <button key={v} type="button" aria-pressed={cur} onClick={() => setCfg((c) => ({ ...c, whatsapp: { ...c.whatsapp, when: v } }))}
+                  className={cn("rounded-full px-3.5 py-1.5 text-sm font-medium", cur ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted hover:text-ink")}>
+                  {l}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-xs text-faint">Needs the WhatsApp secrets in GitHub. With Meta&apos;s API each message costs a little, so once a day is cheapest.</p>
         </Panel>
 
         <Panel className="p-5 md:p-6">

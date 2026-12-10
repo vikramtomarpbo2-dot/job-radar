@@ -23,6 +23,7 @@ export default async function JobPage({ params, searchParams }: {
     supabase.from("outbox").select("*").eq("job_id", id).maybeSingle(),
   ]);
   if (!job) notFound();
+  await supabase.from("jobs").update({ viewed_at: new Date().toISOString() }).eq("id", id); // "Recently viewed" on the homepage
   const j = job as Job;
   const key = companyKey(j.company);
   const { data: contact } = key && j.emails.length

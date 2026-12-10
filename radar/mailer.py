@@ -22,7 +22,7 @@ import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from . import ai, db, usage
+from . import ai, db, notify, usage
 
 log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
@@ -220,6 +220,9 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
             continue
         log.info("Auto-apply: %s %s → %s", "queued" if auto else "drafted", j.title, to)
         if not auto:
+            notify.add("applications", "draft_ready", f"Application ready for {j.company or j.title}",
+                       f"{j.title} ({j.ai_score}% match). Check the email and press Send.", f"/jobs/{j.uid}?tab=email")
+        if not auto:
             from .telegram import _e
             text = (f"✉️ <b>Ready to send</b> · {j.ai_score}% match\n<b>{_e(j.title)}</b>"
                     f"{' at ' + _e(j.company) if j.company else ''}\nTo: {_e(to)}\nSubject: {_e(subject)}\n\n"
@@ -274,6 +277,9 @@ def deliver(now):
                 final = permanent or tries >= MAX_ATTEMPTS
                 db.patch(f"outbox?job_id=eq.{r['job_id']}", {"attempts": tries, "error": why, "state": "failed" if final else "approved"})
                 failed.append((job, r["to_email"], why, final))
+                if final:
+                    notify.add("system", "send_failed", f"Couldn't send your application to {job.get('company') or r['to_email']}",
+                               why, f"/jobs/{r['job_id']}?tab=email", "high")
                 usage.hit("gmail_send", error=True)
                 continue
             usage.hit("gmail_send", 1)
@@ -281,6 +287,8 @@ def deliver(now):
             if job.get("status") in ("new", "saved"):
                 db.patch(f"jobs?id=eq.{r['job_id']}", {"status": "applied"})
             sent.append((job, r["to_email"], r.get("mode"), bool(cv)))
+            notify.add("applications", "auto_sent", f"Application sent to {job.get('company') or r['to_email']}",
+                       f"{job.get('title', '')} → {r['to_email']}{' with your CV' if cv else ''}.", f"/jobs/{r['job_id']}")
             log.info("Sent application: %s → %s", job.get("title"), r["to_email"])
     finally:
         try:

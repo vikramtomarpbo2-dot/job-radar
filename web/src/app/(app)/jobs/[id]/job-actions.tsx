@@ -109,7 +109,7 @@ function calendarLinks(job: InterviewJob, iso: string) {
     action: "TEMPLATE", text, dates: `${utcStamp(start)}/${utcStamp(end)}`, details, location: job.location || "",
   }).toString()}`;
   const esc = (s: string) => s.replace(/[\;,]/g, (m) => `\\${m}`).replace(/\n/g, "\\n");
-  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Vikram Job Search//EN", "BEGIN:VEVENT", `UID:${job.id}@job-finder`,
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Seekers Rest//EN", "BEGIN:VEVENT", `UID:${job.id}@job-finder`,
     `DTSTAMP:${utcStamp(new Date())}`, `DTSTART:${utcStamp(start)}`, `DTEND:${utcStamp(end)}`, `SUMMARY:${esc(text)}`,
     `DESCRIPTION:${esc(details)}`, `LOCATION:${esc(job.location || "")}`,
     "BEGIN:VALARM", "TRIGGER:-PT1H", "ACTION:DISPLAY", "DESCRIPTION:Interview in 1 hour", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");

@@ -46,6 +46,11 @@ export async function POST() {
     queued++;
   }
   const left = Math.max(0, Math.min(eligible.length - queued, room - queued));
+  if (queued) {
+    await supabase.from("notifications").insert({ category: "applications", kind: auto ? "auto_queued" : "draft_ready", priority: "normal",
+      title: auto ? `${queued} application${queued === 1 ? "" : "s"} queued` : `${queued} application email${queued === 1 ? "" : "s"} drafted`,
+      body: auto ? "They go out from your Gmail with the next hourly scan." : "Review each one on its job page, then press Send.", href: "/settings" });
+  }
   return NextResponse.json({ queued, remaining: left, capped: room - queued <= 0 && eligible.length > queued, done: left === 0 || queued === 0 });
 }
 

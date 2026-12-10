@@ -23,7 +23,7 @@ var n=0;function run(doc){doc.querySelectorAll('input:not([type=hidden]):not([ty
 var k=[el.name,el.id,el.getAttribute("autocomplete"),el.getAttribute("aria-label"),el.placeholder,label(el),el.type].join(" ");if(SKIP.test(k))return;
 for(var i=0;i<R.length;i++){if(R[i][0].test(k)){n+=set(el,P[R[i][1]]);break}}})}
 run(document);document.querySelectorAll("iframe").forEach(function(f){try{run(f.contentDocument)}catch(e){}});
-var t=document.createElement("div");t.textContent=n?"Vikram’s Job Search filled "+n+" field"+(n==1?"":"s")+". Check them before you submit.":"Vikram’s Job Search found no empty name, email or phone fields here.";
+var t=document.createElement("div");t.textContent=n?"Seeker’s Rest filled "+n+" field"+(n==1?"":"s")+". Check them before you submit.":"Seeker’s Rest found no empty name, email or phone fields here.";
 t.style.cssText="position:fixed;z-index:2147483647;right:20px;bottom:20px;max-width:320px;background:#d4f74a;color:#15170f;padding:12px 16px;border-radius:14px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 12px 30px rgba(0,0,0,.3)";
 document.body.appendChild(t);setTimeout(function(){t.remove()},4000)})();`;
   return "javascript:" + encodeURIComponent(src.replace(/\n/g, ""));
