@@ -192,6 +192,15 @@ def main():
             sources.ERRORS.append(f"Database: {ex}")
             log.error("%s (falling back to config.yaml)", ex)
             use_db = False
+    if use_db and args.mode == "run" and os.getenv("GITHUB_EVENT_NAME") == "schedule":
+        # The database starts a scan every hour (Settings → Hourly scans); GitHub's own schedule is only a fallback.
+        try:
+            recent = db.rows(f"runs?select=started_at&started_at=gte.{db.iso(now - dt.timedelta(minutes=40))}&limit=1")
+        except RuntimeError:
+            recent = []
+        if recent:
+            log.info("A scan finished in the last 40 minutes; skipping this GitHub-scheduled run")
+            return
     if not cfg:
         cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     # "Free max": many more searches, spread over every hourly run. It needs unlimited Actions minutes, so on
