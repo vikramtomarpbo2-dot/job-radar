@@ -84,7 +84,7 @@ export function WaBot() {
     setBusy("test"); setMsg("Queued. Waiting for the spare phone…");
     const sb = createClient();
     const { data, error } = await sb.from("wa_outbox")
-      .insert({ body: "✅ Seeker’s Rest: your WhatsApp phone bot works. Job alerts will arrive here.", kind: "test" })
+      .insert({ body: "✅ *Seeker’s Rest is connected*\nYour job alerts will arrive here 🚀", kind: "test" })
       .select("id").single();
     if (error || !data) { setBusy(""); setMsg(error?.message ?? "Couldn't queue the test."); return; }
     for (let i = 0; i < 30; i++) {

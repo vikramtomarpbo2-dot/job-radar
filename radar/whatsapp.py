@@ -341,13 +341,61 @@ def report() -> str:
     return "\n".join(head + [f"{'✅' if a['ok'] else '❌'} {a['provider']}: {a['detail']}" for a in ATTEMPTS] + lines)
 
 
-def digest(new, total_new, app_url, date_str) -> str:
-    lines = [f"*Seeker’s Rest* - {date_str}", f"{total_new} new job{'' if total_new == 1 else 's'}"]
-    for j in new[:5]:
-        score = f"{j.ai_score}%" if j.ai_score is not None else "-"
-        lines.append(f"\n*{j.title[:70]}* ({score})\n{j.company}, {j.location}")
-        if app_url:
-            lines.append(f"{app_url}/jobs/{j.uid}")
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+RANK = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"]
+LINE = "━━━━━━━━━━━━━━━"
+
+
+def _clean(s, n=80) -> str:
+    """No stray WhatsApp formatting characters from job data."""
+    s = re.sub(r"[*_~`]+", "", str(s or "")).strip()
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def _dot(score) -> str:
+    return "⚪" if score is None else "🟢" if score >= 80 else "🟡" if score >= 60 else "🟠"
+
+
+def _job(i: int, j, app_url: str) -> str:
+    score = getattr(j, "ai_score", None)
+    head = f"{RANK[i] if i < len(RANK) else '▫️'} *{_clean(j.title, 70)}*"
+    head += f"  {_dot(score)} {score}%" if score is not None else "  ⏳ scoring"
+    where = " · ".join(x for x in (f"🏢 {_clean(j.company, 40)}" if j.company else "",
+                                   f"📍 {_clean(j.location, 40)}" if j.location else "") if x)
+    exp = getattr(j, "min_experience", None)
+    pay = re.sub(r"\bINR\s*", "₹", getattr(j, "salary", "") or getattr(j, "ai_salary", "") or "").replace("~", "≈")
+    extras = [f"💰 {_clean(pay, 32)}" if pay else "",
+              "🎓 Fresher OK" if exp == 0 else f"🧰 {exp}+ yrs" if exp else "",
+              "📧 HR email" if getattr(j, "emails", None) else "",
+              f"via {_clean(j.source, 20)}" if getattr(j, "source", "") else ""]
+    lines = [head, where] + ([" · ".join(x for x in extras if x)] if any(extras) else [])
     if app_url:
-        lines.append(f"\nAll jobs: {app_url}")
-    return "\n".join(lines)
+        lines.append(f"🔗 {app_url}/jobs/{j.uid}")
+    return "\n".join(x for x in lines if x)
+
+
+def digest(jobs, total_new, app_url, when: dt.datetime | None = None, kind: str = "scan", strong: int | None = None,
+           top: int = 5) -> str:
+    """WhatsApp message: hourly alert (kind="scan") or the 8 AM round-up (kind="morning")."""
+    when = (when if isinstance(when, dt.datetime) else dt.datetime.now(dt.timezone.utc)).astimezone(IST)
+    jobs = sorted(jobs, key=lambda j: (getattr(j, "ai_score", None) is None, -(getattr(j, "ai_score", None) or 0)))
+    plural = "" if total_new == 1 else "s"
+    if kind == "morning":
+        head = ["☀️ *Good morning!* · Seeker’s Rest", f"🗓️ {when:%a %d %b}", "",
+                f"📊 *{total_new} new job{plural}* in the last 24 h"]
+    else:
+        head = ["⚡ *New job alert* · Seeker’s Rest", f"🗓️ {when:%a %d %b} · {when:%I:%M %p}".replace(" 0", " "), "",
+                f"📊 *{total_new} new job{plural}* this scan"]
+    if strong:
+        head[-1] += f" · 🔥 *{strong}* strong match{'es' if strong != 1 else ''}"
+    if jobs:
+        head.append("Your top picks 👇" if kind == "morning" else "Best matches 👇")
+    body = [_job(i, j, app_url) for i, j in enumerate(jobs[:top])]
+    more = max(0, total_new - min(top, len(jobs)))
+    foot = [LINE]
+    if more:
+        foot.append(f"➕ *{more} more* waiting in the app")
+    if app_url:
+        foot.append(f"📲 *See all:* {app_url}/jobs?status=new&sort=new")
+    foot.append("_🟢 80%+ · 🟡 60%+ · 🟠 below 60% match_")
+    return "\n".join(head + [LINE] + ["\n\n".join(body)] + foot) if body else "\n".join(head + foot)
