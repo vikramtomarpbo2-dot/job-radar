@@ -122,7 +122,7 @@ export function WaBot() {
         <div className="mt-3 flex flex-wrap gap-2">
           {runs.map((r) => (
             <Chip key={r.name} tone={!r.live ? "rose" : r.state === "connected" ? "good" : "amber"}>
-              {r.name === "cloud" ? "☁️ Cloud" : r.name === "phone" ? "📱 Phone" : r.name}: {!r.live ? `offline · ${ago(r.seen, now)}` : r.state ?? "starting"}
+              {r.name === "cloud" ? "☁️ Cloud" : r.name === "render" ? "🌐 Render" : r.name === "phone" ? "📱 Phone" : r.name}: {!r.live ? `offline · ${ago(r.seen, now)}` : r.state ?? "starting"}
             </Chip>
           ))}
         </div>
@@ -130,7 +130,7 @@ export function WaBot() {
 
       {pairingCode && (
         <div className="mt-4 rounded-2xl bg-[var(--glass)] p-4">
-          <p className="text-sm text-muted">{pairingRun?.name === "cloud" ? "Cloud bot: " : ""}On the spare phone: WhatsApp → ⋮ → Linked devices → Link a device → <b>Link with phone number instead</b>, then type:</p>
+          <p className="text-sm text-muted">{pairingRun && pairingRun.name !== "phone" ? `${pairingRun.name === "render" ? "Render" : "Cloud"} bot: ` : ""}On the spare phone: WhatsApp → ⋮ → Linked devices → Link a device → <b>Link with phone number instead</b>, then type:</p>
           <p className="mt-2 font-mono text-3xl font-extrabold tracking-[0.2em]">{pairingCode}</p>
         </div>
       )}

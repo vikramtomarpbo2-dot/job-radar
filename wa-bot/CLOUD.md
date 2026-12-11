@@ -3,6 +3,26 @@
 Why: a server never sleeps, so alerts keep flowing even when Android stops Termux. The phone bot can keep running
 as a backup: both bots share the queue safely (each message is claimed by one bot, each command answered once).
 
+## Render (free, no card) — recommended backup
+
+The bot keeps its WhatsApp login in your database (Render wipes its disk on restarts), and your database visits it
+every 10 minutes so Render's free plan never puts it to sleep. Free plan: 750 hours a month, enough for 24/7.
+
+1. Sign up at https://render.com (Google or GitHub login; no card needed for the free plan).
+2. On the spare phone (Termux), show the 5 values Render will ask for:
+   ```
+   bash ~/seekers-rest-bot/cloud.sh render
+   ```
+   (If `cloud.sh` is missing or old, run the keep-alive command once first.)
+3. Open https://render.com/deploy?repo=https://github.com/vikramtomarpbo2-dot/job-radar → paste the 5 values →
+   **Apply**. First deploy takes ~3 minutes.
+4. When it's **Live**, the app shows **🌐 Render: pairing** with a code (Settings → WhatsApp phone bot). Enter it on the
+   spare phone: WhatsApp → ⋮ → Linked devices → Link a device → **Link with phone number instead**.
+5. The app then shows **🌐 Render: connected** next to **📱 Phone**. Both share the work; if one stops, the other
+   keeps sending.
+
+Note: WhatsApp may treat cloud logins with more suspicion than a home phone. Use only the spare number.
+
 ## Google Cloud (e2-micro, free tier)
 
 **1. Make a key on the spare phone** (Termux):

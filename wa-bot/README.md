@@ -27,7 +27,7 @@ Log: `tail -f $PREFIX/var/log/sv/seekers-bot/current` · restart: `sv restart se
 The scanner messages you on Telegram if the bot is offline for more than 30 minutes.
 
 ## Always on: free cloud server
-See [CLOUD.md](CLOUD.md): two commands from the phone put a second bot on a free Google Cloud (or Oracle) server.
+See [CLOUD.md](CLOUD.md): a free backup bot on Render (no card), or a server on Google Cloud / Oracle.
 
 ## Commands (reply to the bot on WhatsApp)
 `apply 2` (or `apply 1 3`) · `skip 3` · `save 1` · `done 3` (Naukri list) · `more` · `status` · `pause` / `resume` · `help`

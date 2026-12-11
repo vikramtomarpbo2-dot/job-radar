@@ -2,14 +2,15 @@
 // pulls queued job alerts from Supabase every few seconds and sends them to your main number.
 // Setup: Settings → WhatsApp phone bot in the app gives you the one command to paste into Termux.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState } from "@whiskeysockets/baileys";
+import makeWASocket, { Browsers, BufferJSON, DisconnectReason, fetchLatestBaileysVersion, initAuthCreds, makeCacheableSignalKeyStore, proto, useMultiFileAuthState } from "@whiskeysockets/baileys";
 import pino from "pino";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const AUTH = join(DIR, "auth");
-const VERSION = "wa-bot 1.3";
+const VERSION = "wa-bot 1.4";
 const POLL_MS = 15_000;
 const DRY = process.env.WA_BOT_DRY === "1"; // test mode: no WhatsApp, prints messages instead
 
@@ -25,7 +26,9 @@ const SUPABASE_KEY = cfg("SUPABASE_KEY");
 const BOT_KEY = cfg("BOT_KEY");
 const BOT_PHONE = digits(cfg("BOT_PHONE"));
 const TO_PHONE = digits(cfg("TO_PHONE"));
-const BOT_NAME = (cfg("BOT_NAME") || "phone").slice(0, 30); // "phone" or "cloud": two bots can share the work safely
+const BOT_NAME = (cfg("BOT_NAME") || "phone").slice(0, 30); // "phone", "cloud" or "render": bots share the work safely
+// Render's free plan wipes the disk on restart: keep the WhatsApp login in the database instead (AUTH_STORE=db)
+const DB_AUTH = cfg("AUTH_STORE") === "db";
 
 for (const [k, v] of Object.entries({ SUPABASE_URL, SUPABASE_KEY, BOT_KEY, BOT_PHONE, TO_PHONE })) {
   if (!v) { console.error(`Missing ${k} in ${join(DIR, ".env")}. Run the setup command from Settings again.`); process.exit(1); }
@@ -83,12 +86,69 @@ async function poll() {
   }
 }
 
+/** WhatsApp login stored in Supabase (wa_auth), same shape as Baileys' file store. */
+async function useDbAuthState() {
+  const read = async (keys) => {
+    const out = {};
+    for (let i = 0; i < keys.length; i += 200) {
+      for (const r of (await rpc("wa_auth_get", { p_key: BOT_KEY, p_bot: BOT_NAME, p_ids: keys.slice(i, i + 200) })) || []) {
+        out[r.key] = JSON.parse(r.value, BufferJSON.reviver);
+      }
+    }
+    return out;
+  };
+  const write = (items) => rpc("wa_auth_set", { p_key: BOT_KEY, p_bot: BOT_NAME, p_items: items });
+  const creds = (await read(["creds"])).creds || initAuthCreds();
+  return {
+    state: {
+      creds,
+      keys: {
+        get: async (type, ids) => {
+          const found = await read(ids.map((id) => `${type}-${id}`));
+          const data = {};
+          for (const id of ids) {
+            let v = found[`${type}-${id}`];
+            if (type === "app-state-sync-key" && v) v = proto.Message.AppStateSyncKeyData.fromObject(v);
+            if (v !== null && v !== undefined) data[id] = v;
+          }
+          return data;
+        },
+        set: async (data) => {
+          const items = {};
+          for (const type in data) for (const id in data[type]) {
+            const v = data[type][id];
+            items[`${type}-${id}`] = v ? JSON.stringify(v, BufferJSON.replacer) : null;
+          }
+          if (Object.keys(items).length) await write(items);
+        },
+      },
+    },
+    saveCreds: () => write({ creds: JSON.stringify(creds, BufferJSON.replacer) }),
+    clear: () => rpc("wa_auth_clear", { p_key: BOT_KEY, p_bot: BOT_NAME }),
+  };
+}
+
+// Render (and similar hosts) need a web port; the database visits /health every 10 minutes to keep it awake.
+if (process.env.PORT) {
+  createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, bot: BOT_NAME, state, version: VERSION }));
+  }).listen(Number(process.env.PORT), () => log(`Health check on port ${process.env.PORT}`));
+  const url = process.env.RENDER_EXTERNAL_URL;
+  if (url) rpc("wa_ping_url", { p_key: BOT_KEY, p_url: url }).catch((e) => log(`Couldn't save the wake-up URL: ${e.message}`));
+}
+
+let authStore = null;
+let pairedAt = 0;
+
 async function connect() {
-  const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH);
+  authStore = DB_AUTH ? await useDbAuthState() : null;
+  const { state: auth, saveCreds } = authStore || await useMultiFileAuthState(AUTH);
   let version;
   try { ({ version } = await fetchLatestBaileysVersion()); } catch { /* use the library's default */ }
   sock = makeWASocket({
-    auth, version, logger: pino({ level: "silent" }), browser: Browsers.ubuntu("Chrome"),
+    auth: DB_AUTH ? { creds: auth.creds, keys: makeCacheableSignalKeyStore(auth.keys, pino({ level: "silent" })) } : auth,
+    version, logger: pino({ level: "silent" }), browser: Browsers.ubuntu("Chrome"),
     markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false,
   });
   sock.ev.on("creds.update", saveCreds);
@@ -113,8 +173,9 @@ async function connect() {
     }
   });
   sock.ev.on("connection.update", async (u) => {
-    if (u.qr && !auth.creds.registered && !pairing) {
+    if (u.qr && !auth.creds.registered && (!pairing || Date.now() - pairedAt > 180_000)) {
       pairing = true;
+      pairedAt = Date.now();
       try {
         const code = await sock.requestPairingCode(BOT_PHONE);
         const pretty = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
@@ -143,6 +204,13 @@ async function connect() {
       if (code === DisconnectReason.loggedOut) {
         state = "logged_out"; detail = "Unlinked from WhatsApp: start the bot again to pair";
         await poll();
+        if (DB_AUTH) {  // cloud host: forget the login and offer a new pairing code (at most every 3 minutes)
+          await authStore?.clear().catch(() => {});
+          log("Unlinked from WhatsApp: a new pairing code will appear (also in the app).");
+          pairing = false;
+          setTimeout(() => connect().catch((e) => log(`Reconnect failed: ${e?.message || e}`)), 15_000);
+          return;
+        }
         rmSync(AUTH, { recursive: true, force: true });
         writeFileSync(join(DIR, "UNLINKED"), new Date().toISOString()); // the service waits instead of re-pairing in a loop
         log("This device was unlinked from WhatsApp. Run: bash ~/seekers-rest-bot/run.sh to pair again.");
