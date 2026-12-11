@@ -10,7 +10,7 @@ import pino from "pino";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const AUTH = join(DIR, "auth");
-const VERSION = "wa-bot 1.4";
+const VERSION = "wa-bot 1.5";
 const POLL_MS = 15_000;
 const DRY = process.env.WA_BOT_DRY === "1"; // test mode: no WhatsApp, prints messages instead
 
@@ -26,9 +26,10 @@ const SUPABASE_KEY = cfg("SUPABASE_KEY");
 const BOT_KEY = cfg("BOT_KEY");
 const BOT_PHONE = digits(cfg("BOT_PHONE"));
 const TO_PHONE = digits(cfg("TO_PHONE"));
-const BOT_NAME = (cfg("BOT_NAME") || "phone").slice(0, 30); // "phone", "cloud" or "render": bots share the work safely
-// Render's free plan wipes the disk on restart: keep the WhatsApp login in the database instead (AUTH_STORE=db)
-const DB_AUTH = cfg("AUTH_STORE") === "db";
+const ON_RENDER = process.env.RENDER === "true"; // set by Render on every service
+const BOT_NAME = (cfg("BOT_NAME") || (ON_RENDER ? "render" : "phone")).slice(0, 30); // bots share the work safely
+// Render's free plan wipes the disk on restart: keep the WhatsApp login in the database (default on Render)
+const DB_AUTH = cfg("AUTH_STORE") === "db" || (ON_RENDER && cfg("AUTH_STORE") !== "file");
 
 for (const [k, v] of Object.entries({ SUPABASE_URL, SUPABASE_KEY, BOT_KEY, BOT_PHONE, TO_PHONE })) {
   if (!v) { console.error(`Missing ${k} in ${join(DIR, ".env")}. Run the setup command from Settings again.`); process.exit(1); }
@@ -224,7 +225,7 @@ async function connect() {
 }
 
 process.on("unhandledRejection", (e) => log(`Error: ${e?.message || e}`));
-log(`Seeker’s Rest WhatsApp bot (${VERSION}, ${BOT_NAME}) starting${DRY ? " in dry-run mode" : ""}…`);
+log(`Seeker’s Rest WhatsApp bot (${VERSION}, ${BOT_NAME}, login stored ${DB_AUTH ? "in the database" : "on disk"}) starting${DRY ? " in dry-run mode" : ""}…`);
 if (!DRY) await connect();
 await poll();
 setInterval(poll, POLL_MS);
