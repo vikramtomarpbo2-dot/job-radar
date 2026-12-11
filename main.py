@@ -411,8 +411,17 @@ def main():
                     day_strong = db.count(f"found_at=gte.{since}&status=neq.hidden&ai_score=gte.80")
                 except RuntimeError as ex:
                     log.warning("WhatsApp digest: %s", ex)
-            whatsapp.send(whatsapp.digest(day_jobs, day_total, telegram.app_url(), kind="morning", strong=day_strong),
-                          refs=whatsapp.LAST_REFS)
+            extras = {}
+            if use_db:
+                try:  # yesterday in numbers, for the good-morning message
+                    since = db.iso(now - dt.timedelta(hours=24))
+                    extras = {"applied": len(db.rows(f"outbox?select=job_id&state=eq.sent&sent_at=gte.{since}&limit=200")),
+                              "replies": len(db.rows(f"outbox?select=job_id&replied_at=gte.{since}&limit=200")),
+                              "interviews": len(db.interviews_between(db.iso(now), db.iso(now + dt.timedelta(days=1))))}
+                except RuntimeError:
+                    pass
+            whatsapp.send(whatsapp.digest(day_jobs, day_total, telegram.app_url(), kind="morning", strong=day_strong,
+                                          name=(profile or {}).get("full_name", ""), extras=extras), refs=whatsapp.LAST_REFS)
         elif wa_when == "every_scan" and shown and not silent:  # hourly alerts; quiet at night
             whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), kind="scan",
                                           strong=sum((j.ai_score or 0) >= 80 for j in new)), refs=whatsapp.LAST_REFS)
@@ -421,26 +430,42 @@ def main():
             and (scan == "morning" or now.hour == 8):  # Naukri quick-apply list: ~9:40 AM and ~1:40 PM India time
         naukri_quick_apply(now, scan == "morning")
 
+    if use_db and args.mode == "run" and whatsapp.enabled() and not silent and wa_when != "off":
+        note = whatsapp.updates(notify.pending(), telegram.app_url())  # reminders, interviews today, tips, system notes
+        if note:
+            whatsapp.send(note)
+
     if use_db and args.mode == "run":  # phone notifications (Settings → Notifications → Phone notifications)
         items = []
         if shown:
-            top = sorted(shown, key=lambda j: -(j.ai_score or 0))[:2]
-            items.append({"title": f"⚡ {len(new)} new job{'s' if len(new) != 1 else ''}", "tag": "jobs", "category": "jobs",
-                          "body": " · ".join(f"{j.title[:40]} ({j.ai_score}%)" if j.ai_score is not None else j.title[:40] for j in top),
-                          "url": "/jobs?status=new&sort=new"})
+            top = sorted(shown, key=lambda j: -(j.ai_score or 0))[:3]
+            strong = sum((j.ai_score or 0) >= 80 for j in new)
+            items.append({"title": f"⚡ {len(new)} new job{'s' if len(new) != 1 else ''}" + (f" · 🔥 {strong} strong" if strong else ""),
+                          "body": "\n".join(f"{whatsapp._dot(j.ai_score)} {j.ai_score if j.ai_score is not None else '–'}% · "
+                                            f"{whatsapp._title(j.title, 38)} · {whatsapp._clean(j.company, 22)}" for j in top),
+                          "url": "/jobs?status=new&sort=new", "tag": "jobs", "category": "jobs", "job_id": top[0].uid,
+                          "actions": [{"action": "open", "title": "👀 View jobs"}, {"action": "apply", "title": "📤 Apply to #1"}]})
+        if scan == "morning" and use_db:
+            items.append({"title": f"☀️ Good morning{', ' + ((profile or {}).get('full_name') or '').split()[0] if (profile or {}).get('full_name') else ''}!",
+                          "body": f"{len(new)} new jobs this morning. Your top picks are ready.", "url": "/", "tag": "morning", "category": "jobs",
+                          "actions": [{"action": "open", "title": "☀️ See today’s picks"}]})
         for r in replies.FOUND[:2]:
-            items.append({"title": f"📬 {r.get('company') or r.get('addr')} replied" + (": interview?" if r.get("kind") == "interview" else ""),
-                          "body": r.get("subject", ""), "url": f"/jobs/{r['job_id']}", "tag": f"reply-{r['job_id']}",
-                          "category": "interviews" if r.get("kind") == "interview" else "applications", "priority": "high"})
+            items.append({"title": ("🎉 Interview invite from " if r.get("kind") == "interview" else "📬 Reply from ") + (r.get("company") or r.get("addr") or ""),
+                          "body": f"{whatsapp._title(r.get('title'), 50)}\n“{whatsapp._clean(r.get('subject'), 80)}”", "url": f"/jobs/{r['job_id']}",
+                          "tag": f"reply-{r['job_id']}", "category": "interviews" if r.get("kind") == "interview" else "applications",
+                          "priority": "high", "url2": "https://mail.google.com/mail/u/0/#search/" + __import__("urllib.parse").parse.quote(f"from:{r.get('addr', '')}"),
+                          "actions": [{"action": "gmail", "title": "📧 Open Gmail"}, {"action": "open", "title": "💼 View job"}]})
         if mailer.EVENTS.get("sent"):
-            items.append({"title": f"📤 Sent {len(mailer.EVENTS['sent'])} application{'s' if len(mailer.EVENTS['sent']) != 1 else ''}",
-                          "body": ", ".join(e["title"][:35] for e in mailer.EVENTS["sent"][:3]), "url": "/tracker", "tag": "apps",
-                          "category": "applications"})
+            sent = mailer.EVENTS["sent"]
+            items.append({"title": f"📤 {len(sent)} application{'s' if len(sent) != 1 else ''} sent",
+                          "body": "\n".join(f"✅ {whatsapp._title(e['title'], 40)} · {whatsapp._clean(e.get('company'), 24)}" for e in sent[:3]),
+                          "url": "/tracker", "tag": "apps", "category": "applications", "actions": [{"action": "open", "title": "📋 Open tracker"}]})
         walk = [j for j in new if any("Walk-in" in f for f in j.flags)]
         if walk:
-            items.append({"title": f"🚶 {len(walk)} walk-in drive{'s' if len(walk) != 1 else ''}", "body": walk[0].title[:60],
+            items.append({"title": f"🚶 {len(walk)} walk-in drive{'s' if len(walk) != 1 else ''}",
+                          "body": "\n".join(f"{whatsapp._title(j.title, 40)} · {whatsapp._place(j.location)}" for j in walk[:3]),
                           "url": f"/jobs/{walk[0].uid}", "tag": "walkin", "category": "jobs"})
-        items += [{"title": n["title"], "body": n.get("body") or "", "url": n.get("href") or "/notifications", "tag": n["kind"],
+        items += [{"title": f"🔔 {n['title']}", "body": n.get("body") or "", "url": n.get("href") or "/notifications", "tag": n["kind"],
                    "category": n["category"], "priority": "high"} for n in notify.pending() if n.get("priority") == "high"]
         push.send(items, silent=silent)
 

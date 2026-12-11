@@ -14,7 +14,8 @@ export async function publicKey(supabase: SupabaseClient): Promise<string> {
   return pub as string;
 }
 
-export type PushItem = { title: string; body?: string; url?: string; tag?: string; silent?: boolean };
+export type PushItem = { title: string; body?: string; url?: string; tag?: string; silent?: boolean; important?: boolean;
+  actions?: { action: string; title: string }[]; job_id?: string; url2?: string };
 
 /** Sends to every saved device; removes devices that unsubscribed. */
 export async function sendAll(supabase: SupabaseClient, item: PushItem) {

@@ -66,8 +66,10 @@ def send(items: list, silent: bool = False) -> int:
     sent = 0
     for sub in subs:
         for it in items:
-            payload = {k: it[k] for k in ("title", "body", "url", "tag") if it.get(k)}
+            payload = {k: it[k] for k in ("title", "body", "url", "tag", "job_id", "url2") if it.get(k)}
+            payload["actions"] = (it.get("actions") or [])[:2]  # Android shows up to two buttons
             payload["silent"] = bool(silent and it.get("priority") != "high")
+            payload["important"] = it.get("priority") == "high"
             try:
                 webpush({"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
                         data=json.dumps(payload), vapid_private_key=vapid, vapid_claims={"sub": SUBJECT}, ttl=6 * 3600)
