@@ -1,7 +1,7 @@
 // Seeker’s Rest WhatsApp bot. Runs on your spare phone (Termux) as a linked device of the spare number's WhatsApp,
 // pulls queued job alerts from Supabase every few seconds and sends them to your main number.
 // Setup: Settings → WhatsApp phone bot in the app gives you the one command to paste into Termux.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState } from "@whiskeysockets/baileys";
@@ -9,7 +9,7 @@ import pino from "pino";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const AUTH = join(DIR, "auth");
-const VERSION = "wa-bot 1.0";
+const VERSION = "wa-bot 1.1";
 const POLL_MS = 15_000;
 const DRY = process.env.WA_BOT_DRY === "1"; // test mode: no WhatsApp, prints messages instead
 
@@ -31,6 +31,17 @@ for (const [k, v] of Object.entries({ SUPABASE_URL, SUPABASE_KEY, BOT_KEY, BOT_P
 }
 
 const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
+
+// One bot at a time: two copies on the same WhatsApp link keep kicking each other off.
+const LOCK = join(DIR, "bot.pid");
+try {
+  const pid = Number(readFileSync(LOCK, "utf8"));
+  if (pid && pid !== process.pid && readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("bot.mjs")) {
+    console.log(`The bot is already running (pid ${pid}). Nothing to do.`);
+    process.exit(3);
+  }
+} catch { /* no lock, or that process is gone */ }
+writeFileSync(LOCK, String(process.pid));
 let sock = null, connected = DRY, state = DRY ? "connected" : "starting", detail = "", busy = false, pairing = false, toJid = `${TO_PHONE}@s.whatsapp.net`;
 
 async function rpc(fn, args) {
@@ -112,6 +123,7 @@ async function connect() {
         state = "logged_out"; detail = "Unlinked from WhatsApp: start the bot again to pair";
         await poll();
         rmSync(AUTH, { recursive: true, force: true });
+        writeFileSync(join(DIR, "UNLINKED"), new Date().toISOString()); // the service waits instead of re-pairing in a loop
         log("This device was unlinked from WhatsApp. Run: bash ~/seekers-rest-bot/run.sh to pair again.");
         process.exit(2); // run.sh stops instead of looping
       }
