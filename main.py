@@ -347,7 +347,7 @@ def main():
         mailer.prepare_requested(profile, now)  # "apply 2" from WhatsApp: whatever the score or daily cap
         msgs += mailer.prepare(new, apply_mode, cfg.get("apply") or {}, profile, now,
                                telegram.app_url(), interactive)
-        sent_msgs, warn = mailer.deliver(now)
+        sent_msgs, warn = mailer.deliver(now, cfg.get("apply") or {})
         msgs += sent_msgs
         if warn and big:
             msgs.append("⚠️ " + telegram._e(warn))

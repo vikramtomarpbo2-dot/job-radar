@@ -356,10 +356,12 @@ def send_followups(now, profile) -> int:
 
 
 # ------------------------------------------------------------------ delivery
-def deliver(now):
+def deliver(now, cfg=None):
     """Sends every approved email in the outbox. Returns (Telegram messages, warning or '')."""
+    tailored = (cfg or {}).get("cv_mode") == "tailored"
     try:
-        queue = db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,jobs(title,company,status)"
+        queue = db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,jobs(title,company,status"
+                        f"{',description' if tailored else ''})"
                         "&state=eq.approved&order=approved_at.asc&limit=20")
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
@@ -374,7 +376,7 @@ def deliver(now):
         return [], f"{len(queue)} application(s) are waiting: {err}"
 
     user, _ = creds()
-    prof = (db.rows("profile?id=eq.1&select=full_name,cv_path,cv_file_name") or [{}])[0]
+    prof = (db.rows("profile?id=eq.1&select=" + ("*" if tailored else "full_name,cv_path,cv_file_name")) or [{}])[0]
     cv = db.download("cv", prof["cv_path"]) if prof.get("cv_path") else None
     sent, failed = [], []
     try:
@@ -386,7 +388,15 @@ def deliver(now):
             msg["Subject"] = r["subject"]
             msg["Message-ID"] = make_msgid(domain=user.split("@")[-1])
             msg.set_content(r["body"])
-            if cv:
+            pdf = None
+            if tailored:  # a one-page CV matched to this job; falls back to the uploaded one
+                from .cv import tailored_pdf
+                pdf = tailored_pdf(job, prof)
+            if pdf:
+                who = re.sub(r"[^A-Za-z0-9]+", "_", prof.get("full_name") or "CV").strip("_")
+                co = re.sub(r"[^A-Za-z0-9]+", "_", job.get("company") or "").strip("_")[:30]
+                msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"{who}_CV{'_' + co if co else ''}.pdf")
+            elif cv:
                 msg.add_attachment(cv, maintype="application", subtype="pdf", filename=prof.get("cv_file_name") or "CV.pdf")
             try:
                 smtp.send_message(msg)
