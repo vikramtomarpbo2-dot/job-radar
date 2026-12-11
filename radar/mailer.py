@@ -26,7 +26,10 @@ from . import ai, db, notify, usage
 
 log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
-NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|alerts?@|noreply|bounce|example\.", re.I)
+NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|alerts?@|noreply|bounce|example\.|"
+                      # inboxes that are not for applications (e.g. disability-accommodation or sales mailboxes)
+                      r"accommodat|accessib|privacy|legal|compliance|ethics|security|abuse|unsubscribe|"
+                      r"^(?:sales|marketing|support|helpdesk|billing|press|media|investors?|ir|webmaster|postmaster)@", re.I)
 MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
 

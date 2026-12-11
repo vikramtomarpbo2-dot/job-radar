@@ -14,8 +14,17 @@ linked to that phone's WhatsApp as a "linked device" (WhatsApp Web protocol via 
 5. A pairing code appears (also in the app). On the spare phone: WhatsApp → ⋮ → Linked devices → Link a device → *Link with phone number instead* → type the code.
 6. "Connected ✅" → tap **Send a test** in the app.
 
-Keep it running: spare phone on charger + Wi-Fi, battery optimisation off for Termux, keep the Termux notification.
-After a reboot: open Termux and run `bash ~/seekers-rest-bot/run.sh`, or install **Termux:Boot** (F-Droid) and open it once so it starts by itself.
+## Keep it running 24/7
+1. Make it a background service (restarts by itself, starts after reboot), in Termux:
+   `curl -fsSL https://raw.githubusercontent.com/vikramtomarpbo2-dot/job-radar/main/wa-bot/keepalive.sh | bash`
+2. Install **Termux:Boot** from F-Droid and open it once.
+3. Phone settings → Apps → Termux → Battery: *Allow background activity* + *Allow auto launch* (Unrestricted).
+4. Recent apps: lock the Termux card. Keep the "wake lock held" notification.
+5. Android 14+: Developer options → *Disable child process restrictions* (stops Android killing the bot with "signal 9").
+6. Charger + Wi-Fi on, Wi-Fi kept on during sleep.
+
+Log: `tail -f $PREFIX/var/log/sv/seekers-bot/current` · restart: `sv restart seekers-bot`.
+The scanner messages you on Telegram if the bot is offline for more than 30 minutes.
 
 ## Notes
 - Unofficial protocol: use only a spare number. The bot only messages your own number, a few times a day.

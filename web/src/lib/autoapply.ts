@@ -8,7 +8,8 @@ export type Eligible = { id: string; title: string; company: string; location: s
   ai_reason: string | null; matched_skills: string[]; emails: string[] };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const NO_REPLY = /no-?reply|do-?not-?reply|mailer-daemon|notifications?@|alerts?@|noreply|bounce|example\./i;
+// Not application inboxes: no-reply, disability-accommodation, legal, sales/support mailboxes...
+const NO_REPLY = /no-?reply|do-?not-?reply|mailer-daemon|notifications?@|alerts?@|noreply|bounce|example\.|accommodat|accessib|privacy|legal|compliance|ethics|security|abuse|unsubscribe|^(?:sales|marketing|support|helpdesk|billing|press|media|investors?|ir|webmaster|postmaster)@/i;
 const DAY = 86400e3;
 
 export const companyKey = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");

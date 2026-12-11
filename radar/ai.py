@@ -18,6 +18,7 @@ FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash
 _ALL: list | None = None      # models this key can call (listed once per run)
 EXHAUSTED: set = set()        # models whose free daily quota is used up (this run)
 WORKING: dict = {}            # kind -> model that answered last
+LAST: dict = {}               # finish reason of the last answer (for logs when a batch comes back empty)
 
 
 def enabled() -> bool:
@@ -112,7 +113,10 @@ def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", schema:
                     _think_choice[model] = think
                     log.info("Gemini model %s for %s (thinking: %s)", model, kind, think or "default")
                 WORKING[kind] = model
-                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                cand = (r.json().get("candidates") or [{}])[0]
+                parts = (cand.get("content") or {}).get("parts") or []
+                LAST.update(model=model, finish=cand.get("finishReason", ""),
+                            blocked=(r.json().get("promptFeedback") or {}).get("blockReason", ""))
                 return "".join(p.get("text", "") for p in parts if not p.get("thought"))
             last = f"{model} HTTP {r.status_code}: {r.text[:160]}"
             if r.status_code == 400 and re.search(r"schema", r.text, re.I) and schema and model not in _no_schema:
@@ -145,7 +149,9 @@ def parse_json_array(raw: str) -> list:
     raw = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip()).strip()
     try:
         data = json.loads(raw)
-        return data if isinstance(data, list) else data.get("jobs", []) if isinstance(data, dict) else []
+        if isinstance(data, dict):  # {"jobs": [...]} or similar wrapper
+            data = next((v for v in data.values() if isinstance(v, list)), [])
+        return data if isinstance(data, list) else []
     except ValueError:
         pass
     out, depth, start, in_str, esc = [], 0, None, False, False
@@ -211,6 +217,17 @@ SCHEMA = {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["i", "score"
     "nationality_restricted": {"type": "BOOLEAN"}, "min_experience": {"type": "INTEGER", "nullable": True}, "salary": _STR}}}
 
 
+def _score_batch(batch, ptext: str) -> list:
+    listing = "\n\n".join(
+        f"[{i}] {j.title} | {j.company} | {j.location}\n{(j.description or '(no description; judge from title)')[:900]}"
+        for i, j in enumerate(batch))
+    raw = _generate(PROMPT.format(profile=ptext, jobs=listing), schema=SCHEMA)
+    data = [x for x in parse_json_array(raw) if isinstance(x, dict) and "score" in x]
+    if not data and raw:
+        log.info("Unreadable AI answer (%s): %s", LAST.get("finish") or "?", raw[:160].replace("\n", " "))
+    return data
+
+
 def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) -> int:
     """Fills ai_* fields on up to `limit` jobs, stopping early once `budget_s` seconds have passed
     (so a big batch never pushes the run past its time limit; leftovers are scored by later runs). Returns number scored."""
@@ -222,11 +239,12 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
             log.info("AI scoring paused after %.0fs; %d left for the next run", time.monotonic() - start, len(todo) - b)
             break
         batch = todo[b:b + BATCH]
-        listing = "\n\n".join(
-            f"[{i}] {j.title} | {j.company} | {j.location}\n{(j.description or '(no description; judge from title)')[:900]}"
-            for i, j in enumerate(batch))
         try:
-            data = parse_json_array(_generate(PROMPT.format(profile=ptext, jobs=listing), schema=SCHEMA))
+            data = _score_batch(batch, ptext)
+            if not data and len(batch) > 5:  # empty or unreadable answer: try again in two halves
+                half = len(batch) // 2
+                data = _score_batch(batch[:half], ptext) + [dict(x, i=int(x["i"]) + half) for x in _score_batch(batch[half:], ptext)
+                                                            if str(x.get("i", "")).lstrip("-").isdigit()]
         except RuntimeError as ex:
             log.error("AI scoring batch failed: %s", ex)
             if any(x in str(ex) for x in ("HTTP 400", "HTTP 401", "HTTP 403", "network error", "too slow", "every model")):
@@ -234,7 +252,8 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
                 break  # bad key, or Gemini not answering: don't burn the run's time
             continue
         if not data:
-            log.warning("AI scoring batch returned nothing usable; retrying these jobs next run")
+            log.warning("AI scoring batch returned nothing usable (%s, finish: %s%s); retrying these jobs next run",
+                        LAST.get("model"), LAST.get("finish") or "?", f", blocked: {LAST['blocked']}" if LAST.get("blocked") else "")
         for item in data:
             try:
                 j = batch[int(item["i"])]
