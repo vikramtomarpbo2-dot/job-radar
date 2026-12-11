@@ -519,3 +519,18 @@ def weekly(stats: dict, app_url: str) -> str:
     if app_url:
         out.append(f"📈 Details: {app_url}/insights")
     return "\n".join(out)
+
+
+def programmes_update(items: list) -> str:
+    """Fresher programmes and government/PSU notices found by web search."""
+    if not items:
+        return ""
+    out = ["🏛️ *Fresher programmes & govt openings* · Seeker’s Rest",
+           "_New this week. Check eligibility and the last date on the official site._", LINE]
+    for i, it in enumerate(items[:8]):
+        out.append(f"{RANK[i] if i < len(RANK) else '▫️'} *{_clean(it.get('title'), 90)}*")
+        if it.get("snippet"):
+            out.append(f"_{_clean(it['snippet'], 170)}_")
+        out.append(f"🔗 {it['link']}")
+        out.append("")
+    return "\n".join(out).rstrip()
