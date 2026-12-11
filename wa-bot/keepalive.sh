@@ -8,7 +8,7 @@ RAW="https://raw.githubusercontent.com/vikramtomarpbo2-dot/job-radar/main/wa-bot
 if [ ! -f "$DIR/.env" ]; then echo "Run the setup command from Seeker’s Rest → Settings → WhatsApp phone bot first."; exit 1; fi
 
 echo "① Updating the bot…"
-for f in bot.mjs run.sh package.json package-lock.json; do curl -fsSL "$RAW/$f" -o "$DIR/$f"; done
+for f in bot.mjs run.sh cloud.sh package.json package-lock.json; do curl -fsSL "$RAW/$f" -o "$DIR/$f"; done
 (cd "$DIR" && npm ci --omit=dev --legacy-peer-deps --no-fund --no-audit --loglevel=error)
 
 echo "② Installing the background service…"

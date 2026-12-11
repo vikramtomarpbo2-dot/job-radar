@@ -9,7 +9,7 @@ import pino from "pino";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const AUTH = join(DIR, "auth");
-const VERSION = "wa-bot 1.2";
+const VERSION = "wa-bot 1.3";
 const POLL_MS = 15_000;
 const DRY = process.env.WA_BOT_DRY === "1"; // test mode: no WhatsApp, prints messages instead
 
@@ -25,6 +25,7 @@ const SUPABASE_KEY = cfg("SUPABASE_KEY");
 const BOT_KEY = cfg("BOT_KEY");
 const BOT_PHONE = digits(cfg("BOT_PHONE"));
 const TO_PHONE = digits(cfg("TO_PHONE"));
+const BOT_NAME = (cfg("BOT_NAME") || "phone").slice(0, 30); // "phone" or "cloud": two bots can share the work safely
 
 for (const [k, v] of Object.entries({ SUPABASE_URL, SUPABASE_KEY, BOT_KEY, BOT_PHONE, TO_PHONE })) {
   if (!v) { console.error(`Missing ${k} in ${join(DIR, ".env")}. Run the setup command from Settings again.`); process.exit(1); }
@@ -63,7 +64,7 @@ async function poll() {
   if (busy) return;
   busy = true;
   try {
-    const rows = await rpc("wa_pull", { p_key: BOT_KEY, p_state: state, p_detail: detail || null, p_version: VERSION });
+    const rows = await rpc("wa_pull", { p_key: BOT_KEY, p_state: state, p_detail: detail || null, p_version: VERSION, p_bot: BOT_NAME });
     if (connected) {
       for (const m of rows || []) {
         let err = null;
@@ -102,7 +103,7 @@ async function connect() {
       const text = (m.message.conversation || m.message.extendedTextMessage?.text || "").trim();
       if (!fromMine || !text || text.length > 300) continue;
       try {
-        const reply = await rpc("wa_command", { p_key: BOT_KEY, p_text: text });
+        const reply = await rpc("wa_command", { p_key: BOT_KEY, p_text: text, p_msg_id: m.key.id || null });
         if (reply) await sock.sendMessage(m.key.remoteJid, { text: String(reply) }, { quoted: m });
         log(`Command "${text.slice(0, 40)}" answered`);
       } catch (e) {
@@ -155,7 +156,7 @@ async function connect() {
 }
 
 process.on("unhandledRejection", (e) => log(`Error: ${e?.message || e}`));
-log(`Seeker’s Rest WhatsApp bot (${VERSION}) starting${DRY ? " in dry-run mode" : ""}…`);
+log(`Seeker’s Rest WhatsApp bot (${VERSION}, ${BOT_NAME}) starting${DRY ? " in dry-run mode" : ""}…`);
 if (!DRY) await connect();
 await poll();
 setInterval(poll, POLL_MS);

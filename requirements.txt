@@ -3,3 +3,4 @@ PyYAML>=6.0
 beautifulsoup4>=4.12
 python-dotenv>=1.0
 fpdf2==2.8.5  # tailored CV PDFs
+pywebpush==2.5.0  # phone push notifications
