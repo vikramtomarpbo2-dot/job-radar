@@ -33,7 +33,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, contacts, db, mailer, notify, plan, process, replies, sources, telegram, usage, whatsapp
+from radar import ai, contacts, db, mailer, notify, plan, process, replies, sources, telegram, usage, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -42,7 +42,7 @@ log = logging.getLogger("radar")
 SOURCES = {"jsearch": sources.fetch_jsearch, "adzuna": sources.fetch_adzuna, "naukri": sources.fetch_naukri,
            "jobspy": sources.fetch_jobspy, "gmail": sources.fetch_gmail}
 LABEL = {"jsearch": "Google Jobs", "adzuna": "Adzuna", "naukri": "Naukri", "jobspy": "Indeed · LinkedIn · Bayt",
-         "gmail": "Alerts", "watchlist": "Watchlist"}
+         "gmail": "Alerts", "watchlist": "Watchlist", "serper": "LinkedIn posts"}
 STALE_DAYS, FOLLOW_UP_DAYS = 30, 7
 TIER_SOURCES = {"morning": {"jsearch", "adzuna", "naukri", "jobspy", "gmail"},
                 "full": {"jsearch", "adzuna", "naukri", "jobspy", "gmail"},
@@ -184,7 +184,7 @@ def daily_notifications(now: dt.datetime, min_alert: int):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", default="run", choices=["run", "dry-run", "test-telegram", "debug-gmail"])
-    ap.add_argument("--only", choices=list(SOURCES) + ["watchlist"])
+    ap.add_argument("--only", choices=list(SOURCES) + ["watchlist", "posts"])
     args = ap.parse_args()
 
     load_dotenv(ROOT / ".env")
@@ -266,6 +266,10 @@ def main():
                 wid, {"last_checked": db.iso(now), "last_count": n, "last_error": err}))
         except RuntimeError as ex:
             log.warning("Watchlist unavailable: %s", ex)
+
+    ist_hour = (now + dt.timedelta(hours=5, minutes=30)).hour
+    if web_search.enabled() and (not args.only or args.only == "posts") and 8 <= ist_hour <= 22:
+        jobs += web_search.hiring_posts(cfg, day_index * 24 + now.hour)  # HR posts with an email: ~1 search a scan
 
     matched = process.run(jobs, cfg.get("filters", {}))
     if use_db:
@@ -362,6 +366,12 @@ def main():
         walk = [j for j in new if any("Walk-in" in f for f in j.flags) and (j.country or "India") == "India"]
         if walk:
             whatsapp.send(whatsapp.walkins_update(walk, telegram.app_url()))
+        if scan == "morning" and web_search.enabled():
+            progs = web_search.programmes(day_index)
+            if progs:
+                whatsapp.send(whatsapp.programmes_update(progs))
+                notify.add("jobs", "programmes", f"{len(progs)} new fresher programme / govt notice{'s' if len(progs) != 1 else ''}",
+                           "; ".join(p["title"][:80] for p in progs[:3]), "")
         if use_db and scan == "morning" and (now + dt.timedelta(hours=5, minutes=30)).isoweekday() == 7:
             whatsapp.send(whatsapp.weekly(weekly_stats(now), telegram.app_url()))
     wa_when = (cfg.get("whatsapp") or {}).get("when", "morning")  # morning | every_scan | off

@@ -139,9 +139,75 @@ def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", schema:
                 time.sleep(8 * attempt)
                 continue
             break  # 404 retired model, other 400s: try the next model
+    if groq_enabled() and time.monotonic() - t0 < deadline_s:
+        try:
+            return _groq(prompt, deadline_s - (time.monotonic() - t0))
+        except RuntimeError as ex:
+            last = f"{last}; backup: {ex}"
     if not _pool(kind):
         raise RuntimeError("Gemini failed: free daily quota used up on every model (resets at midnight Pacific)")
     raise RuntimeError(f"Gemini failed: {last or 'no model available'}")
+
+
+# ------------------------------------------------------------------ backup AI (Groq, free tier, OpenAI-compatible)
+GROQ = "https://api.groq.com/openai/v1"
+_groq_model: dict = {}
+_GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed", re.I)
+
+
+def groq_enabled() -> bool:
+    return bool(os.getenv("GROQ_API_KEY"))
+
+
+def _groq_models() -> list:
+    """Groq models to try, biggest useful first (GROQ_MODEL wins)."""
+    if "list" not in _groq_model:
+        names = []
+        try:
+            r = requests.get(GROQ + "/models", timeout=20, headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}"})
+            names = [m["id"] for m in (r.json().get("data") or []) if m.get("active", True) and not _GROQ_SKIP.search(m["id"])]
+        except (requests.RequestException, ValueError, KeyError, AttributeError):
+            pass
+
+        def size(n):
+            m = re.search(r"(\d+)b\b", n)
+            return (bool(re.search(r"versatile|instruct|oss|llama|qwen|kimi|deepseek", n)), int(m.group(1)) if m else 0)
+        _groq_model["list"] = [m for m in dict.fromkeys([os.getenv("GROQ_MODEL") or ""] + sorted(names, key=size, reverse=True)) if m][:4] \
+            or ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant"]
+    return [m for m in _groq_model["list"] if m not in EXHAUSTED]
+
+
+def _groq(prompt: str, deadline_s: float) -> str:
+    t0, last = time.monotonic(), ""
+    text = prompt + "\n\nAnswer with JSON only. If the answer is a list, return it as {\"items\": [...]}."
+    for model in _groq_models():
+        for attempt in range(2):
+            if time.monotonic() - t0 > deadline_s:
+                raise RuntimeError("too slow")
+            try:
+                r = requests.post(GROQ + "/chat/completions", timeout=60, headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}"},
+                                  json={"model": model, "messages": [{"role": "user", "content": text}], "temperature": 0.2,
+                                        "max_tokens": 8000, "response_format": {"type": "json_object"}})
+            except requests.RequestException as ex:
+                usage.hit("groq", error=True)
+                last = f"network error ({type(ex).__name__})"
+                break
+            usage.hit("groq", error=r.status_code != 200)
+            if r.status_code == 200:
+                if WORKING.get("groq") != model:
+                    WORKING["groq"] = model
+                    log.info("Backup AI: Groq %s", model)
+                return ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            last = f"Groq {model} HTTP {r.status_code}: {r.text[:120]}"
+            if r.status_code == 429:
+                wait = float(r.headers.get("retry-after") or 0)
+                if wait and wait <= 20 and attempt == 0:
+                    time.sleep(wait)
+                    continue
+                if "per day" in r.text.lower() or "tokens per day" in r.text.lower() or not wait or wait > 20:
+                    EXHAUSTED.add(model)
+            break
+    raise RuntimeError(last or "no Groq model available")
 
 
 def parse_json_array(raw: str) -> list:

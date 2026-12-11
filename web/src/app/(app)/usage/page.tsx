@@ -32,10 +32,14 @@ const DEFS: Def[] = [
   { key: "watchlist", name: "Company watchlist", via: "Career pages · free", icon: <Building2 size={18} />, kind: "free", unit: "checks" },
   { key: "gemini", name: "AI scoring & writing", via: "Google Gemini", icon: <Sparkles size={18} />, kind: "free", unit: "calls",
     note: "Google doesn't report the free quota left; if it runs out, errors show here and scoring resumes next scan." },
+  { key: "groq", name: "Backup AI", via: "Groq · free tier", icon: <Sparkles size={18} />, kind: "free", unit: "calls",
+    note: "Only used when Gemini's free quota runs out. Add GROQ_API_KEY in GitHub secrets to turn it on." },
   { key: "hunter", name: "Email finder", via: "Hunter.io", icon: <AtSign size={18} />, kind: "quota", unit: "searches" },
+  { key: "serper", name: "LinkedIn HR posts & programmes", via: "Serper (Google search)", icon: <Search size={18} />, kind: "free", unit: "searches",
+    note: "About 15 searches a day: 2,500 free, then about $1 per 1,000. Add SERPER_API_KEY in GitHub secrets to turn it on." },
   { key: "gmail_send", name: "Application emails", via: "Your Gmail", icon: <Send size={18} />, kind: "daily", dailyLimit: 500, unit: "emails" },
-  { key: "whatsapp", name: "WhatsApp digest", via: "Meta, Twilio or CallMeBot", icon: <Mail size={18} />, kind: "free", unit: "messages",
-    note: "Meta charges per message (India is about ₹0.1 each); CallMeBot is free." },
+  { key: "whatsapp", name: "WhatsApp alerts", via: "Your spare-phone bot · free", icon: <Mail size={18} />, kind: "free", unit: "messages",
+    note: "Sent from your spare phone (Settings → WhatsApp phone bot). Free and unlimited." },
   { key: "github_actions", name: "Scan time", via: "GitHub Actions", icon: <Timer size={18} />, kind: "minutes", monthlyLimit: 2000, unit: "minutes",
     note: "Approximate. 2,000 free minutes a month for private repositories; public ones are unlimited." },
 ];
@@ -81,7 +85,7 @@ export default async function UsagePage() {
       leftLabel = `~${fmt(left)} of ${fmt(limit)} minutes left this month`;
     }
     const pct = limit ? Math.min(100, Math.max(0, (used / limit) * 100)) : 0;
-    const metric = d.kind === "minutes" ? "amount" : ["gemini", "gmail_send", "hunter", "whatsapp"].includes(d.key) ? "calls" : "results";
+    const metric = d.kind === "minutes" ? "amount" : ["gemini", "groq", "gmail_send", "hunter", "whatsapp"].includes(d.key) ? "calls" : "results";
     const spark = week.map((day) => rs.find((r) => r.day === day)?.[metric] ?? 0).map(Number);
     return { d, t, rs, pct, leftLabel, limit, spark, monthSpent: sum(monthRows, "amount") };
   }).filter((c) => c.rs.length > 0 || ["jsearch", "linkedin", "indeed", "naukri_free", "naukri", "adzuna", "gemini", "gmail_send", "github_actions", "database"].includes(c.d.key));
@@ -95,7 +99,7 @@ export default async function UsagePage() {
         aside={<Link href="/settings" className={cn(btn.base, btn.soft, "py-2 text-sm")}><Settings2 size={15} /> Search settings</Link>} />
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat tone="tile-violet" label="Jobs fetched today" value={fmt(sum(todayRows.filter((r) => !["gemini", "hunter", "gmail_send", "github_actions"].includes(r.source)), "results"))} />
+        <Stat tone="tile-violet" label="Jobs fetched today" value={fmt(sum(todayRows.filter((r) => !["gemini", "groq", "serper", "hunter", "gmail_send", "github_actions", "whatsapp"].includes(r.source)), "results"))} />
         <Stat tone="tile-yellow" label="API calls today" value={fmt(sum(todayRows.filter((r) => r.source !== "github_actions"), "calls"))} />
         <Stat tone="tile-dark" label="Errors today" value={fmt(sum(todayRows, "errors"))} />
         <Stat tone="tile-dark" label="Last updated" value={last ? timeAgo(last) : "–"} small />
@@ -134,8 +138,8 @@ export default async function UsagePage() {
                   <p className="font-display text-[24px] leading-tight tabular">{fmt(d.key === "github_actions" ? Number(t?.amount ?? 0) : (t?.calls ?? 0))}</p>
                 </div>
                 <div className="rounded-2xl bg-[var(--glass)] px-3 py-2.5">
-                  <p className="text-xs text-muted">{d.key === "gemini" ? "Answers" : d.key === "hunter" ? "Emails found" : d.key === "gmail_send" || d.key === "whatsapp" ? "Sent" : d.key === "github_actions" ? "Scans" : "Jobs today"}</p>
-                  <p className="font-display text-[24px] leading-tight tabular">{fmt(d.key === "github_actions" ? (t?.calls ?? 0) : d.key === "gemini" ? (t ? t.calls - t.errors : 0) : (t?.results ?? 0))}</p>
+                  <p className="text-xs text-muted">{d.key === "gemini" || d.key === "groq" ? "Answers" : d.key === "hunter" ? "Emails found" : d.key === "gmail_send" || d.key === "whatsapp" ? "Sent" : d.key === "github_actions" ? "Scans" : "Jobs today"}</p>
+                  <p className="font-display text-[24px] leading-tight tabular">{fmt(d.key === "github_actions" ? (t?.calls ?? 0) : d.key === "gemini" || d.key === "groq" ? (t ? t.calls - t.errors : 0) : (t?.results ?? 0))}</p>
                 </div>
               </div>
 
@@ -155,7 +159,7 @@ export default async function UsagePage() {
 
               <Spark values={spark} />
               <p className="mt-1 flex justify-between text-[10px] text-faint"><span>7 days ago</span>
-                <span>{d.key === "github_actions" ? "minutes" : ["gemini", "gmail_send", "hunter", "whatsapp"].includes(d.key) ? d.unit : "jobs"} per day</span><span>today</span></p>
+                <span>{d.key === "github_actions" ? "minutes" : ["gemini", "groq", "gmail_send", "hunter", "whatsapp"].includes(d.key) ? d.unit : "jobs"} per day</span><span>today</span></p>
 
               {(planned || d.note) && (
                 <p className="mt-3 border-t border-[var(--stroke)] pt-3 text-xs text-muted">
