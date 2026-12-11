@@ -228,6 +228,21 @@ export function SettingsForm({ initial, status, suggest }: {
                 <input type="range" min={0} max={5} value={ap.lookups_per_day ?? 1} className="mt-2 w-full"
                   onChange={(e) => setAp({ lookups_per_day: Number(e.target.value) })} />
               </label>
+              <div>
+                <span className="text-sm text-muted">CV attached to each application</span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {([["uploaded", "My uploaded CV"], ["tailored", "AI-tailored CV for each job"]] as const).map(([v, l]) => {
+                    const cur = (ap.cv_mode ?? "uploaded") === v;
+                    return (
+                      <button key={v} type="button" aria-pressed={cur} onClick={() => setAp({ cv_mode: v })}
+                        className={cn("rounded-full px-3.5 py-1.5 text-sm font-medium", cur ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted hover:text-ink")}>
+                        {l}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-xs text-faint">Tailored: a clean one-page PDF built from your CV text, with the summary and skill order matched to the job. Only facts from your CV are used. If it can&apos;t be made, your uploaded CV is attached.</p>
+              </div>
               <p className="text-xs text-faint">
                 Always skipped: postings without a recruiter email, nationals-only roles, and any company you emailed in the last 30 days.
                 Emails go out from your Gmail with the CV on your Profile attached.
