@@ -1,23 +1,42 @@
 #!/usr/bin/env bash
-# Run on the spare phone (Termux) to put the bot on your free cloud server as well.
-#   bash ~/seekers-rest-bot/cloud.sh <server-public-IP> <path-to-the-private-key-file-you-downloaded>
-# Example: bash ~/seekers-rest-bot/cloud.sh 140.238.10.20 ~/storage/downloads/ssh-key-2026-12-11.key
+# Run on the spare phone (Termux) to put the bot on a free cloud server as well.
+#
+# Google Cloud (recommended):
+#   1. bash ~/seekers-rest-bot/cloud.sh key            → prints a key line to paste into Google's "Add SSH key" box
+#   2. bash ~/seekers-rest-bot/cloud.sh <server-IP>    → installs and starts the bot on the server
+# Oracle Cloud (key file downloaded from Oracle):
+#   bash ~/seekers-rest-bot/cloud.sh <server-IP> ~/storage/downloads/<key-file>.key ubuntu
 set -e
-IP="$1"; KEY="$2"; USER_NAME="${3:-ubuntu}"
 RAW="https://raw.githubusercontent.com/vikramtomarpbo2-dot/job-radar/main/wa-bot"
 DIR="$HOME/seekers-rest-bot"
-if [ -z "$IP" ] || [ -z "$KEY" ]; then
-  echo "Usage: bash ~/seekers-rest-bot/cloud.sh <server-IP> <private-key-file>"
-  echo "Tip: run  termux-setup-storage  once, then the key is at ~/storage/downloads/<name>.key"
+OWN="$HOME/.ssh/seekers-cloud"   # key made on this phone (Google Cloud)
+command -v ssh >/dev/null || pkg install -y openssh >/dev/null
+mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+
+if [ "$1" = "key" ]; then
+  [ -f "$OWN" ] || ssh-keygen -q -t ed25519 -N "" -C botadmin -f "$OWN"
+  echo
+  echo "Copy this whole line into Google Cloud (VM → Security → Add manually generated SSH keys):"
+  echo
+  cat "$OWN.pub"
+  echo
+  echo "The user name will be: botadmin"
+  exit 0
+fi
+
+IP="$1"; KEY="${2:-$OWN}"; USER_NAME="${3:-}"
+if [ -z "$IP" ]; then
+  echo "Usage: bash ~/seekers-rest-bot/cloud.sh key   (then)   bash ~/seekers-rest-bot/cloud.sh <server-IP>"
   exit 1
 fi
 [ -f "$DIR/.env" ] || { echo "Set up the phone bot first (Settings → WhatsApp phone bot)."; exit 1; }
-[ -f "$KEY" ] || { echo "Key file not found: $KEY"; exit 1; }
-command -v ssh >/dev/null || pkg install -y openssh >/dev/null
-mkdir -p "$HOME/.ssh" && cp "$KEY" "$HOME/.ssh/seekers-cloud.key" && chmod 600 "$HOME/.ssh/seekers-cloud.key"
-SSH="ssh -i $HOME/.ssh/seekers-cloud.key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+[ -f "$KEY" ] || { echo "Key not found: $KEY  (for Google Cloud run: bash ~/seekers-rest-bot/cloud.sh key)"; exit 1; }
+if [ "$KEY" != "$OWN" ]; then cp "$KEY" "$HOME/.ssh/seekers-cloud.key"; KEY="$HOME/.ssh/seekers-cloud.key"; fi
+chmod 600 "$KEY"
+[ -n "$USER_NAME" ] || { [ "$KEY" = "$OWN" ] && USER_NAME=botadmin || USER_NAME=ubuntu; }
+OPTS="-i $KEY -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
 echo "Connecting to $USER_NAME@$IP…"
-scp -i "$HOME/.ssh/seekers-cloud.key" -o StrictHostKeyChecking=accept-new -q "$DIR/.env" "$USER_NAME@$IP:/tmp/seekers.env"
-$SSH -t "$USER_NAME@$IP" "curl -fsSL $RAW/server-setup.sh -o /tmp/server-setup.sh && sudo bash /tmp/server-setup.sh /tmp/seekers.env"
+scp $OPTS -q "$DIR/.env" "$USER_NAME@$IP:/tmp/seekers.env"
+ssh $OPTS -t "$USER_NAME@$IP" "curl -fsSL $RAW/server-setup.sh -o /tmp/server-setup.sh && sudo bash /tmp/server-setup.sh /tmp/seekers.env"
 echo
-echo "To see the cloud bot's log later:  $SSH $USER_NAME@$IP sudo journalctl -u seekers-bot -f"
+echo "Cloud bot log later:  ssh $OPTS $USER_NAME@$IP sudo journalctl -u seekers-bot -f"
