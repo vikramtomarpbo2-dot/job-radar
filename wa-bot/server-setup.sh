@@ -9,6 +9,10 @@ DIR=/opt/seekers-rest-bot
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo."; exit 1; }
 [ -f "$SRC_ENV" ] || { echo "Settings file $SRC_ENV not found: run cloud.sh from the phone."; exit 1; }
 
+if [ ! -f /swapfile ] && [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 1500000 ]; then  # 1 GB servers: add swap
+  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
 echo "① Installing Node.js 22…"
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
   apt-get update -qq
