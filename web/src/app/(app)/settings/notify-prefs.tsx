@@ -6,6 +6,7 @@ import { Panel, PanelTitle, btn } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, chime, savePrefs, type Category, type NotifyPrefs, type Priority } from "@/lib/notifications";
 import { cn } from "@/lib/format";
+import { PushToggle } from "./push-toggle";
 
 /** Settings → Notifications: what makes noise, how, and a test button. Everything is still listed in the bell. */
 export function NotifyPrefsPanel({ initial }: { initial: NotifyPrefs }) {
@@ -72,6 +73,7 @@ export function NotifyPrefsPanel({ initial }: { initial: NotifyPrefs }) {
         <button onClick={test} className={cn(btn.base, btn.soft)}><Send size={15} /> Send a test</button>
         {msg && <span className="text-sm text-muted">{msg}</span>}
       </div>
+      <PushToggle />
       <p className="mt-3 text-xs text-faint">Telegram and WhatsApp alerts have their own settings above.</p>
     </Panel>
   );

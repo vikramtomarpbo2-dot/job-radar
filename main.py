@@ -33,7 +33,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, contacts, db, mailer, notify, plan, process, replies, sources, telegram, usage, web_search, whatsapp
+from radar import ai, contacts, db, mailer, notify, plan, process, push, replies, sources, telegram, usage, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -137,6 +137,24 @@ def morning_extras(now: dt.datetime):
         except RuntimeError as ex:
             log.warning("Weekly report failed: %s", ex)
     return msgs
+
+
+def naukri_quick_apply(now: dt.datetime, morning: bool) -> None:
+    """Strong Naukri matches not listed before, sent to WhatsApp to apply in the Naukri app ("done 3" marks them applied)."""
+    try:
+        rows = db.rows("jobs?select=id,title,company,location,ai_score,url&source=ilike.*naukri*&status=eq.new&ai_score=gte.70"
+                       f"&found_at=gte.{db.iso(now - dt.timedelta(days=3))}&order=ai_score.desc&limit=40")
+        listed = {x for r in db.rows(f"wa_outbox?select=refs&kind=eq.naukri&created_at=gte.{db.iso(now - dt.timedelta(days=7))}")
+                  for x in (r.get("refs") or [])}
+    except RuntimeError as ex:
+        log.warning("Naukri quick-apply: %s", ex)
+        return
+    jobs = [SimpleNamespace(uid=r["id"], title=r["title"], company=r.get("company") or "", location=r.get("location") or "",
+                            ai_score=r.get("ai_score"), url=r.get("url") or "") for r in rows if r["id"] not in listed][:10]
+    if jobs or morning:
+        whatsapp.send(whatsapp.naukri_list(jobs, telegram.app_url(), morning) if jobs else
+                      "🟦 *Naukri quick-apply*: no new 70%+ Naukri matches right now.\n🔄 Still worth a 30-sec profile edit today: "
+                      + whatsapp.NAUKRI_PROFILE, refs=[j.uid for j in jobs] or None, kind="naukri")
 
 
 def weekly_stats(now: dt.datetime) -> dict:
@@ -398,6 +416,33 @@ def main():
         elif wa_when == "every_scan" and shown and not silent:  # hourly alerts; quiet at night
             whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), kind="scan",
                                           strong=sum((j.ai_score or 0) >= 80 for j in new)), refs=whatsapp.LAST_REFS)
+
+    if use_db and args.mode == "run" and whatsapp.enabled() and not silent and wa_when != "off" \
+            and (scan == "morning" or now.hour == 8):  # Naukri quick-apply list: ~9:40 AM and ~1:40 PM India time
+        naukri_quick_apply(now, scan == "morning")
+
+    if use_db and args.mode == "run":  # phone notifications (Settings → Notifications → Phone notifications)
+        items = []
+        if shown:
+            top = sorted(shown, key=lambda j: -(j.ai_score or 0))[:2]
+            items.append({"title": f"⚡ {len(new)} new job{'s' if len(new) != 1 else ''}", "tag": "jobs", "category": "jobs",
+                          "body": " · ".join(f"{j.title[:40]} ({j.ai_score}%)" if j.ai_score is not None else j.title[:40] for j in top),
+                          "url": "/jobs?status=new&sort=new"})
+        for r in replies.FOUND[:2]:
+            items.append({"title": f"📬 {r.get('company') or r.get('addr')} replied" + (": interview?" if r.get("kind") == "interview" else ""),
+                          "body": r.get("subject", ""), "url": f"/jobs/{r['job_id']}", "tag": f"reply-{r['job_id']}",
+                          "category": "interviews" if r.get("kind") == "interview" else "applications", "priority": "high"})
+        if mailer.EVENTS.get("sent"):
+            items.append({"title": f"📤 Sent {len(mailer.EVENTS['sent'])} application{'s' if len(mailer.EVENTS['sent']) != 1 else ''}",
+                          "body": ", ".join(e["title"][:35] for e in mailer.EVENTS["sent"][:3]), "url": "/tracker", "tag": "apps",
+                          "category": "applications"})
+        walk = [j for j in new if any("Walk-in" in f for f in j.flags)]
+        if walk:
+            items.append({"title": f"🚶 {len(walk)} walk-in drive{'s' if len(walk) != 1 else ''}", "body": walk[0].title[:60],
+                          "url": f"/jobs/{walk[0].uid}", "tag": "walkin", "category": "jobs"})
+        items += [{"title": n["title"], "body": n.get("body") or "", "url": n.get("href") or "/notifications", "tag": n["kind"],
+                   "category": n["category"], "priority": "high"} for n in notify.pending() if n.get("priority") == "high"]
+        push.send(items, silent=silent)
 
     if use_db and ai.enabled() and args.mode == "run":  # catch up on jobs a busy scan couldn't score in time
         scored += ai.score_backlog(profile, db, budget_s=180 if big else 300, limit=100)

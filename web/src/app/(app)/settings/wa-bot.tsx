@@ -5,7 +5,9 @@ import { Chip, Panel, PanelTitle, btn } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/format";
 
-type Bot = { key_created_at: string | null; last_seen: string | null; state: string | null; detail: string | null; version: string | null };
+type BotRun = { seen: string; state: string | null; version: string | null; detail: string | null };
+type Bot = { key_created_at: string | null; last_seen: string | null; state: string | null; detail: string | null; version: string | null;
+  bots: Record<string, BotRun> | null };
 const SETUP = "https://raw.githubusercontent.com/vikramtomarpbo2-dot/job-radar/main/wa-bot/setup.sh";
 
 function ago(iso: string | null, now: number) {
@@ -36,7 +38,7 @@ export function WaBot() {
 
   const load = useCallback(async () => {
     try {
-      const { data, error } = await createClient().from("wa_bot").select("key_created_at,last_seen,state,detail,version").eq("id", 1).maybeSingle();
+      const { data, error } = await createClient().from("wa_bot").select("key_created_at,last_seen,state,detail,version,bots").eq("id", 1).maybeSingle();
       if (!error) setBot((data as Bot | null) ?? null);
     } catch { /* offline: keep the last status */ }
     setNow(Date.now());
@@ -59,7 +61,12 @@ export function WaBot() {
     : bot.state === "pairing" ? { text: "Waiting for pairing", tone: "amber" }
     : bot.state === "connected" ? { text: "Connected", tone: "good" }
     : { text: bot.state ?? "Starting", tone: "amber" };
-  const pairingCode = online && bot?.state === "pairing" ? bot.detail?.replace(/^Pairing code\s*/i, "") : "";
+  // each bot (phone, cloud) reports separately; show a pairing code from whichever is waiting
+  const runs = Object.entries(bot?.bots ?? {}).map(([name, r]) => ({ name, ...r, live: now - new Date(r.seen).getTime() < 120000 }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const pairingRun = runs.find((r) => r.live && r.state === "pairing" && r.detail);
+  const pairingCode = pairingRun ? pairingRun.detail!.replace(/^Pairing code\s*/i, "")
+    : online && bot?.state === "pairing" ? bot.detail?.replace(/^Pairing code\s*/i, "") : "";
 
   async function createKey() {
     if (bot?.key_created_at && !confirm("Make a new key? The phone bot stops until you run the new command on the spare phone.")) return;
@@ -111,9 +118,19 @@ export function WaBot() {
         {bot?.detail && !pairingCode && <span className="text-xs text-faint">{bot.detail}</span>}
       </div>
 
+      {runs.length > 1 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {runs.map((r) => (
+            <Chip key={r.name} tone={!r.live ? "rose" : r.state === "connected" ? "good" : "amber"}>
+              {r.name === "cloud" ? "☁️ Cloud" : r.name === "phone" ? "📱 Phone" : r.name}: {!r.live ? `offline · ${ago(r.seen, now)}` : r.state ?? "starting"}
+            </Chip>
+          ))}
+        </div>
+      )}
+
       {pairingCode && (
         <div className="mt-4 rounded-2xl bg-[var(--glass)] p-4">
-          <p className="text-sm text-muted">On the spare phone: WhatsApp → ⋮ → Linked devices → Link a device → <b>Link with phone number instead</b>, then type:</p>
+          <p className="text-sm text-muted">{pairingRun?.name === "cloud" ? "Cloud bot: " : ""}On the spare phone: WhatsApp → ⋮ → Linked devices → Link a device → <b>Link with phone number instead</b>, then type:</p>
           <p className="mt-2 font-mono text-3xl font-extrabold tracking-[0.2em]">{pairingCode}</p>
         </div>
       )}

@@ -106,8 +106,8 @@ def bot_enabled() -> bool:
     return bool(row.get("key_hash")) and age is not None and age < dt.timedelta(days=BOT_DAYS)
 
 
-def _send_bot(text: str, verify: bool = False, refs: list | None = None) -> bool:
-    row = {"body": text[:3900], "kind": "test" if verify else "digest"}
+def _send_bot(text: str, verify: bool = False, refs: list | None = None, kind: str = "digest") -> bool:
+    row = {"body": text[:3900], "kind": "test" if verify else kind}
     if refs:
         row["refs"] = list(refs)
     try:
@@ -317,10 +317,10 @@ def _send_callmebot(text: str) -> bool:
     return _note("CallMeBot", ok, "sent" if ok else f"HTTP {r.status_code} {_mask(r.text[:150])}")
 
 
-def send(text: str, verify: bool = False, refs: list | None = None) -> bool:
+def send(text: str, verify: bool = False, refs: list | None = None, kind: str = "digest") -> bool:
     """Try each configured provider in turn (phone bot, Meta, Twilio, CallMeBot) until one sends."""
     ATTEMPTS.clear()
-    if bot_enabled() and _send_bot(text, verify, refs):
+    if bot_enabled() and _send_bot(text, verify, refs, kind):
         return True
     if meta_enabled() and _send_meta(text):
         return True
@@ -346,7 +346,7 @@ def report() -> str:
 
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
-RANK = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"]
+RANK = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
 LINE = "━━━━━━━━━━━━━━━"
 LAST_REFS: list = []  # job ids of the last digest, in order: lets you answer "apply 2" on WhatsApp
 
@@ -533,4 +533,23 @@ def programmes_update(items: list) -> str:
             out.append(f"_{_clean(it['snippet'], 170)}_")
         out.append(f"🔗 {it['link']}")
         out.append("")
+    return "\n".join(out).rstrip()
+
+
+NAUKRI_PROFILE = "https://www.naukri.com/mnjuser/profile"
+
+
+def naukri_list(jobs, app_url: str, morning: bool = False) -> str:
+    """Twice-daily list of strong Naukri matches to apply to in the Naukri app (one tap each)."""
+    out = ["🟦 *Naukri quick-apply* · Seeker’s Rest",
+           "_Tap a link → Apply in the Naukri app (≈10 sec each). Then reply *done 1 3* so I track them._", LINE]
+    for i, j in enumerate(jobs[:10]):
+        score = getattr(j, "ai_score", None)
+        out.append(f"{RANK[i] if i < len(RANK) else f'{i + 1}.'} *{_clean(j.title, 70)}*" + (f"  {_dot(score)} {score}%" if score is not None else ""))
+        out.append(" · ".join(x for x in (f"🏢 {_clean(j.company, 40)}" if j.company else "", f"📍 {_clean(j.location, 35)}" if j.location else "") if x))
+        out.append(f"👉 {getattr(j, 'url', '') or (app_url + '/jobs/' + j.uid)}")
+        out.append("")
+    if morning:
+        out += [LINE, "🔄 *30-sec profile boost:* make one small edit to your Naukri headline or re-upload your CV today. "
+                      "Freshly updated profiles show higher in recruiter searches:", f"👉 {NAUKRI_PROFILE}"]
     return "\n".join(out).rstrip()

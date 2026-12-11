@@ -13,7 +13,7 @@ pkg install -y nodejs-lts curl >/dev/null
 
 echo "② Downloading the bot…"
 mkdir -p "$DIR"; cd "$DIR"
-for f in bot.mjs run.sh package.json package-lock.json; do curl -fsSL "$RAW/$f" -o "$f"; done
+for f in bot.mjs run.sh cloud.sh package.json package-lock.json; do curl -fsSL "$RAW/$f" -o "$f"; done
 npm ci --omit=dev --legacy-peer-deps --no-fund --no-audit --loglevel=error
 
 if [ ! -f .env ] || ! grep -q "^BOT_PHONE=" .env; then

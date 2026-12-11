@@ -26,8 +26,11 @@ linked to that phone's WhatsApp as a "linked device" (WhatsApp Web protocol via 
 Log: `tail -f $PREFIX/var/log/sv/seekers-bot/current` · restart: `sv restart seekers-bot`.
 The scanner messages you on Telegram if the bot is offline for more than 30 minutes.
 
+## Always on: free cloud server
+See [CLOUD.md](CLOUD.md): one command from the phone puts a second bot on an Oracle Always Free server.
+
 ## Commands (reply to the bot on WhatsApp)
-`apply 2` (or `apply 1 3`) · `skip 3` · `save 1` · `more` · `status` · `pause` / `resume` · `help`
+`apply 2` (or `apply 1 3`) · `skip 3` · `save 1` · `done 3` (Naukri list) · `more` · `status` · `pause` / `resume` · `help`
 Numbers refer to the last alert. "apply" sends a tailored email with your CV in the next scan, whatever the score.
 
 ## Notes
