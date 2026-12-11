@@ -14,6 +14,7 @@ from email.header import decode_header, make_header
 from . import db, notify
 
 log = logging.getLogger("radar")
+FOUND: list = []  # this scan's replies, for the WhatsApp alert
 _MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 INTERVIEW = re.compile(r"\binterview|schedule (?:a|your) call|available for a (?:call|chat)|meet (?:you|with)|"
                        r"next round|assessment|shortlisted\b", re.I)
@@ -74,6 +75,12 @@ def check(now: dt.datetime, app_url: str = "") -> int:
             job = r.get("jobs") or {}
             who = job.get("company") or addr
             href = f"/jobs/{r['job_id']}"
+            body = re.sub(r"\n>.*|On .{10,80}wrote:.*", "", _text(msg), flags=re.S).strip()  # drop the quoted original
+            kind = "reject" if REJECT.search(text) else "interview" if INTERVIEW.search(text) else "reply"
+            from .process import find_datetime
+            FOUND.append({"job_id": r["job_id"], "title": job.get("title", ""), "company": job.get("company", ""), "addr": addr,
+                          "subject": subject, "kind": kind, "snippet": re.sub(r"\s+", " ", body)[:400], "body": body[:2000],
+                          "when": find_datetime(text, now + dt.timedelta(hours=5, minutes=30)) if kind == "interview" else None})
             if REJECT.search(text):
                 notify.add("applications", "reply", f"{who} replied: not moving forward", f"{job.get('title', '')} · “{subject}”", href)
             elif INTERVIEW.search(text):
@@ -95,3 +102,32 @@ def check(now: dt.datetime, app_url: str = "") -> int:
     if found:
         log.info("Recruiter replies found: %d", found)
     return found
+
+
+SUGGEST = """Write a short, polite email reply (max 90 words) from the candidate {name} to the recruiter message below.
+If it is an interview invitation: thank them, confirm availability for the proposed time (or offer two time slots if none
+is given) and ask only for missing details (time, venue or meeting link, documents to bring).
+If it is a rejection: thank them briefly and ask to be considered for future openings.
+Otherwise: answer helpfully and briefly. No placeholders in square brackets.
+Return JSON: {{"reply": "<the email text>"}}
+
+ROLE: {title} at {company}
+SUBJECT: {subject}
+MESSAGE:
+{body}"""
+
+
+def suggest_replies(profile: dict) -> None:
+    """Adds an AI-drafted answer to each reply found this scan (best effort)."""
+    from . import ai
+    if not FOUND or not ai.enabled():
+        return
+    import json as _json
+    for r in FOUND[:3]:
+        try:
+            raw = ai._generate(SUGGEST.format(name=(profile or {}).get("full_name") or "the candidate", title=r["title"],
+                                              company=r["company"] or "the company", subject=r["subject"], body=r["body"][:1500]),
+                               deadline_s=60, kind="write")
+            r["suggested"] = str((_json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip())) or {}).get("reply") or "")[:800]
+        except (RuntimeError, ValueError, AttributeError) as ex:
+            log.info("Suggested reply skipped: %s", ex)

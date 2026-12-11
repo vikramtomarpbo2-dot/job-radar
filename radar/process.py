@@ -17,8 +17,17 @@ PHONE_IN_RE = re.compile(r"(?<![\d+])[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 PHONE_CTX_RE = re.compile(r"(?:call|contact|mobile|mob|phone|ph|tel|whats\s?app)\W{0,12}(\+?\d[\d\s-]{6,16}\d)", re.I)
 FREE_MAIL = {"gmail.com", "yahoo.com", "yahoo.co.in", "hotmail.com", "outlook.com",
              "rediffmail.com", "ymail.com", "live.com", "icloud.com"}
-FEE_RE = re.compile(r"registration (?:fee|charge)|security deposit|processing fee|training fee|"
-                    r"refundable (?:amount|deposit)|pay (?:rs\.?|inr|₹)\s?\d", re.I)
+FEE_RE = re.compile(r"registration (?:fee|charge|amount)|security (?:deposit|amount|money)|processing (?:fee|charge)|"
+                    r"training (?:fee|charge)|(?:kit|uniform|laptop|documentation|verification|interview|joining) "
+                    r"(?:fee|charges?|deposit)|refundable (?:amount|deposit|fee)|"
+                    r"(?:you (?:have|need) to|candidates? (?:have|need) to|must|kindly) (?:first )?(?:pay|deposit)\b|"
+                    r"(?:deposit|pay) (?:of )?(?:rs\.?|inr|₹)\s?\d[\d,]*\s*(?:/-)?\s*(?:as|for|towards)\b", re.I)
+# fake "jobs": fee-taking, earn-from-home and chat-only offers. These are dropped, never shown or applied to.
+SCAM_RE = re.compile(r"earn (?:rs\.?|inr|₹)?\s?\d[\d,]*\s*(?:/-)?\s*(?:per|a|daily|weekly|every)\s*(?:day|week)|"
+                     r"(?:daily|weekly) (?:payment|payout|income)|no interview,? direct joining.*(?:fee|deposit)|"
+                     r"(?:contact|apply|message) (?:only )?(?:on|via) (?:whatsapp|telegram) only|"
+                     r"part[- ]time .{0,40}(?:like|subscribe|review|rating) task|typing job.{0,40}earn|"
+                     r"guaranteed (?:job|placement).{0,60}(?:fee|pay|deposit)", re.I | re.S)
 EXP_RE = re.compile(r"(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?)\b", re.I)
 
 
@@ -100,8 +109,57 @@ def enrich(j):
     j.emails, j.phones = emails(text), phones(text)
     if any(e.split("@")[1] in FREE_MAIL for e in j.emails):
         j.flags.append("Personal email as contact: verify before sharing documents")
-    if FEE_RE.search(j.description):
+    if WALKIN_RE.search(f"{j.title}\n{j.description[:3000]}"):
+        j.flags.append("Walk-in interview")
+    if FEE_RE.search(j.description) or SCAM_RE.search(f"{j.title}\n{j.description}"):
         j.flags.append("Mentions a fee/deposit: likely scam")
+
+
+WALKIN_RE = re.compile(r"walk[\s-]?ins?\s*(?:interview|drive|recruitment)|\bwalkin\b|walk[\s-]?in\s*(?:date|venue|timing|on\b)", re.I)
+_MON = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+
+
+def find_datetime(text: str, now=None):
+    """First date (and time) mentioned in text, e.g. '15th Dec at 11 AM', 'Dec 15', '15/12/2026', 'tomorrow'.
+    Returns a naive local datetime (10:00 when no time is given) or None."""
+    import datetime as _dt
+    now = now or _dt.datetime.now()
+    t = text or ""
+    day = month = year = None
+    m = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s*(\d{4})?", t, re.I) \
+        or re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(\d{4})?", t, re.I)
+    if m:
+        a, b, y = m.groups()
+        day, month = (int(a), _MON[b[:3].lower()]) if a.isdigit() else (int(b), _MON[a[:3].lower()])
+        year = int(y) if y else None
+    else:
+        m = re.search(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\b", t)  # Indian order: day/month/year
+        if m:
+            day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            year += 2000 if year < 100 else 0
+        elif re.search(r"\btomorrow\b", t, re.I):
+            d = now + _dt.timedelta(days=1)
+            day, month, year = d.day, d.month, d.year
+        elif re.search(r"\btoday\b", t, re.I):
+            day, month, year = now.day, now.month, now.year
+    if not day or not month or not 1 <= month <= 12:
+        return None
+    hour, minute = 10, 0
+    tm = re.search(r"\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)", t, re.I)
+    if tm:
+        hour, minute = int(tm.group(1)) % 12, int(tm.group(2) or 0)
+        hour += 12 if tm.group(3).lower().startswith("p") else 0
+    try:
+        when = _dt.datetime(year or now.year, month, day, hour, minute)
+    except ValueError:
+        return None
+    if not year and when < now - _dt.timedelta(days=30):  # "5 Jan" in December means next year
+        when = when.replace(year=when.year + 1)
+    return when
+
+
+def is_scam(j) -> bool:
+    return any("scam" in f for f in (j.flags or []))
 
 
 def run(jobs, f):
@@ -141,8 +199,9 @@ def run(jobs, f):
         body = f"{j.description} {j.location}"
         j.score = sum(3 * w if rx.search(j.title) else (w if rx.search(body) else 0) for rx, w in pri)
         j.score += 2 if (j.emails or j.phones) else 0
-        if j.flags and "scam" in " ".join(j.flags):
-            j.score -= 10
+        if is_scam(j):  # asks for money or is an earn-from-home offer: drop it
+            dropped["likely scam"] += 1
+            continue
 
         k = j.key
         if k in out:  # same job from two sources: keep the richer one, merge contacts
