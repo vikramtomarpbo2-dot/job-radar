@@ -1,0 +1,28 @@
+# Render Blueprint: free backup for the WhatsApp bot (see wa-bot/CLOUD.md → Render).
+# Deploy: https://render.com/deploy?repo=https://github.com/vikramtomarpbo2-dot/job-radar
+services:
+  - type: web
+    name: seekers-wa-bot
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: wa-bot
+    buildCommand: npm ci --omit=dev --legacy-peer-deps --no-audit --no-fund
+    startCommand: node bot.mjs
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BOT_NAME
+        value: render
+      - key: AUTH_STORE
+        value: db
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: BOT_KEY
+        sync: false
+      - key: BOT_PHONE
+        sync: false
+      - key: TO_PHONE
+        sync: false

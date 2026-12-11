@@ -13,6 +13,19 @@ OWN="$HOME/.ssh/seekers-cloud"   # key made on this phone (Google Cloud)
 command -v ssh >/dev/null || pkg install -y openssh >/dev/null
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 
+if [ "$1" = "render" ]; then
+  [ -f "$DIR/.env" ] || { echo "Set up the phone bot first (Settings → WhatsApp phone bot)."; exit 1; }
+  echo
+  echo "1) Open: https://render.com/deploy?repo=https://github.com/vikramtomarpbo2-dot/job-radar"
+  echo "2) Fill these 5 values (long-press a value to copy it):"
+  for k in SUPABASE_URL SUPABASE_KEY BOT_KEY BOT_PHONE TO_PHONE; do
+    echo; echo "$k"; grep "^$k=" "$DIR/.env" | cut -d= -f2-
+  done
+  echo
+  echo "3) Apply → wait for 'Live' → the pairing code shows in the app (Settings → WhatsApp phone bot → Render)."
+  exit 0
+fi
+
 if [ "$1" = "key" ]; then
   [ -f "$OWN" ] || ssh-keygen -q -t ed25519 -N "" -C botadmin -f "$OWN"
   echo
