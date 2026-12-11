@@ -377,6 +377,19 @@ def main():
                             "database": "Database storage"}.get(r["source"], r["source"].title())
                     notify.add("system", "usage_low", f"{name} is running low",
                                f"{left:g} of {lim:g} {r.get('quota_unit') or ''} left.", "/usage", "high")
+        bot = whatsapp.bot_state(refresh=True)
+        bot_age = whatsapp._bot_age(bot) if bot.get("key_hash") else None
+        if bot_age is not None and bot_age > dt.timedelta(minutes=30) and args.mode == "run":
+            try:  # remind at most every 3 hours
+                told = db.rows(f"notifications?select=id&kind=eq.wa_bot_offline&created_at=gte.{db.iso(now - dt.timedelta(hours=3))}&limit=1")
+            except RuntimeError:
+                told = [1]
+            if not told:
+                ago = whatsapp._ago(bot_age)
+                notify.add("system", "wa_bot_offline", "WhatsApp phone bot is offline",
+                           f"Last seen {ago}. Open Termux on the spare phone and run: bash ~/seekers-rest-bot/run.sh", "/settings#whatsapp", "high")
+                telegram.send([f"⚠️ <b>WhatsApp phone bot is offline</b> (last seen {ago}).\nOpen Termux on the spare phone and run:\n"
+                               "<code>bash ~/seekers-rest-bot/run.sh</code>\nQueued WhatsApp alerts go out as soon as it's back."], silent=silent)
         usage.save(db, now)
         notify.save(db)
         db.log_run({"fetched": len(jobs), "matched": len(matched), "new_jobs": len(new), "scored": scored,
