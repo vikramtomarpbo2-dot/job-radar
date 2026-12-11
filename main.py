@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import math
 import sys
 import time
@@ -136,6 +137,24 @@ def morning_extras(now: dt.datetime):
         except RuntimeError as ex:
             log.warning("Weekly report failed: %s", ex)
     return msgs
+
+
+def weekly_stats(now: dt.datetime) -> dict:
+    week = db.iso(now - dt.timedelta(days=7))
+    out = {"found": db.count(f"found_at=gte.{week}"), "strong": db.count(f"found_at=gte.{week}&ai_score=gte.80"),
+           "interviews": db.count(f"status=in.(interview,offer)&status_updated_at=gte.{week}")}
+    try:
+        sent = db.rows(f"outbox?select=job_id,jobs(title,location)&state=eq.sent&sent_at=gte.{week}&limit=500")
+        out["sent"] = len(sent)
+        out["replies"] = len(db.rows(f"outbox?select=job_id&replied_at=gte.{week}&limit=500"))
+        out["followups"] = len(db.rows(f"outbox?select=job_id&followup_at=gte.{week}&limit=500"))
+        roles = Counter(re.sub(r"\s*[-–(|].*", "", (r.get("jobs") or {}).get("title", "")).strip() for r in sent)
+        cities = Counter(((r.get("jobs") or {}).get("location") or "").split(",")[0].strip() for r in sent)
+        out["top_roles"] = [k for k, _ in roles.most_common(3) if k]
+        out["top_cities"] = [k for k, _ in cities.most_common(3) if k]
+    except RuntimeError as ex:
+        log.warning("Weekly stats: %s", ex)
+    return out
 
 
 T0 = time.monotonic()
@@ -313,13 +332,15 @@ def main():
         msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS if big else [], date_str, interactive)
     if use_db and scan == "morning":
         msgs += morning_extras(now)
-    if use_db and scan in ("morning", "full", "regular") and args.mode == "run":
-        replies.check(now, telegram.app_url())
+    if use_db and args.mode == "run":  # every scan, so a recruiter reply reaches you within the hour
+        if replies.check(now, telegram.app_url()):
+            replies.suggest_replies(profile)
     if use_db and big and sources.ERRORS:
         notify.add("system", "source_error", f"{len(sources.ERRORS)} source problem{'s' if len(sources.ERRORS) != 1 else ''} in today's scan",
                    "; ".join(sources.ERRORS)[:500], "/usage")
     if use_db:  # applications from your Gmail: find missing recruiter emails, draft for strong matches, send approved
         msgs += contacts.find(cfg.get("apply") or {}, now)
+        mailer.prepare_requested(profile, now)  # "apply 2" from WhatsApp: whatever the score or daily cap
         msgs += mailer.prepare(new, apply_mode, cfg.get("apply") or {}, profile, now,
                                telegram.app_url(), interactive)
         sent_msgs, warn = mailer.deliver(now)
@@ -328,12 +349,21 @@ def main():
             msgs.append("⚠️ " + telegram._e(warn))
         if scan == "morning" and not warn:
             mailer.check(now)
+        if args.mode == "run" and not warn:
+            mailer.send_followups(now, profile)
     if msgs:
         telegram.send(msgs, silent=silent)
+    if whatsapp.enabled() and replies.FOUND:  # recruiter replies matter even at night
+        whatsapp.send(whatsapp.replies_update(replies.FOUND))
     if whatsapp.enabled() and not silent and (cfg.get("whatsapp") or {}).get("when", "morning") != "off":
         update = whatsapp.apply_update(mailer.EVENTS, telegram.app_url())
         if update:
             whatsapp.send(update)
+        walk = [j for j in new if any("Walk-in" in f for f in j.flags) and (j.country or "India") == "India"]
+        if walk:
+            whatsapp.send(whatsapp.walkins_update(walk, telegram.app_url()))
+        if use_db and scan == "morning" and (now + dt.timedelta(hours=5, minutes=30)).isoweekday() == 7:
+            whatsapp.send(whatsapp.weekly(weekly_stats(now), telegram.app_url()))
     wa_when = (cfg.get("whatsapp") or {}).get("when", "morning")  # morning | every_scan | off
     if whatsapp.enabled() and wa_when != "off":
         if scan == "morning":  # the 8 AM round-up of the whole last day
@@ -353,10 +383,11 @@ def main():
                     day_strong = db.count(f"found_at=gte.{since}&status=neq.hidden&ai_score=gte.80")
                 except RuntimeError as ex:
                     log.warning("WhatsApp digest: %s", ex)
-            whatsapp.send(whatsapp.digest(day_jobs, day_total, telegram.app_url(), kind="morning", strong=day_strong))
+            whatsapp.send(whatsapp.digest(day_jobs, day_total, telegram.app_url(), kind="morning", strong=day_strong),
+                          refs=whatsapp.LAST_REFS)
         elif wa_when == "every_scan" and shown and not silent:  # hourly alerts; quiet at night
             whatsapp.send(whatsapp.digest(shown, len(new), telegram.app_url(), kind="scan",
-                                          strong=sum((j.ai_score or 0) >= 80 for j in new)))
+                                          strong=sum((j.ai_score or 0) >= 80 for j in new)), refs=whatsapp.LAST_REFS)
 
     if use_db and ai.enabled() and args.mode == "run":  # catch up on jobs a busy scan couldn't score in time
         scored += ai.score_backlog(profile, db, budget_s=180 if big else 300, limit=100)

@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import time
+from urllib.parse import quote, quote_plus
 
 import requests
 
@@ -105,9 +106,12 @@ def bot_enabled() -> bool:
     return bool(row.get("key_hash")) and age is not None and age < dt.timedelta(days=BOT_DAYS)
 
 
-def _send_bot(text: str, verify: bool = False) -> bool:
+def _send_bot(text: str, verify: bool = False, refs: list | None = None) -> bool:
+    row = {"body": text[:3900], "kind": "test" if verify else "digest"}
+    if refs:
+        row["refs"] = list(refs)
     try:
-        rows = db.post("wa_outbox", {"body": text[:3900], "kind": "test" if verify else "digest"}, prefer="return=representation")
+        rows = db.post("wa_outbox", row, prefer="return=representation")
     except RuntimeError as ex:
         log.warning("WhatsApp phone bot: couldn't queue (%s)", ex)
         return _note("Phone bot", False, "couldn't queue the message in the database")
@@ -313,10 +317,10 @@ def _send_callmebot(text: str) -> bool:
     return _note("CallMeBot", ok, "sent" if ok else f"HTTP {r.status_code} {_mask(r.text[:150])}")
 
 
-def send(text: str, verify: bool = False) -> bool:
+def send(text: str, verify: bool = False, refs: list | None = None) -> bool:
     """Try each configured provider in turn (phone bot, Meta, Twilio, CallMeBot) until one sends."""
     ATTEMPTS.clear()
-    if bot_enabled() and _send_bot(text, verify):
+    if bot_enabled() and _send_bot(text, verify, refs):
         return True
     if meta_enabled() and _send_meta(text):
         return True
@@ -344,6 +348,7 @@ def report() -> str:
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 RANK = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"]
 LINE = "━━━━━━━━━━━━━━━"
+LAST_REFS: list = []  # job ids of the last digest, in order: lets you answer "apply 2" on WhatsApp
 
 
 def _clean(s, n=80) -> str:
@@ -368,9 +373,13 @@ def _job(i: int, j, app_url: str) -> str:
               "🎓 Fresher OK" if exp == 0 else f"🧰 {exp}+ yrs" if exp else "",
               "📧 HR email" if getattr(j, "emails", None) else "",
               f"via {_clean(j.source, 20)}" if getattr(j, "source", "") else ""]
+    if any("Walk-in" in f for f in (getattr(j, "flags", None) or [])):
+        extras.insert(0, "🚶 Walk-in")
     lines = [head, where] + ([" · ".join(x for x in extras if x)] if any(extras) else [])
     if app_url:
         lines.append(f"🔗 {app_url}/jobs/{j.uid}")
+    if (score or 0) >= 85 and j.company:
+        lines.append("🤝 Referral: https://www.linkedin.com/search/results/people/?keywords=" + quote_plus(_clean(j.company, 60)))
     return "\n".join(x for x in lines if x)
 
 
@@ -390,6 +399,7 @@ def digest(jobs, total_new, app_url, when: dt.datetime | None = None, kind: str 
         head[-1] += f" · 🔥 *{strong}* strong match{'es' if strong != 1 else ''}"
     if jobs:
         head.append("Your top picks 👇" if kind == "morning" else "Best matches 👇")
+    LAST_REFS[:] = [j.uid for j in jobs[:top]]
     body = [_job(i, j, app_url) for i, j in enumerate(jobs[:top])]
     more = max(0, total_new - min(top, len(jobs)))
     foot = [LINE]
@@ -398,13 +408,16 @@ def digest(jobs, total_new, app_url, when: dt.datetime | None = None, kind: str 
     if app_url:
         foot.append(f"📲 *See all:* {app_url}/jobs?status=new&sort=new")
     foot.append("_🟢 80%+ · 🟡 60%+ · 🟠 below 60% match_")
+    if body and bot_enabled():
+        foot.append("💬 _Reply *apply 1* · *skip 2* · *more* · *help*_")
     return "\n".join(head + [LINE] + ["\n\n".join(body)] + foot) if body else "\n".join(head + foot)
 
 
 def apply_update(events: dict, app_url: str) -> str:
     """WhatsApp note about this scan's applications: sent, waiting for your OK, failed. '' when nothing happened."""
     sent, drafted, failed = events.get("sent") or [], events.get("drafted") or [], events.get("failed") or []
-    if not (sent or drafted or failed):
+    followed = events.get("followed") or []
+    if not (sent or drafted or failed or followed):
         return ""
     out = ["📤 *Application update* · Seeker’s Rest"]
     if sent:
@@ -420,10 +433,89 @@ def apply_update(events: dict, app_url: str) -> str:
                        f"{f'  {_dot(sc)} {sc}%' if sc is not None else ''}")
             if app_url:
                 out.append(f"     👉 {app_url}/jobs/{e['id']}?tab=email")
+    if followed:
+        out += ["", f"🔁 *Followed up* ({len(followed)}) · no reply after a week"]
+        for e in followed[:6]:
+            out.append(f"• {_clean(e['title'], 50)}{' · ' + _clean(e['company'], 30) if e.get('company') else ''}")
     if failed:
         out += ["", f"⚠️ *Couldn't send* ({len(failed)})"]
         for e in failed[:4]:
             out.append(f"• {_clean(e['title'], 50)}{' · ' + _clean(e['company'], 30) if e.get('company') else ''}: {_clean(e.get('why'), 90)}")
     if drafted and app_url:
         out += ["", "_Tip: Settings → Auto-apply → Send automatically skips this step._"]
+    return "\n".join(out)
+
+
+def calendar_link(title: str, when: dt.datetime, details: str = "", minutes: int = 60, place: str = "") -> str:
+    """One-tap 'add to Google Calendar' link (times in India time)."""
+    end = when + dt.timedelta(minutes=minutes)
+    q = (f"action=TEMPLATE&text={quote(title[:100])}&dates={when:%Y%m%dT%H%M%S}/{end:%Y%m%dT%H%M%S}"
+         f"&ctz=Asia/Kolkata&details={quote(details[:500])}")
+    return "https://calendar.google.com/calendar/render?" + q + (f"&location={quote(place[:100])}" if place else "")
+
+
+def replies_update(replies: list) -> str:
+    """WhatsApp alert for recruiter replies found in Gmail this scan."""
+    if not replies:
+        return ""
+    out = ["📬 *Recruiter replied!* · Seeker’s Rest"]
+    for r in replies[:5]:
+        tag = {"interview": "🎉 *Interview invite*", "reject": "🙁 *Not moving forward*"}.get(r.get("kind"), "💬 *New reply*")
+        who = " · ".join(x for x in (_clean(r.get("title"), 60), _clean(r.get("company"), 40)) if x)
+        out += ["", f"{tag} — {who}", f"✉️ “{_clean(r.get('subject'), 120)}”"]
+        if r.get("snippet"):
+            out.append("> " + _clean(r["snippet"], 260).replace("\n", " "))
+        if r.get("kind") == "interview" and r.get("when"):
+            w = r["when"]
+            out.append(f"📅 {w:%a %d %b, %I:%M %p}".replace(" 0", " ") + " → add to calendar:")
+            out.append(calendar_link(f"Interview: {r.get('title') or ''} · {r.get('company') or ''}", w, r.get("subject") or ""))
+        if r.get("suggested"):
+            out += ["✍️ *Suggested reply:*", _clean(r["suggested"], 700)]
+        if r.get("addr"):
+            out.append("📧 Open in Gmail: https://mail.google.com/mail/u/0/#search/" + quote(f"from:{r['addr']}"))
+    return "\n".join(out)
+
+
+def walkins_update(jobs, app_url: str) -> str:
+    """Walk-in drives found this scan, soonest first, with venue/date and a calendar link."""
+    from .process import find_datetime
+    items = []
+    for j in jobs:
+        text = f"{j.title}\n{j.description or ''}"
+        when = find_datetime(text)
+        venue = re.search(r"(?:venue|address|location)\s*[:\-]\s*([^\n]{8,140})", j.description or "", re.I)
+        items.append((when or dt.datetime.max, j, when, venue.group(1).strip() if venue else ""))
+    if not items:
+        return ""
+    items.sort(key=lambda x: x[0])
+    out = ["🚶 *Walk-in drives* · Seeker’s Rest", "_Go in person: no application needed. Carry CV, ID and certificates._", LINE]
+    for i, (_, j, when, venue) in enumerate(items[:6]):
+        out.append(_job(i, j, app_url))
+        if when:
+            out.append(f"📅 {when:%a %d %b, %I:%M %p}".replace(" 0", " ") + " → " +
+                       calendar_link(f"Walk-in: {j.title} · {j.company}", when, f"{app_url}/jobs/{j.uid}" if app_url else "", 180, venue))
+        if venue:
+            out.append(f"🗺️ {_clean(venue, 140)}")
+        out.append("")
+    return "\n".join(out).rstrip()
+
+
+def weekly(stats: dict, app_url: str) -> str:
+    """Sunday report."""
+    sent, replies = stats.get("sent", 0), stats.get("replies", 0)
+    rate = f"{round(100 * replies / sent)}%" if sent else "–"
+    out = ["📊 *Your week* · Seeker’s Rest", LINE,
+           f"🔎 New jobs found: *{stats.get('found', 0)}*  ·  🔥 strong: *{stats.get('strong', 0)}*",
+           f"📤 Applications sent: *{sent}*  ·  🔁 follow-ups: *{stats.get('followups', 0)}*",
+           f"📬 Replies: *{replies}* ({rate} response rate)  ·  🎉 interviews: *{stats.get('interviews', 0)}*"]
+    if stats.get("top_roles"):
+        out.append("🏷️ Most applied: " + ", ".join(_clean(r, 40) for r in stats["top_roles"][:3]))
+    if stats.get("top_cities"):
+        out.append("📍 Top cities: " + ", ".join(_clean(c, 30) for c in stats["top_cities"][:3]))
+    tip = ("Add 2–3 more skills to your profile: more jobs will score 70%+ and qualify for auto-apply." if sent < 10 else
+           "Good volume! Reply quickly to recruiters: replies within a day double interview chances." if replies else
+           "No replies yet: that's normal in week 1–2. Follow-ups go out automatically after 6 days.")
+    out += [LINE, f"💡 {tip}"]
+    if app_url:
+        out.append(f"📈 Details: {app_url}/insights")
     return "\n".join(out)

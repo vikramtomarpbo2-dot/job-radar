@@ -9,7 +9,7 @@ import pino from "pino";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const AUTH = join(DIR, "auth");
-const VERSION = "wa-bot 1.1";
+const VERSION = "wa-bot 1.2";
 const POLL_MS = 15_000;
 const DRY = process.env.WA_BOT_DRY === "1"; // test mode: no WhatsApp, prints messages instead
 
@@ -91,6 +91,26 @@ async function connect() {
     markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false,
   });
   sock.ev.on("creds.update", saveCreds);
+  // Your replies are commands: "apply 2", "skip 3", "more", "status", "pause", "help"...
+  sock.ev.on("messages.upsert", async ({ messages, type }) => {
+    if (type !== "notify") return;
+    for (const m of messages) {
+      if (m.key?.fromMe || !m.message) continue;
+      const ids = [m.key.remoteJid, m.key.remoteJidAlt, m.key.senderPn, m.key.participant, m.key.participantAlt]
+        .filter(Boolean).map((j) => String(j).split("@")[0].split(":")[0]);
+      const fromMine = ids.includes(TO_PHONE) || m.key.remoteJid === toJid;
+      const text = (m.message.conversation || m.message.extendedTextMessage?.text || "").trim();
+      if (!fromMine || !text || text.length > 300) continue;
+      try {
+        const reply = await rpc("wa_command", { p_key: BOT_KEY, p_text: text });
+        if (reply) await sock.sendMessage(m.key.remoteJid, { text: String(reply) }, { quoted: m });
+        log(`Command "${text.slice(0, 40)}" answered`);
+      } catch (e) {
+        log(`Command failed: ${e?.message || e}`);
+        try { await sock.sendMessage(m.key.remoteJid, { text: "⚠️ Couldn't do that right now. Try again in a minute." }, { quoted: m }); } catch {}
+      }
+    }
+  });
   sock.ev.on("connection.update", async (u) => {
     if (u.qr && !auth.creds.registered && !pairing) {
       pairing = true;

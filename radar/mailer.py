@@ -162,7 +162,7 @@ def pending(cfg, now, limit=60):
     return jobs
 
 
-EVENTS: dict = {"drafted": [], "sent": [], "failed": []}  # this run's application activity, for the WhatsApp update
+EVENTS: dict = {"drafted": [], "sent": [], "failed": [], "followed": []}  # this run's activity, for the WhatsApp update
 
 
 def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
@@ -193,7 +193,8 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
     picks = []
     for j in sorted(candidates.values(), key=lambda j: j.ai_score or 0, reverse=True):
         to = recruiter_email(j.emails)
-        if (j.ai_score or 0) < min_score or not to or j.nationality_restricted:
+        if (j.ai_score or 0) < min_score or not to or j.nationality_restricted or \
+                any("scam" in f for f in (getattr(j, "flags", None) or [])):
             continue
         key = _norm(j.company)
         if key and key in seen:
@@ -240,6 +241,118 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
                 rows.append([{"text": "✏️ Edit first", "url": f"{app_url}/jobs/{j.uid}?tab=email"}])
             msgs.append((text, {"inline_keyboard": rows}) if rows else text)
     return msgs
+
+
+def prepare_requested(profile, now) -> int:
+    """Jobs you asked for from WhatsApp ("apply 2"): draft and queue them now, whatever their score or the daily cap."""
+    from .models import Job
+    if not ai.enabled():
+        return 0
+    try:
+        reqs = db.rows("apply_requests?select=job_id&done_at=is.null&order=created_at.asc&limit=10")
+        if not reqs:
+            return 0
+        rows = db.rows(f"jobs?select={JOB_COLS}&id=in.({','.join(r['job_id'] for r in reqs)})")
+    except RuntimeError as ex:
+        log.warning("Apply requests unavailable: %s", ex)
+        return 0
+    queued = 0
+    for r in rows:
+        j = Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "",
+                description=r.get("description") or "", emails=r.get("emails") or [], ai_score=r.get("ai_score"),
+                ai_reason=r.get("ai_reason") or "", matched_skills=r.get("matched_skills") or [])
+        j.uid = r["id"]
+        to = recruiter_email(j.emails)
+        if not to:
+            db.patch(f"apply_requests?job_id=eq.{j.uid}", {"done_at": db.iso(now), "note": "no usable HR email"})
+            EVENTS["failed"].append({"id": j.uid, "title": j.title, "company": j.company,
+                                     "why": "no usable HR email in the posting: apply on the job site"})
+            continue
+        try:
+            subject, body = draft(j, profile)
+        except (RuntimeError, ValueError) as ex:
+            log.warning("Requested application: draft failed for %s (%s); retrying next scan", j.title, ex)
+            break
+        try:
+            db.post("outbox?on_conflict=job_id", {"job_id": j.uid, "to_email": to, "subject": subject, "body": body,
+                                                  "state": "approved", "mode": "manual", "approved_at": db.iso(now)},
+                    "return=minimal,resolution=merge-duplicates")
+            db.patch(f"apply_requests?job_id=eq.{j.uid}", {"done_at": db.iso(now), "note": "queued"})
+            queued += 1
+            log.info("Requested application queued: %s → %s", j.title, to)
+        except RuntimeError as ex:
+            log.warning("Could not queue requested application: %s", ex)
+    return queued
+
+
+FOLLOW_UP_AFTER = 6   # days after sending with no reply
+FOLLOW_UP_MAX = 10    # per run
+
+
+def send_followups(now, profile) -> int:
+    """One polite follow-up per application, threaded under the original email, if nobody replied within a week.
+    Only during Indian working hours (09:30–18:30)."""
+    ist = now + dt.timedelta(hours=5, minutes=30)
+    if not 9 <= ist.hour < 18 or ist.isoweekday() == 7 or not enabled():
+        return 0
+    try:
+        rows = db.rows("outbox?select=job_id,to_email,subject,sent_at,message_id,jobs(title,company,status)"
+                       "&state=eq.sent&replied_at=is.null&followup_at=is.null"
+                       f"&sent_at=lte.{db.iso(now - dt.timedelta(days=FOLLOW_UP_AFTER))}"
+                       f"&sent_at=gte.{db.iso(now - dt.timedelta(days=30))}&order=sent_at.asc&limit={FOLLOW_UP_MAX}")
+    except RuntimeError as ex:
+        log.warning("Follow-ups unavailable: %s", ex)
+        return 0
+    rows = [r for r in rows if (r.get("jobs") or {}).get("status") not in ("rejected", "interview", "offer", "hidden")]
+    if not rows:
+        return 0
+    smtp, err = _login(now)
+    if not smtp:
+        log.warning("Follow-ups: %s", err)
+        return 0
+    user, _ = creds()
+    name = (profile or {}).get("full_name") or ""
+    phone = (profile or {}).get("phone") or ""
+    sent = 0
+    try:
+        for r in rows:
+            job = r.get("jobs") or {}
+            when = dt.datetime.fromisoformat(r["sent_at"].replace("Z", "+00:00")).strftime("%d %B")
+            msg = EmailMessage()
+            msg["From"] = formataddr((name, user))
+            msg["To"] = r["to_email"]
+            subj = r.get("subject") or f"Application for {job.get('title', 'the role')}"
+            msg["Subject"] = subj if subj.lower().startswith("re:") else f"Re: {subj}"
+            msg["Message-ID"] = make_msgid(domain=user.split("@")[-1])
+            if r.get("message_id"):
+                msg["In-Reply-To"] = r["message_id"]
+                msg["References"] = r["message_id"]
+            role = job.get("title") or "the role"
+            msg.set_content(
+                f"Dear Hiring Team,\n\nI hope you are doing well. I am following up on my application for the {role} position"
+                f"{' at ' + job['company'] if job.get('company') else ''}, which I sent on {when}. I remain very interested "
+                f"in the role and would be glad to share any further information or join a short call at your convenience.\n\n"
+                f"Thank you for your time and consideration.\n\nBest regards,\n{name}{chr(10) + phone if phone else ''}")
+            try:
+                smtp.send_message(msg)
+            except (smtplib.SMTPException, OSError) as ex:
+                log.warning("Follow-up to %s failed: %s", r["to_email"], type(ex).__name__)
+                db.patch(f"outbox?job_id=eq.{r['job_id']}", {"followup_at": db.iso(now)})  # don't retry a bad address
+                continue
+            usage.hit("gmail_send", 1)
+            db.patch(f"outbox?job_id=eq.{r['job_id']}", {"followup_at": db.iso(now)})
+            notify.add("applications", "follow_up", f"Followed up with {job.get('company') or r['to_email']}",
+                       f"{role}: no reply since {when}, so a short follow-up went out in the same thread.", f"/jobs/{r['job_id']}")
+            EVENTS["followed"].append({"id": r["job_id"], "title": role, "company": job.get("company", ""), "to": r["to_email"]})
+            sent += 1
+    finally:
+        try:
+            smtp.quit()
+        except Exception:
+            pass
+    if sent:
+        log.info("Sent %d follow-up email(s)", sent)
+    return sent
 
 
 # ------------------------------------------------------------------ delivery
@@ -292,7 +405,8 @@ def deliver(now):
                 usage.hit("gmail_send", error=True)
                 continue
             usage.hit("gmail_send", 1)
-            db.patch(f"outbox?job_id=eq.{r['job_id']}", {"state": "sent", "sent_at": db.iso(now), "error": None, "attempts": (r.get("attempts") or 0) + 1})
+            db.patch(f"outbox?job_id=eq.{r['job_id']}", {"state": "sent", "sent_at": db.iso(now), "error": None,
+                                                         "attempts": (r.get("attempts") or 0) + 1, "message_id": msg["Message-ID"]})
             if job.get("status") in ("new", "saved"):
                 db.patch(f"jobs?id=eq.{r['job_id']}", {"status": "applied"})
             sent.append((job, r["to_email"], r.get("mode"), bool(cv)))
