@@ -474,7 +474,7 @@ def _job(i: int, j, app_url: str) -> str:
     if extras:  # the source only when the line has something else to say
         lines.append(" · ".join(extras + ([src] if src else [])))
     lines.append(f"👉 {short(f'{app_url or APP}/jobs/{j.uid}', app_url)}")
-    if (score or 0) >= 85 and j.company:
+    if i == 0 and (score or 0) >= 85 and j.company:  # one referral link a message: the best match
         lines.append("🤝 Referral → " + short("https://www.linkedin.com/search/results/people/?keywords=" + quote_plus(_clean(j.company, 60)), app_url))
     return "\n".join(lines)
 
