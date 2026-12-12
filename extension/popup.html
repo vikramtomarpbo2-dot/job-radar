@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body { width: 300px; margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #0f172a; background: #f4f8ff; }
+  .wrap { padding: 16px; }
+  h1 { font-size: 16px; margin: 0 0 2px; display: flex; align-items: center; gap: 8px; }
+  h1 img { width: 26px; height: 26px; border-radius: 8px; }
+  .sub { color: #64748b; font-size: 12px; margin-bottom: 12px; }
+  button { width: 100%; border: 0; border-radius: 999px; padding: 10px 14px; font: 600 14px inherit; cursor: pointer; margin-top: 8px; font-family: inherit; }
+  .primary { background: linear-gradient(135deg, #38bdf8, #6366f1); color: #fff; }
+  .soft { background: #e2e8f0; color: #0f172a; }
+  .ok { background: #22c55e; color: #04210f; }
+  input { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 12px; padding: 9px 12px; font: 13px monospace; }
+  .msg { font-size: 12px; color: #475569; margin-top: 8px; min-height: 16px; }
+  .link { background: none; color: #64748b; font-weight: 500; font-size: 12px; padding: 4px; }
+  .hidden { display: none; }
+</style></head>
+<body><div class="wrap">
+  <h1><img src="icons/48.png" alt="">Seeker’s Rest Autofill</h1>
+  <div class="sub" id="who">Fill job forms in one tap</div>
+  <div id="connect" class="hidden">
+    <input id="code" placeholder="Paste your connection code" autocomplete="off">
+    <button class="primary" id="go">Connect</button>
+    <div class="sub" style="margin-top:8px">Get the code in Seeker’s Rest → Profile → Autofill → Laptop.</div>
+  </div>
+  <div id="main" class="hidden">
+    <button class="primary" id="fill">⚡ Autofill this page</button>
+    <button class="ok" id="applied">✅ Mark this job as applied</button>
+    <button class="soft" id="refresh">🔄 Reload my details</button>
+    <button class="link" id="out">Disconnect</button>
+  </div>
+  <div class="msg" id="msg"></div>
+</div><script src="popup.js"></script></body></html>

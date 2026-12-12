@@ -85,6 +85,7 @@ export type Profile = {
   cv_text: string | null;
   cv_path: string | null;
   cv_file_name: string | null;
+  autofill?: Record<string, unknown>;
   updated_at: string;
 };
 
