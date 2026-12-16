@@ -100,7 +100,30 @@ def _ago(age: dt.timedelta | None) -> str:
     return "just now" if m < 2 else f"{m} min ago" if m < 120 else f"{m // 60} h ago" if m < 2880 else f"{m // 1440} days ago"
 
 
+_CLOUD: dict = {}
+
+
+def cloud_state(refresh: bool = False) -> dict:
+    """The official WhatsApp API row (Settings → WhatsApp Business API); {} when off or unavailable."""
+    if refresh or "row" not in _CLOUD:
+        row = {}
+        if db.enabled():
+            try:
+                row = (db.rows("wa_cloud?id=eq.1&select=enabled,last_sent,last_error,last_inbound,webhook_seen") or [{}])[0]
+            except RuntimeError:
+                row = {}  # table missing on an old database: just use the bots
+        _CLOUD["row"] = row
+    return _CLOUD["row"]
+
+
+def cloud_enabled() -> bool:
+    return bool(cloud_state().get("enabled"))
+
+
 def bot_enabled() -> bool:
+    """Queue in wa_outbox when the official API is on, or a phone/Render bot checked in this week."""
+    if cloud_enabled():
+        return True
     row = bot_state()
     age = _bot_age(row)
     return bool(row.get("key_hash")) and age is not None and age < dt.timedelta(days=BOT_DAYS)
@@ -116,9 +139,10 @@ def _send_bot(text: str, verify: bool = False, refs: list | None = None, kind: s
         log.warning("WhatsApp phone bot: couldn't queue (%s)", ex)
         return _note("Phone bot", False, "couldn't queue the message in the database")
     usage.hit("whatsapp", 1)
+    who = "WhatsApp API" if cloud_enabled() else "Phone bot"
     if not verify:
-        log.info("Queued WhatsApp digest for the phone bot")
-        return _note("Phone bot", True, "queued for your spare phone")
+        log.info("Queued WhatsApp digest for the %s", "official WhatsApp API" if cloud_enabled() else "phone bot")
+        return _note(who, True, "queued for the official WhatsApp API" if cloud_enabled() else "queued for your spare phone")
     mid, deadline = (rows or [{}])[0].get("id"), time.time() + 75
     while mid and time.time() < deadline:  # the bot checks every ~15 seconds
         time.sleep(5)
@@ -127,9 +151,14 @@ def _send_bot(text: str, verify: bool = False, refs: list | None = None, kind: s
         except RuntimeError:
             continue
         if r.get("sent_at"):
-            return _note("Phone bot", True, "sent from your spare phone")
+            return _note(who, True, "sent by the official WhatsApp API" if who != "Phone bot" else "sent from your spare phone")
         if (r.get("attempts") or 0) >= 5:
-            return _note("Phone bot", False, f"the spare phone couldn't send it: {_mask(r.get('error'))[:200]}")
+            return _note(who, False, f"couldn't send it: {_mask(r.get('error'))[:200]}")
+    if cloud_enabled():
+        c = cloud_state(refresh=True)
+        return _note(who, False, "queued; WhatsApp only allows free messages for 24 hours after you message the business number, "
+                                 "so a short 'reply OK' message was sent instead. Reply to it and the queue goes out."
+                     + (f" Last error: {_mask(c.get('last_error'))[:160]}" if c.get("last_error") else ""))
     row = bot_state(refresh=True)
     return _note("Phone bot", False, (
         f"queued, but the spare phone hasn't sent it yet (bot last seen {_ago(_bot_age(row))}, "

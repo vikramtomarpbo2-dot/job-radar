@@ -11,6 +11,7 @@ import { Watchlist } from "./watchlist";
 import { AutoApply, type Finder, type Waiting } from "./auto-apply";
 import { NotifyPrefsPanel } from "./notify-prefs";
 import { WaBot } from "./wa-bot";
+import { WaCloud } from "./wa-cloud";
 import { ScanTrigger } from "./scan-trigger";
 import { prefsOf } from "@/lib/notifications";
 import { eligibleJobs, usedToday, type ApplyCfg } from "@/lib/autoapply";
@@ -58,6 +59,7 @@ export default async function SettingsPage() {
         </div>} />
       <SettingsForm initial={data as Settings} status={status} suggest={suggest} />
       <ScanTrigger />
+      <WaCloud />
       <WaBot />
       <AutoApply mode={(data as Settings).apply_mode} eligible={eligible.length} used={used} cap={cfg.daily_cap ?? 5}
         minScore={cfg.min_score ?? 80} waiting={waiting} finder={finder} aiReady={status.ai} />
