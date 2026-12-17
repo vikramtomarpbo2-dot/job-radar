@@ -62,7 +62,8 @@ export default async function SettingsPage() {
       <WaCloud />
       <WaBot />
       <AutoApply mode={(data as Settings).apply_mode} eligible={eligible.length} used={used} cap={cfg.daily_cap ?? 5}
-        minScore={cfg.min_score ?? 80} waiting={waiting} finder={finder} aiReady={status.ai} />
+        minScore={cfg.min_score ?? 80}
+        rule={cfg.rule === "fresher_pay" ? `fresher jobs in any field paying ₹${Math.round((cfg.min_monthly_inr ?? 35000) / 1000)}k+/month${cfg.include_unlisted_salary ?? true ? " (or not saying)" : ""}, scams skipped` : undefined} waiting={waiting} finder={finder} aiReady={status.ai} />
       <NotifyPrefsPanel initial={prefsOf((data as { notify_prefs?: unknown } | null)?.notify_prefs)} />
       <Watchlist initial={(watch ?? []) as Watch[]} />
       <div className="max-w-xl"><PasswordForm /></div>

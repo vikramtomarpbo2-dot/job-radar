@@ -210,14 +210,48 @@ export function SettingsForm({ initial, status, suggest }: {
           </div>
           {mode !== "approve" && (
             <div className="mt-4 space-y-4">
+              <div>
+                <span className="text-sm text-muted">Who to apply to</span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {([["fresher_pay", "Every fresher job that pays enough"], ["score", "Strong matches only"]] as const).map(([v, l]) => {
+                    const cur = (ap.rule ?? "score") === v;
+                    return (
+                      <button key={v} type="button" onClick={() => setAp({ rule: v })}
+                        className={cn("rounded-full px-3.5 py-1.5 text-sm transition-colors", cur ? "bg-[var(--lagoon)] text-white" : "bg-[var(--glass)] text-muted hover:text-ink")}>
+                        {l}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {(ap.rule ?? "score") === "fresher_pay" ? (
+                <>
+                  <label className="block">
+                    <span className="text-sm text-muted">
+                      Any field, no match score: fresher jobs (up to {ap.max_experience_years ?? 1} year asked) paying ₹{((ap.min_monthly_inr ?? 35000) / 1000).toFixed(0)}k+ a month
+                    </span>
+                    <input type="range" min={15000} max={100000} step={5000} value={ap.min_monthly_inr ?? 35000} className="mt-2 w-full"
+                      onChange={(e) => setAp({ min_monthly_inr: Number(e.target.value) })} />
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-muted">
+                    <input type="checkbox" className="accent-[var(--lagoon)]" checked={ap.include_unlisted_salary ?? true}
+                      onChange={(e) => setAp({ include_unlisted_salary: e.target.checked })} />
+                    Also apply when the job doesn&apos;t show a salary
+                  </label>
+                </>
+              ) : (
+                <label className="block">
+                  <span className="text-sm text-muted">Only for matches of {ap.min_score ?? 80}% or more</span>
+                  <input type="range" min={60} max={95} step={5} value={ap.min_score ?? 80} className="mt-2 w-full"
+                    onChange={(e) => setAp({ min_score: Number(e.target.value) })} />
+                </label>
+              )}
               <label className="block">
-                <span className="text-sm text-muted">Only for matches of {ap.min_score ?? 80}% or more</span>
-                <input type="range" min={60} max={95} step={5} value={ap.min_score ?? 80} className="mt-2 w-full"
-                  onChange={(e) => setAp({ min_score: Number(e.target.value) })} />
-              </label>
-              <label className="block">
-                <span className="text-sm text-muted">At most {ap.daily_cap ?? 5} application{(ap.daily_cap ?? 5) === 1 ? "" : "s"} a day</span>
-                <input type="range" min={1} max={15} value={ap.daily_cap ?? 5} className="mt-2 w-full"
+                <span className="text-sm text-muted">
+                  At most {ap.daily_cap ?? 5} application{(ap.daily_cap ?? 5) === 1 ? "" : "s"} a day
+                  {(ap.daily_cap ?? 5) > 40 && <span className="text-amber-600"> · over 40 a day risks Gmail marking you as spam</span>}
+                </span>
+                <input type="range" min={1} max={60} value={ap.daily_cap ?? 5} className="mt-2 w-full"
                   onChange={(e) => setAp({ daily_cap: Number(e.target.value) })} />
               </label>
               <label className="block">

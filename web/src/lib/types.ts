@@ -106,7 +106,8 @@ export type SearchConfig = {
     priority_keywords?: Record<string, number>;
   };
   digest?: { max_jobs?: number; notify_when_empty?: boolean };
-  apply?: { min_score?: number; daily_cap?: number; max_age_days?: number; lookups_per_day?: number; cv_mode?: "uploaded" | "tailored" };
+  apply?: { min_score?: number; daily_cap?: number; max_age_days?: number; lookups_per_day?: number; cv_mode?: "uploaded" | "tailored";
+    rule?: "score" | "fresher_pay"; min_monthly_inr?: number; include_unlisted_salary?: boolean; max_experience_years?: number };
   jobspy?: { enabled?: boolean; daily?: number; workers?: number; sites?: string[]; hours_old?: number; results_per_search?: number; keywords?: string[];
     locations?: { name: string; country: string; label: string }[] };
   [k: string]: unknown;
