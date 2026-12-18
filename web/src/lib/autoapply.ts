@@ -1,11 +1,42 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-/** Same rules as radar/mailer.py: strong match, recruiter email, not nationals-only, recent, nothing in the outbox,
- *  one company per 30 days. */
-export type ApplyCfg = { min_score?: number; daily_cap?: number; max_age_days?: number; lookups_per_day?: number };
-export type Eligible = { id: string; title: string; company: string; location: string; description: string; ai_score: number;
-  ai_reason: string | null; matched_skills: string[]; emails: string[] };
+/** Same rules as radar/mailer.py: who to write to (fits), recruiter email, not nationals-only, recent, nothing in the
+ *  outbox, one company per 30 days. */
+export type ApplyCfg = { min_score?: number; daily_cap?: number; max_age_days?: number; lookups_per_day?: number;
+  rule?: "score" | "fresher_pay"; min_monthly_inr?: number; include_unlisted_salary?: boolean; max_experience_years?: number };
+export type Eligible = { id: string; title: string; company: string; location: string; description: string; ai_score: number | null;
+  ai_reason: string | null; matched_skills: string[]; emails: string[]; salary?: string | null; min_experience?: number | null };
+
+const FX_INR: Record<string, number> = { INR: 1, AED: 22.7, OMR: 216, SAR: 22.2, QAR: 22.9, KWD: 270, BHD: 220, USD: 84, EUR: 90, GBP: 105 };
+
+/** Top of the posted pay range per month in rupees; null when no pay is shown or it can't be read. */
+export function monthlyInr(salary: string | null | undefined): number | null {
+  const s = (salary ?? "").trim();
+  if (!s) return null;
+  const cur = s.match(/^([A-Z]{3})\b/)?.[1] ?? (/₹|\brs\.?|\binr\b|lpa|lakh|\blac\b/i.test(s) ? "INR" : "");
+  const rate = FX_INR[cur];
+  if (!rate) return null;
+  const values = [...s.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|lpa|l|k)?\b/gi)].map(([, n, u]) => {
+    const v = parseFloat(n.replace(/,/g, ""));
+    const unit = (u ?? "").toLowerCase();
+    return v * (unit.startsWith("l") ? 100000 : unit === "k" ? 1000 : 1);
+  });
+  if (!values.length) return null;
+  const top = Math.max(...values);
+  const period = /\/\s*year|per annum|\bp\.?a\b|lpa|annual/i.test(s) ? "year" : /\/\s*month|per month|monthly|\bpm\b/i.test(s) ? "month"
+    : /\/\s*week|per week/i.test(s) ? "week" : /\/\s*day|per day|daily/i.test(s) ? "day" : /\/\s*h(ou)?r|per hour|hourly/i.test(s) ? "hour"
+    : top >= 200000 ? "year" : "month";
+  const perMonth = { year: top / 12, month: top, week: (top * 52) / 12, day: top * 26, hour: top * 8 * 26 }[period];
+  return perMonth * rate;
+}
+
+export function fits(j: Pick<Eligible, "ai_score" | "salary" | "min_experience">, cfg: ApplyCfg) {
+  if (cfg.rule !== "fresher_pay") return (j.ai_score ?? 0) >= (cfg.min_score ?? 80);
+  if (j.min_experience != null && j.min_experience > (cfg.max_experience_years ?? 1)) return false;
+  const pay = monthlyInr(j.salary);
+  return pay == null ? cfg.include_unlisted_salary ?? true : pay >= (cfg.min_monthly_inr ?? 35000);
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Not application inboxes: no-reply, disability-accommodation, legal, sales/support mailboxes...
@@ -30,15 +61,18 @@ export function omanDayStart(now = Date.now()) {
 }
 
 export async function eligibleJobs(supabase: SupabaseClient, cfg: ApplyCfg): Promise<Eligible[]> {
-  const minScore = cfg.min_score ?? 80;
   const maxAge = cfg.max_age_days ?? 21;
   const now = Date.now();
-  const { data: rows } = await supabase.from("jobs")
-    .select("id,title,company,location,description,ai_score,ai_reason,matched_skills,emails")
-    .in("status", ["new", "saved"]).gte("ai_score", minScore).eq("nationality_restricted", false)
-    .not("emails", "eq", "{}").gte("found_at", new Date(now - maxAge * DAY).toISOString())
-    .order("ai_score", { ascending: false }).limit(80);
-  const jobs = ((rows ?? []) as Eligible[]).filter((j) => recruiterEmail(j.emails));
+  const byPay = cfg.rule === "fresher_pay";
+  let q = supabase.from("jobs")
+    .select("id,title,company,location,description,ai_score,ai_reason,matched_skills,emails,salary,min_experience,flags")
+    .in("status", ["new", "saved"]).eq("nationality_restricted", false)
+    .not("emails", "eq", "{}").gte("found_at", new Date(now - maxAge * DAY).toISOString());
+  q = byPay ? q.order("found_at", { ascending: false }).limit(300)
+    : q.gte("ai_score", cfg.min_score ?? 80).order("ai_score", { ascending: false }).limit(80);
+  const { data: rows } = await q;
+  const jobs = ((rows ?? []) as (Eligible & { flags?: string[] | null })[])
+    .filter((j) => recruiterEmail(j.emails) && fits(j, cfg) && !(j.flags ?? []).some((f) => f.includes("scam")));
   if (!jobs.length) return [];
 
   const [{ data: queued }, { data: recent }] = await Promise.all([

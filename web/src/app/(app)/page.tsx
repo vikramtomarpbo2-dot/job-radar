@@ -53,7 +53,7 @@ export default async function Home() {
     );
   }
 
-  const cfg = (st?.config ?? {}) as { search?: { roles?: string[]; skills?: string[]; locations?: { country: string; city: string }[] }; apply?: { min_score?: number; daily_cap?: number } };
+  const cfg = (st?.config ?? {}) as { search?: { roles?: string[]; skills?: string[]; locations?: { country: string; city: string }[] }; apply?: { min_score?: number; daily_cap?: number; rule?: string; min_monthly_inr?: number } };
   const mySkills = new Set((profile?.skills ?? []).map((x) => x.toLowerCase()));
   const fit = ((fitPool ?? []) as CardJob[])
     .map((j) => ({ j, n: (j.matched_skills ?? []).filter((x) => mySkills.has(x.toLowerCase())).length + (j.matched_skills?.length ?? 0) / 10 }))
@@ -126,7 +126,9 @@ export default async function Home() {
               <IconDot lime className="h-14 w-14"><Bot size={24} /></IconDot>
               <div className="min-w-0 flex-1">
                 <p className="font-display text-[18px]">{mode === "full_auto" ? "Sending automatically" : mode === "auto_score" ? "Drafting, you approve on Telegram" : "You send each one"}</p>
-                <p className="text-sm text-muted">Matches of {cfg.apply?.min_score ?? 80}%+ with a recruiter email, up to {cap} a day</p>
+                <p className="text-sm text-muted">{cfg.apply?.rule === "fresher_pay"
+                  ? `Every fresher job paying ₹${Math.round((cfg.apply?.min_monthly_inr ?? 35000) / 1000)}k+/month with a recruiter email, up to ${cap} a day`
+                  : `Matches of ${cfg.apply?.min_score ?? 80}%+ with a recruiter email, up to ${cap} a day`}</p>
               </div>
             </div>
             <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-[var(--track)]">

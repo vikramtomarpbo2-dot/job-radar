@@ -490,7 +490,7 @@ def main():
                                f"{left:g} of {lim:g} {r.get('quota_unit') or ''} left.", "/usage", "high")
         bot = whatsapp.bot_state(refresh=True)
         bot_age = whatsapp._bot_age(bot) if bot.get("key_hash") else None
-        if bot_age is not None and bot_age > dt.timedelta(minutes=30) and args.mode == "run":
+        if bot_age is not None and bot_age > dt.timedelta(minutes=30) and args.mode == "run" and not whatsapp.cloud_enabled():
             try:  # remind at most every 3 hours
                 told = db.rows(f"notifications?select=id&kind=eq.wa_bot_offline&created_at=gte.{db.iso(now - dt.timedelta(hours=3))}&limit=1")
             except RuntimeError:

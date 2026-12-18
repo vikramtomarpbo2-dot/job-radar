@@ -10,8 +10,8 @@ export type Waiting = { job_id: string; to_email: string; state: "draft" | "appr
 export type Finder = { found: number; checked: number; recent: { company: string; email: string; position: string | null }[] };
 
 /** Settings panel: apply to strong matches already in the app, see what's waiting to send, and the email finder's results. */
-export function AutoApply({ mode, eligible, used, cap, minScore, waiting, finder, aiReady }: {
-  mode: "approve" | "auto_score" | "full_auto"; eligible: number; used: number; cap: number; minScore: number; waiting: Waiting[]; finder: Finder; aiReady: boolean;
+export function AutoApply({ mode, eligible, used, cap, minScore, rule, waiting, finder, aiReady }: {
+  mode: "approve" | "auto_score" | "full_auto"; eligible: number; used: number; cap: number; minScore: number; rule?: string; waiting: Waiting[]; finder: Finder; aiReady: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -67,7 +67,7 @@ export function AutoApply({ mode, eligible, used, cap, minScore, waiting, finder
           {msg && <p className={cn("mt-3 flex items-start gap-2 text-sm", msg.ok ? "text-good" : "text-rose")}>
             {msg.ok ? <CircleCheck size={16} className="mt-0.5 shrink-0" /> : <TriangleAlert size={16} className="mt-0.5 shrink-0" />}{msg.text}</p>}
           <p className="mt-3 text-xs text-faint">
-            Scans also do this by themselves when auto-apply is on, up to the daily limit. Rules: {minScore}%+ match, posted in the
+            Scans also do this by themselves when auto-apply is on, up to the daily limit. Rules: {rule ?? `${minScore}%+ match`}, posted in the
             last 3 weeks, nationals-only roles skipped, one email per company per 30 days. Change the mode and limits above.
           </p>
 

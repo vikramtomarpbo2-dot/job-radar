@@ -136,16 +136,65 @@ def draft(job, profile):
     return subject[:200], body
 
 
-JOB_COLS = "id,title,company,location,description,ai_score,ai_reason,matched_skills,emails,nationality_restricted"
+JOB_COLS = ("id,title,company,location,description,ai_score,ai_reason,matched_skills,emails,nationality_restricted,"
+            "salary,min_experience,flags,country")
+
+# Rough rupee rates, only to compare posted pay with your minimum
+FX_INR = {"INR": 1, "AED": 22.7, "OMR": 216, "SAR": 22.2, "QAR": 22.9, "KWD": 270, "BHD": 220, "USD": 84, "EUR": 90, "GBP": 105}
+
+
+def monthly_inr(salary: str) -> float | None:
+    """Top of the posted pay range, per month in rupees ("INR 30,000–45,000 / month", "INR 4.8L–7.2L / year",
+    "AED 3,000 / month", "4 LPA"). None when no pay is shown or it can't be read."""
+    s = (salary or "").strip()
+    if not s:
+        return None
+    m = re.match(r"([A-Z]{3})\b", s)
+    cur = m.group(1) if m else ("INR" if re.search(r"₹|\brs\.?|\binr\b|lpa|lakh|\blac\b", s, re.I) else None)
+    rate = FX_INR.get(cur or "")
+    if rate is None:
+        return None
+    values = []
+    for num, unit in re.findall(r"(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|lpa|l|k)?\b", s, re.I):
+        v = float(num.replace(",", ""))
+        u = unit.lower()
+        v *= 100000 if u.startswith(("l",)) else 1000 if u == "k" else 1
+        values.append(v)
+    if not values:
+        return None
+    top = max(values)
+    period = ("year" if re.search(r"/\s*year|per annum|\bp\.?a\b|lpa|annual", s, re.I) else
+              "month" if re.search(r"/\s*month|per month|monthly|\bpm\b", s, re.I) else
+              "week" if re.search(r"/\s*week|per week", s, re.I) else
+              "day" if re.search(r"/\s*day|per day|daily", s, re.I) else
+              "hour" if re.search(r"/\s*h(ou)?r|per hour|hourly", s, re.I) else
+              "year" if top >= 200000 else "month")
+    per_month = {"year": top / 12, "month": top, "week": top * 52 / 12, "day": top * 26, "hour": top * 8 * 26}[period]
+    return per_month * rate
+
+
+def fits(j, cfg) -> bool:
+    """Who auto-apply writes to. rule "fresher_pay": every fresher job (any field) that pays at least min_monthly_inr a
+    month, or doesn't say when include_unlisted_salary is on. Otherwise strong matches only (min_score)."""
+    if cfg.get("rule") != "fresher_pay":
+        return (j.ai_score or 0) >= int(cfg.get("min_score", 80))
+    exp = getattr(j, "min_experience", None)
+    if exp is not None and exp > float(cfg.get("max_experience_years", 1)):
+        return False
+    pay = monthly_inr(getattr(j, "salary", "") or "")
+    if pay is None:
+        return bool(cfg.get("include_unlisted_salary", True))
+    return pay >= float(cfg.get("min_monthly_inr", 35000))
 
 
 def pending(cfg, now, limit=60):
-    """Earlier strong matches with a recruiter email that nobody has applied to or drafted for yet."""
+    """Earlier jobs auto-apply would write to (fits) with a recruiter email that nobody has applied to or drafted for yet."""
     from .models import Job
     min_score, max_age = int(cfg.get("min_score", 80)), int(cfg.get("max_age_days", 21))
-    rows = db.rows(f"jobs?select={JOB_COLS}&status=in.(new,saved)&ai_score=gte.{min_score}"
-                   f"&nationality_restricted=eq.false&emails=neq.{{}}"
-                   f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}&order=ai_score.desc&limit={limit}")
+    order = "&order=found_at.desc" if cfg.get("rule") == "fresher_pay" else f"&ai_score=gte.{min_score}&order=ai_score.desc"
+    rows = db.rows(f"jobs?select={JOB_COLS}&status=in.(new,saved)&nationality_restricted=eq.false&emails=neq.{{}}"
+                   f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}{order}"
+                   f"&limit={limit * 3 if cfg.get('rule') == 'fresher_pay' else limit}")
     if not rows:
         return []
     done = {r["job_id"] for r in db.rows(f"outbox?select=job_id&job_id=in.({','.join(r['id'] for r in rows)})")}
@@ -156,9 +205,11 @@ def pending(cfg, now, limit=60):
         j = Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "",
                 description=r.get("description") or "", emails=r.get("emails") or [], ai_score=r.get("ai_score"),
                 ai_reason=r.get("ai_reason") or "", matched_skills=r.get("matched_skills") or [],
-                nationality_restricted=bool(r.get("nationality_restricted")))
+                nationality_restricted=bool(r.get("nationality_restricted")), salary=r.get("salary") or "",
+                min_experience=r.get("min_experience"), flags=r.get("flags") or [], country=r.get("country") or "")
         j.uid = r["id"]
-        jobs.append(j)
+        if fits(j, cfg):
+            jobs.append(j)
     return jobs
 
 
@@ -169,7 +220,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
     """Drafts applications for strong matches (this scan's and earlier ones). Returns Telegram messages for review mode."""
     if mode not in ("auto_score", "full_auto") or not ai.enabled():
         return []
-    min_score, cap = int(cfg.get("min_score", 80)), int(cfg.get("daily_cap", 5))
+    cap = int(cfg.get("daily_cap", 5))
     day_start = (now + dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0) - dt.timedelta(hours=4)
     try:
         today = db.rows(f"outbox?select=job_id&mode=neq.manual&created_at=gte.{db.iso(day_start)}")
@@ -191,9 +242,11 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
     candidates = {j.uid: j for j in new_jobs}
     candidates.update({j.uid: j for j in earlier})  # database copy wins: it has any email the finder just added
     picks = []
-    for j in sorted(candidates.values(), key=lambda j: j.ai_score or 0, reverse=True):
+    order = list(candidates.values()) if cfg.get("rule") == "fresher_pay" else \
+        sorted(candidates.values(), key=lambda j: j.ai_score or 0, reverse=True)  # newest first / best match first
+    for j in order:
         to = recruiter_email(j.emails)
-        if (j.ai_score or 0) < min_score or not to or j.nationality_restricted or \
+        if not fits(j, cfg) or not to or j.nationality_restricted or \
                 any("scam" in f for f in (getattr(j, "flags", None) or [])):
             continue
         key = _norm(j.company)
@@ -229,10 +282,10 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
         if not auto:
             EVENTS["drafted"].append({"id": j.uid, "title": j.title, "company": j.company, "score": j.ai_score, "to": to})
             notify.add("applications", "draft_ready", f"Application ready for {j.company or j.title}",
-                       f"{j.title} ({j.ai_score}% match). Check the email and press Send.", f"/jobs/{j.uid}?tab=email")
+                       f"{j.title}{f' ({j.ai_score}% match)' if j.ai_score is not None else ''}. Check the email and press Send.", f"/jobs/{j.uid}?tab=email")
         if not auto:
             from .telegram import _e
-            text = (f"✉️ <b>Ready to send</b> · {j.ai_score}% match\n<b>{_e(j.title)}</b>"
+            text = (f"✉️ <b>Ready to send</b>{f' · {j.ai_score}% match' if j.ai_score is not None else ''}\n<b>{_e(j.title)}</b>"
                     f"{' at ' + _e(j.company) if j.company else ''}\nTo: {_e(to)}\nSubject: {_e(subject)}\n\n"
                     f"<i>{_e(body[:700])}{'…' if len(body) > 700 else ''}</i>")
             rows = [[{"text": "✅ Send", "callback_data": f"o:{j.uid}"}, {"text": "✖ Don't send", "callback_data": f"k:{j.uid}"}]] \
