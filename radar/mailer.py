@@ -28,12 +28,12 @@ log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|alerts?@|noreply|bounce|example\.|"
                       # inboxes that are not for applications (e.g. disability-accommodation or sales mailboxes)
-                      r"accommodat|accessib|disabilit|privacy|legal|compliance|ethics|security|abuse|unsubscribe|fraud|"
+                      r"acc?omm?odat|accessib|disabilit|hr.?help|help.?desk|privacy|legal|compliance|ethics|security|abuse|unsubscribe|fraud|"
                       # help desks for people already applying online, and staff-only HR service inboxes (leave, payroll)
                       r"assistance|candidate.?support|ta.?support|support.?cent|hrsc|leaves?\b|payroll|reception|grievance|"
                       r"^(?:sales\d*|marketing|support|helpdesk|billing|press|media|investors?|ir|webmaster|postmaster)@", re.I)
 # a local part that starts or ends with _ . - is a scraping fragment (e.g. "_india@" from "careers_india@"), never real
-MANGLED = re.compile(r"^[._-]|[._-]@|\.\.")
+MANGLED = re.compile(r"^[._-]|[._-]@|\.\.|^([^@]+)-\1@")  # also "name-name@", a doubled scrape
 MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
 
@@ -251,7 +251,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
     day_start = (now + dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0) - dt.timedelta(hours=4)
     try:
         today = db.rows(f"outbox?select=job_id&mode=neq.manual&created_at=gte.{db.iso(day_start)}")
-        recent = db.rows(f"outbox?select=job_id,jobs(company)&state=neq.skipped"
+        recent = db.rows(f"outbox?select=job_id,to_email,jobs(company)&state=neq.skipped"
                          f"&created_at=gte.{db.iso(now - dt.timedelta(days=COMPANY_GAP_DAYS))}")
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
@@ -261,6 +261,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
         log.info("Auto-apply: daily cap of %d reached", cap)
         return []
     seen = {_norm((r.get("jobs") or {}).get("company")) for r in recent} - {""}
+    mailed = {(r.get("to_email") or "").lower() for r in recent} - {""}  # one email per address, whatever the company name
     try:
         earlier = pending(cfg, now)
     except RuntimeError as ex:
@@ -277,9 +278,10 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
                 any("scam" in f for f in (getattr(j, "flags", None) or [])):
             continue
         key = _norm(j.company)
-        if key and key in seen:
+        if (key and key in seen) or to in mailed:
             continue
         seen.add(key)
+        mailed.add(to)
         picks.append((j, to))
         if len(picks) >= room:
             break
