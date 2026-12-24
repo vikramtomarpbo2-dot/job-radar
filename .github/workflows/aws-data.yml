@@ -30,6 +30,7 @@ permissions:
 
 concurrency:
   group: aws-data
+  cancel-in-progress: true
 
 env:
   AWS_REGION: ap-south-1
@@ -102,39 +103,28 @@ jobs:
           aws amplifygen3 var set SCAN_URL "$SCAN_URL" --app "$APP" -e preview -e production
           printf %s "$KEY" | aws amplifygen3 var set SCAN_KEY --secret --app "$APP" -e preview -e production
 
-      - name: Database connection (waits for the schema)
+      - name: Backend URL (waits for the schema)
         id: db
         run: |
-          set -uo pipefail
-          sudo apt-get -qq install -y postgresql-client >/dev/null 2>&1 || true
-          pip install -q "psycopg[binary]>=3.2" requests boto3
-          LOG="$RUNNER_TEMP/db-diag.txt"; : > "$LOG"
-          diag() { echo "$*" | tee -a "$LOG"; aws s3 cp "$LOG" "s3://seekers-rest-artifacts-080201949367/diag/aws-data-db.txt" --only-show-errors || true; }
-          diag "connect --print: $(aws amplifygen3 db connect --print --app "$APP" --env "${{ steps.t.outputs.env }}" --branch-arn "${{ steps.t.outputs.arn }}" 2>&1 | sed -E 's/(password|PGPASSWORD)=[^ ]+/\1=***/g' | head -c 1500)"
-          for i in $(seq 1 20); do
-            J=$(aws amplifygen3 db token --app "$APP" --env "${{ steps.t.outputs.env }}" --branch-arn "${{ steps.t.outputs.arn }}" --output json 2>"$RUNNER_TEMP/tokerr" || true)
-            diag "try $i: token json keys=$(printf %s "$J" | jq -c 'keys' 2>/dev/null || echo none) err=$(head -c 300 "$RUNNER_TEMP/tokerr")"
-            URI=$(printf %s "$J" | jq -r '.uri // .Uri // empty' 2>/dev/null || true)
-            TOK=$(printf %s "$J" | jq -r '.token // .Token // empty' 2>/dev/null || true)
-            [ -n "$URI" ] && echo "::add-mask::$URI"; [ -n "$TOK" ] && echo "::add-mask::$TOK"
-            if [ -n "$URI" ]; then
-              diag "uri shape: $(printf %s "$URI" | sed -E 's#://([^:]+):[^@]+@#://\1:***@#')"
-              OUT=$(DATABASE_URL="$URI" python3 -c "
-          import os, psycopg
-          with psycopg.connect(os.environ['DATABASE_URL'], sslmode='verify-full', sslrootcert='system', connect_timeout=20) as c:
-              print('ok', c.execute(\"select to_regclass('public.jobs') is not null and to_regclass('public.app_secrets') is not null\").fetchone()[0])
-          " 2>&1 | sed -E 's#://[^@]+@#://***@#g' | tail -c 600)
-              diag "python: $OUT"
-              if printf %s "$OUT" | grep -q "^ok True"; then echo "uri=$URI" >> "$GITHUB_OUTPUT"; diag "Schema is there."; exit 0; fi
-            fi
-            sleep 20
+          set -euo pipefail
+          pip install -q requests boto3
+          URL=$(aws amplifygen3 branch get --name "${{ steps.t.outputs.branch }}" --env "${{ steps.t.outputs.env }}" --app "$APP" --output json \
+            | grep -oE 'https://[a-z0-9.-]+\.backend\.amplify\.app' | head -1)
+          echo "Backend: $URL"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          for i in $(seq 1 30); do
+            if AMPLIFY_BACKEND_URL="$URL" python3 -c "
+          from radar import db
+          db.rows('app_secrets?select=name&limit=1'); db.rpc('sync_identities', {})
+          print('schema ok')"; then exit 0; fi
+            echo "Waiting for the schema ($i)…"; sleep 30
           done
-          diag "gave up"; exit 1
+          exit 1
 
       - name: Copy data from Supabase
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          DATABASE_URL: ${{ steps.db.outputs.uri }}
+          AMPLIFY_BACKEND_URL: ${{ steps.db.outputs.url }}
           FORCE: ${{ steps.t.outputs.force }}
         run: python3 infra/aws/copy_data.py
 
@@ -145,9 +135,7 @@ jobs:
           set -euo pipefail
           OWNER=$(curl -sf "$SUPABASE_URL/rest/v1/allowed_users?select=email&limit=1" -H "apikey: $SUPABASE_SERVICE_KEY" | jq -r '.[0].email')
           echo "::add-mask::$OWNER"
-          BACKEND_URL=$(aws amplifygen3 branch get --name "${{ steps.t.outputs.branch }}" --env "${{ steps.t.outputs.env }}" --app "$APP" --output json \
-            | jq -r '.Backend.Url // .Branch.Backend.Url // .backend.url // empty')
-          echo "Backend: $BACKEND_URL"
+          BACKEND_URL="${{ steps.db.outputs.url }}"
           cp infra/aws/create_owner.mjs web/create_owner.mjs
           cd web && npm ci --silent && OWNER_EMAIL="$OWNER" BACKEND_URL="$BACKEND_URL" node create_owner.mjs
 
