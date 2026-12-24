@@ -1,5 +1,5 @@
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DbClient as SupabaseClient } from "@/lib/db/server";
 
 /** Same rules as radar/mailer.py: who to write to (fits), recruiter email, not nationals-only, recent, nothing in the
  *  outbox, one company per 30 days. */

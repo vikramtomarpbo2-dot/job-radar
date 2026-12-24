@@ -552,6 +552,29 @@ begin
   return jsonb_build_object('bot_token', (select value from public.app_secrets where name = 'telegram_token'), 'title', v_title);
 end $$;
 
+create or replace function public.telegram_outbox(p_secret text, p_chat text, p_job uuid, p_action text)
+returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_secret text := (select value from public.app_secrets where name = 'telegram_webhook_secret');
+  v_chat   text := (select value from public.app_secrets where name = 'telegram_chat');
+  v_title  text;
+  v_state  text;
+begin
+  if v_secret is null or p_secret is distinct from v_secret or p_chat is distinct from v_chat then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_action not in ('approve', 'skip', 'draft') then
+    raise exception 'bad action';
+  end if;
+  update public.outbox o
+     set state = case p_action when 'approve' then 'approved' when 'skip' then 'skipped' else 'draft' end,
+         approved_at = case when p_action = 'approve' then now() else null end
+   where o.job_id = p_job and o.state in ('draft', 'approved', 'skipped')
+  returning o.state into v_state;
+  select title into v_title from public.jobs where id = p_job;
+  return jsonb_build_object('bot_token', (select value from public.app_secrets where name = 'telegram_token'), 'title', v_title, 'state', v_state);
+end $$;
+
 -- short links in WhatsApp/Telegram messages: /s/<code>
 create or replace function public.short_url(p_code text)
 returns text language sql stable set search_path = '' as $$
@@ -609,6 +632,7 @@ begin
   foreach f in array array['public.jobs_touch()', 'public.dashboard_stats()', 'public.analytics_stats()', 'public.bump_usage(jsonb)',
                            'public.cleanup_jobs(integer, integer)', 'public.push_private_key()', 'public.push_keys_init(text, text)',
                            'public.register_telegram(text, text)', 'public.telegram_action(text, text, uuid, text)',
+                           'public.telegram_outbox(text, text, uuid, text)',
                            'public.short_url(text)', 'public.autofill_data(text)', 'public.autofill_mark_applied(text, text, text, text)'] loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to service_role', f);

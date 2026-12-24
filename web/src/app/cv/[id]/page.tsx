@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { requireOwnerPage } from "@/lib/supabase/server";
+import { requireOwnerPage } from "@/lib/db/server";
 import type { TailoredCv } from "@/lib/types";
 import { PrintBar } from "./print-bar";
 

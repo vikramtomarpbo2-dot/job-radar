@@ -1,6 +1,6 @@
 import { BriefcaseBusiness, Rows3, Layers } from "lucide-react";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { LIST_COLUMNS, type JobListItem } from "@/lib/types";
 import { Empty, btn, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/format";

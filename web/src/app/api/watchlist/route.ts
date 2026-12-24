@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireOwnerApi } from "@/lib/supabase/server";
+import { requireOwnerApi } from "@/lib/db/server";
 import { ATS_LABEL, atsApi, countJobs, detectAts, type Ats } from "@/lib/ats";
 
 /** Adds a company careers page to the watchlist after checking it really returns jobs. */

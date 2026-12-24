@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Check, Copy, Download, KeyRound, LoaderCircle, Plus, Save, Smartphone, Sparkles, Trash2, Laptop, Zap } from "lucide-react";
 import type { Profile } from "@/lib/types";
 import { Chip, Panel, PanelTitle, btn } from "@/components/ui";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import { cn } from "@/lib/format";
 
 type Answer = { q: string; a: string };

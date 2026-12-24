@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Bookmark, BookmarkCheck, EyeOff, ArrowUpRight, MapPin, Building2, Mail, ShieldAlert } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import type { JobListItem, JobStatus } from "@/lib/types";
 import { STATUS_LABEL } from "@/lib/types";
 import { ScoreOrb, Chip } from "@/components/ui";

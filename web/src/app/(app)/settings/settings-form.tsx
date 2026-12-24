@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { X, LoaderCircle, CircleCheck, TriangleAlert, Plus, Briefcase, Wrench, Building2, MapPin, Radio, ChevronDown, Check } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import type { Settings, SearchConfig } from "@/lib/types";
 import { Panel, PanelTitle, btn } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/format";

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { X, Bookmark, ArrowUpRight, MapPin, Building2, Undo2 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import type { JobListItem, JobStatus } from "@/lib/types";
 import { Mascot } from "@/components/mascot";
 import { cn, flagOf, timeAgo } from "@/lib/format";

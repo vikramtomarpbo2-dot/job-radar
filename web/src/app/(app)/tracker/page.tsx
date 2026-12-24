@@ -1,5 +1,5 @@
 import { SquareKanban } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { PageHeader } from "@/components/ui";
 import { Board, type BoardJob } from "./board";
 

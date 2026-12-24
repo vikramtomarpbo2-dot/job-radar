@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireOwnerApi } from "@/lib/supabase/server";
+import { requireOwnerApi } from "@/lib/db/server";
 import { publicKey } from "@/lib/push";
 
 /** VAPID public key for subscribing this device to push notifications. */

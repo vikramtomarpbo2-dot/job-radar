@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Bell, Volume2, Vibrate, MonitorSmartphone, LoaderCircle, CircleCheck, Send } from "lucide-react";
 import { Panel, PanelTitle, btn } from "@/components/ui";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import { CATEGORIES, chime, savePrefs, type Category, type NotifyPrefs, type Priority } from "@/lib/notifications";
 import { cn } from "@/lib/format";
 import { PushToggle } from "./push-toggle";

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { adminClient } from "@/lib/db/server";
 
 /** Telegram webhook for the ✅ Applied / ⭐ Save / ✖ Skip buttons on digest messages.
  *  The scanner registers the bot + a random secret in the database and points the webhook here. */
@@ -36,14 +37,11 @@ export async function POST(req: Request) {
   const out = OUTBOX[code];
   if (!secret || !cb?.message || !(act || out) || !UUID.test(jobId ?? "")) return NextResponse.json({ ok: true });
 
-  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/rpc/${out ? "telegram_outbox" : "telegram_action"}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY! },
-    body: JSON.stringify({ p_secret: secret, p_chat: String(cb.message.chat.id), p_job: jobId, p_action: out ? out.action : act.status }),
-    cache: "no-store",
-  });
-  if (!res.ok) return NextResponse.json({ ok: true }); // wrong secret or chat: ignore silently
-  const { bot_token: token, title, state } = (await res.json()) as { bot_token: string; title: string | null; state?: string | null };
+  // the database checks the secret and the chat (service role: the webhook has no login)
+  const { data, error } = await adminClient().rpc(out ? "telegram_outbox" : "telegram_action",
+    { p_secret: secret, p_chat: String(cb.message.chat.id), p_job: jobId, p_action: out ? out.action : act.status });
+  if (error || !data) return NextResponse.json({ ok: true }); // wrong secret or chat: ignore silently
+  const { bot_token: token, title, state } = data as { bot_token: string; title: string | null; state?: string | null };
   if (!token) return NextResponse.json({ ok: true });
 
   const links = (cb.message.reply_markup?.inline_keyboard ?? []).filter((row) => row.some((b) => b.url));

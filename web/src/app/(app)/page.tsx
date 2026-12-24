@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { TriangleAlert, Clock, Inbox, Mic, Radar, Bookmark, Send, MessagesSquare, Trophy, CalendarClock, Bot, FileCheck2, Check, X, Sparkles, Eye } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import type { Profile, Stats } from "@/lib/types";
 import { Panel, PanelTitle, Empty, IconDot, btn } from "@/components/ui";
 import { StepCards } from "@/components/step-cards";
