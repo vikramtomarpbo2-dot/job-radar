@@ -93,6 +93,10 @@ def _send(method, path, headers=None, body=None):
         if r.status_code == 503 and attempt < 3:  # busy, or restarting: try again after the wait it asks for
             time.sleep(min(float(r.headers.get("retry-after") or 2 * (attempt + 1)), 15))
             continue
+        if r.status_code == 401 and _amplify() and attempt < 3:  # a signature refused now and then: sign again
+            log.warning("Amplify refused a signature (%s), retrying", r.text[:120])
+            time.sleep(3 * (attempt + 1))
+            continue
         return r
     return r
 
