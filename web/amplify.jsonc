@@ -1,0 +1,14 @@
+// Amplify Gen 3 app (AWS). Website build; the app's settings and keys are set with `aws amplifygen3 var`
+// (.github/workflows/aws-setup.yml copies them from GitHub secrets), never in this file.
+{
+  "name": "job-radar",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nextjs",
+    "output_directory": ".amplify"
+  },
+  "env": {
+    "preview": {},
+    "production": {}
+  }
+}

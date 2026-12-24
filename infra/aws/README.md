@@ -1,0 +1,18 @@
+# Seeker's Rest on AWS (ap-south-1, Mumbai)
+
+Account `080201949367`. Everything is tagged `app=seekers-rest`.
+
+| What | AWS resource | Notes |
+|---|---|---|
+| Website | Amplify Gen 3 app `job-radar` (`web/amplify.jsonc`) | Builds from GitHub: `main` → production (`job-radar.amplify.app`), other branches → preview. Variables are set by `.github/workflows/aws-setup.yml` from GitHub secrets. |
+| Scanner | ECS Fargate task `seekers-rest-scanner` on cluster `seekers-rest` | `python:3.12-slim` from ECR Public; downloads this repo's `main` at start, installs `requirements*.txt`, runs `main.py`. 0.5 vCPU / 1 GB, Fargate Spot with on-demand fallback. Logs: CloudWatch `/seekers-rest/scanner` (14 days). |
+| Scanner keys | SSM Parameter Store `/seekers-rest/scanner` (SecureString JSON) | Copied from GitHub secrets by `aws-setup.yml`; injected as `SCANNER_KEYS`. Re-run that workflow after changing a GitHub secret. |
+| Hourly scans | EventBridge Scheduler `seekers-rest-hourly-scan`, `cron(5 * * * ? *)` UTC | Invokes the trigger with `{"scan": "auto"}`: morning at 04:05 UTC, regular every 3 h, quick otherwise. |
+| "Scan now" + hourly | Lambda `seekers-rest-scan-trigger` (`infra/aws/scan_trigger/handler.py`) | Function URL with header `x-scan-key` (key in the Lambda's env and Supabase Vault `aws_scan_key`). Starts the task; skips when a scan is already running. |
+| Deploys from GitHub | IAM OIDC provider + role `seekers-rest-github-deploy` | Only `main` and the dev branch of this repo can assume it. No AWS keys in GitHub. |
+| Artifacts | S3 `seekers-rest-artifacts-080201949367` (private) | Lambda code. |
+
+Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with `{"scan": "quick", "mode": "dry-run"}`
+(prints, sends nothing) or `{"scan": "full"}`.
+
+Still on Supabase (moves last): database, sign-in, CV files, push/WhatsApp queues, database-side jobs.
