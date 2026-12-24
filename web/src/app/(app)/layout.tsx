@@ -17,6 +17,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ]);
   const bell: BellData = { items: (notes ?? []) as Note[], unread: unread ?? 0, prefs: prefsOf(st?.notify_prefs) };
   const lastScan = run ? { at: run.started_at as string, errors: ((run.errors as string[] | null) ?? []).length } : null;
-  const initial = ((prof?.full_name as string | undefined) ?? "").trim().charAt(0).toUpperCase();
-  return <Shell newCount={count ?? 0} lastScan={lastScan} bell={bell} initial={initial}>{children}</Shell>;
+  const name = ((prof?.full_name as string | undefined) ?? "").trim();
+  return <Shell newCount={count ?? 0} lastScan={lastScan} bell={bell} initial={name.charAt(0).toUpperCase()} name={name}>{children}</Shell>;
 }

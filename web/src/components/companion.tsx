@@ -3,9 +3,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, LoaderCircle, X, Sparkles, RotateCcw } from "lucide-react";
-import { Mascot, type Mood } from "./mascot";
+import { SkyOrb } from "./sky-orb";
 import { cn } from "@/lib/format";
 
+type Mood = "happy" | "excited" | "curious" | "thinking" | "love";
 type Msg = { role: "user" | "assistant"; content: string; links?: { label: string; href: string }[] };
 
 const PAGE_HINTS: { match: (p: string) => boolean; mood: Mood; hint: string; chips: string[] }[] = [
@@ -22,7 +23,7 @@ const PAGE_HINTS: { match: (p: string) => boolean; mood: Mood; hint: string; chi
 ];
 const KEY = "sr-chat";
 
-/** Floating mascot on every page; opens a chat with the AI assistant. */
+/** Floating Sky orb on every page; opens a chat with the AI assistant. */
 export function Companion() {
   const path = usePathname();
   const ctx = PAGE_HINTS.find((h) => h.match(path))!;
@@ -34,8 +35,6 @@ export function Companion() {
   });
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [scrolledPast, setScrolledPast] = useState(false);
-  const hidden = path === "/" && !scrolledPast;
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify(msgs.slice(-20))); } catch {} }, [msgs]);
@@ -48,14 +47,6 @@ export function Companion() {
     const hide = setTimeout(() => setBubble(null), 6500);
     return () => { clearTimeout(show); clearTimeout(hide); };
   }, [path, open, ctx.hint]);
-
-  // on the home page the big mascot is already there: show the small one only after scrolling past it
-  useEffect(() => {
-    if (path !== "/") return;
-    const onScroll = () => setScrolledPast(window.scrollY >= 420);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [path]);
 
   useEffect(() => {
     const openFromAnywhere = (e: Event) => { setOpen(true); const q = (e as CustomEvent<string>).detail; if (q) send(q); };
@@ -83,9 +74,9 @@ export function Companion() {
     <>
       {open && (
         <div role="dialog" aria-label="Sky, your assistant"
-          className="glass-strong pop-in fixed inset-x-3 bottom-24 z-50 flex max-h-[min(75dvh,620px)] flex-col overflow-hidden rounded-[30px] sm:inset-x-auto sm:bottom-28 sm:right-6 sm:w-[400px] lg:bottom-28">
+          className="glass-strong pop-in fixed inset-x-3 bottom-24 z-50 flex max-h-[min(75dvh,620px)] flex-col overflow-hidden rounded-[18px] sm:inset-x-auto sm:bottom-28 sm:right-6 sm:w-[400px] lg:bottom-28">
           <div className="flex items-center gap-3 border-b border-[var(--stroke)] px-4 py-3">
-            <Mascot size={44} mood={busy ? "thinking" : ctx.mood} track />
+            <SkyOrb size={40} busy={busy} />
             <div className="min-w-0 flex-1">
               <p className="font-display text-[17px] leading-tight">Sky</p>
               <p className="text-xs text-muted">{busy ? "Thinking…" : "Your job-search companion"}</p>
@@ -97,21 +88,21 @@ export function Companion() {
           </div>
           <div ref={list} className="flex-1 space-y-3 overflow-y-auto scroll-thin px-4 py-4">
             {msgs.length === 0 && (
-              <div className="rounded-[22px] bg-[var(--glass)] p-4 text-sm">
-                <p className="font-semibold">Hi! I&apos;m Sky 👋</p>
+              <div className="rounded-[18px] border border-[var(--stroke)] bg-[var(--glass)] p-4 text-sm">
+                <p className="font-semibold">Hi, I&apos;m Sky</p>
                 <p className="mt-1 text-muted">I know your matches, applications and CV. Ask me for recommendations, resume tips, interview prep, or where to find anything.</p>
               </div>
             )}
             {msgs.map((m, i) => (
               <div key={i} className={cn("flex", m.role === "user" ? "justify-end" : "justify-start")}>
                 <div className={cn("max-w-[85%] whitespace-pre-line rounded-[20px] px-3.5 py-2.5 text-[14px] leading-relaxed",
-                  m.role === "user" ? "btn-grad rounded-br-md" : "rounded-bl-md bg-[var(--glass)]")}>
+                  m.role === "user" ? "btn-grad rounded-br-md" : "rounded-bl-md border border-[var(--stroke)] bg-[var(--glass)]")}>
                   {m.content}
                   {m.links && m.links.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {m.links.map((l) => (
                         <Link key={l.href + l.label} href={l.href} onClick={() => setOpen(false)}
-                          className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold text-lagoon shadow-sm hover:brightness-105">{l.label} →</Link>
+                          className="rounded-full border border-[var(--stroke)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-lagoon hover:border-[var(--stroke-strong)]">{l.label} →</Link>
                       ))}
                     </div>
                   )}
@@ -141,16 +132,15 @@ export function Companion() {
         </div>
       )}
 
-      <div className={cn("fixed bottom-24 right-3 z-40 flex items-end gap-2 transition-[opacity,translate] duration-300 sm:right-6 lg:bottom-6",
-        hidden && !open ? "pointer-events-none translate-y-6 opacity-0" : "opacity-100")}>
+      <div className="fixed bottom-24 right-3 z-40 flex items-end gap-2 sm:right-6 lg:bottom-6">
         {bubble && !open && (
-          <button onClick={() => setOpen(true)} className="glass-strong pop-in mb-10 max-w-[220px] rounded-[18px] rounded-br-sm px-3.5 py-2 text-left text-[13px] font-semibold">
+          <button onClick={() => setOpen(true)} className="glass-strong pop-in mb-8 hidden max-w-[220px] sm:block rounded-[16px] rounded-br-sm px-3.5 py-2 text-left text-[13px] font-medium">
             {bubble}
           </button>
         )}
         <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close Sky" : "Open Sky, your assistant"} aria-expanded={open}
-          className="rounded-full p-1 drop-shadow-[0_10px_18px_rgba(76,155,245,0.35)] transition-transform hover:-translate-y-0.5">
-          <Mascot size={64} mood={open ? "excited" : ctx.mood} />
+          className="rounded-full p-1 transition-transform duration-300 hover:-translate-y-0.5 hover:scale-105">
+          <SkyOrb size={58} busy={busy} />
         </button>
       </div>
     </>

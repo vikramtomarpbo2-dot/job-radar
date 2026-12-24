@@ -2,13 +2,13 @@
   "id": "/",
   "name": "Seeker’s Rest",
   "short_name": "Seeker’s Rest",
-  "description": "Your calm, AI-powered job search companion.",
+  "description": "Your AI-powered job search companion.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f4f8ff",
-  "theme_color": "#f4f8ff",
+  "background_color": "#05060a",
+  "theme_color": "#05060a",
   "icons": [
     {
       "src": "/icon-192.png",

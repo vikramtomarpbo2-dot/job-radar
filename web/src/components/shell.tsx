@@ -1,164 +1,218 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, Sun, Moon, ChartNoAxesColumn, Search, Gauge } from "lucide-react";
+import { useEffect, useState } from "react";
+import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, ChartNoAxesColumn, Search, Gauge, Ellipsis, Bell as BellIcon, X } from "lucide-react";
 import { cn, timeAgo } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { Bell, type BellData } from "./bell";
 import { Companion } from "./companion";
+import { CommandPalette, openCommand } from "./command";
+import { LogoMark } from "./logo-mark";
 import { SignOutButton } from "./sign-out";
 
-const NAV = [
-  { href: "/", label: "Home", icon: LayoutDashboard, dock: true },
-  { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness, dock: true },
-  { href: "/tracker", label: "Tracker", icon: SquareKanban, dock: true },
-  { href: "/insights", label: "Insights", icon: ChartNoAxesColumn, dock: true },
-  { href: "/usage", label: "Usage & limits", icon: Gauge, dock: true },
-  { href: "/profile", label: "Profile", icon: UserRound, dock: false },
-  { href: "/settings", label: "Settings", icon: SlidersHorizontal, dock: true },
+type NavItem = { href: string; label: string; icon: React.ElementType };
+const GROUPS: { label: string; items: NavItem[] }[] = [
+  { label: "Workspace", items: [
+    { href: "/", label: "Home", icon: LayoutDashboard },
+    { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
+    { href: "/tracker", label: "Tracker", icon: SquareKanban },
+  ] },
+  { label: "Grow", items: [
+    { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
+    { href: "/usage", label: "Usage & limits", icon: Gauge },
+  ] },
+  { label: "You", items: [
+    { href: "/profile", label: "Profile", icon: UserRound },
+    { href: "/settings", label: "Settings", icon: SlidersHorizontal },
+  ] },
+];
+const TABS: NavItem[] = [
+  { href: "/", label: "Home", icon: LayoutDashboard },
+  { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
+  { href: "/tracker", label: "Tracker", icon: SquareKanban },
+  { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
+];
+const MORE: NavItem[] = [
+  { href: "/usage", label: "Usage & limits", icon: Gauge },
+  { href: "/notifications", label: "Notifications", icon: BellIcon },
+  { href: "/profile", label: "Profile", icon: UserRound },
+  { href: "/settings", label: "Settings", icon: SlidersHorizontal },
 ];
 
 export type LastScan = { at: string; errors: number } | null;
 
-/** "Synced 2h ago" pill; re-renders every minute so it never goes stale. */
-function SyncPill({ scan, className }: { scan: LastScan; className?: string }) {
-  const [, tick] = useState(0);
-  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(id); }, []);
-  const label = scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan";
-  return (
-    <span title={scan ? `Last scan ${new Date(scan.at).toLocaleString()}${scan.errors ? ` · ${scan.errors} source error(s)` : ""}. Scans run every hour; the full scan is at 8 AM Oman time.` : undefined}
-      className={cn("items-center gap-2 whitespace-nowrap rounded-full bg-[var(--glass)] px-3 py-1.5 text-xs font-medium text-muted", className ?? "inline-flex")}>
-      <span className={cn("live-dot", scan?.errors ? "live-dot-warn" : "")} />
-      <span suppressHydrationWarning>{label}</span>
-    </span>
-  );
-}
-
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
-const subscribeTheme = (cb: () => void) => {
-  window.addEventListener("jf-theme", cb);
-  return () => window.removeEventListener("jf-theme", cb);
-};
-const readTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
-
-export const iconBtn = "inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-ink shadow-[var(--shadow)] transition-[background-color,transform] duration-150 hover:bg-[var(--glass)] active:scale-95";
-
-export function ThemeToggle({ className }: { className?: string }) {
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light");
-  function toggle() {
-    const next = theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("jf-theme", next); } catch {}
-    window.dispatchEvent(new Event("jf-theme"));
-  }
-  const Icon = theme === "dark" ? Sun : Moon;
-  return (
-    <button onClick={toggle} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} className={cn(iconBtn, className)}>
-      <Icon size={18} />
-    </button>
-  );
+/** "Synced 2m ago"; re-renders every minute so it never goes stale. */
+function useSynced(scan: LastScan) {
+  const [, tick] = useState(0);
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(id); }, []);
+  return scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan";
 }
 
-export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
+export function Logo({ className }: { className?: string }) {
   return (
-    <Link href="/" className={cn("flex items-center gap-2.5", className)}>
-      <img src="/icon-192.png" alt="" width={42} height={42} className="rounded-[14px] shadow-[0_6px_16px_-8px_rgba(76,155,245,0.6)]" />
-      {!compact && <span className="font-display text-[19px] leading-tight">{APP_NAME}</span>}
+    <Link href="/" className={cn("flex items-center gap-2.5", className)} aria-label={`${APP_NAME} home`}>
+      <span className="grid h-9 w-9 place-items-center rounded-[11px] border border-[var(--stroke-strong)] bg-[linear-gradient(150deg,#1a1236,#0b0b12)] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]">
+        <LogoMark size={24} />
+      </span>
+      <span className="font-display text-[17px] leading-none tracking-[-0.03em]">{APP_NAME}</span>
     </Link>
   );
 }
 
-function QuickSearch() {
+function SearchTrigger({ className }: { className?: string }) {
   return (
-    <form action="/jobs" role="search" className="relative hidden w-full max-w-sm md:block">
-      <Search size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
-      <input name="q" className="field rounded-full py-2.5 pl-11" placeholder="Search jobs, companies, cities…" aria-label="Search jobs" />
-    </form>
+    <button onClick={openCommand} className={cn("group flex items-center gap-2.5 rounded-[12px] border border-[var(--stroke)] bg-[rgba(255,255,255,0.03)] px-3 py-2 text-left text-sm text-faint transition-colors hover:border-[var(--stroke-strong)] hover:text-muted", className)}>
+      <Search size={16} />
+      <span className="flex-1 truncate">Search jobs, pages…</span>
+      <span className="kbd">⌘K</span>
+    </button>
   );
 }
 
-export function Shell({ children, newCount, lastScan, bell, initial }: {
-  children: React.ReactNode; newCount: number; lastScan: LastScan; bell: BellData; initial?: string;
+function Avatar({ initial, className }: { initial?: string; className?: string }) {
+  return (
+    <span className={cn("grid shrink-0 place-items-center rounded-full [background-image:var(--grad)] font-display text-[15px] text-white shadow-[var(--glow-shadow)]", className ?? "h-9 w-9")}>
+      {initial || "S"}
+    </span>
+  );
+}
+
+export function Shell({ children, newCount, lastScan, bell, initial, name }: {
+  children: React.ReactNode; newCount: number; lastScan: LastScan; bell: BellData; initial?: string; name?: string;
 }) {
   const path = usePathname();
+  const synced = useSynced(lastScan);
+  const [more, setMore] = useState(false);
+  const badge = newCount > 99 ? "99+" : String(newCount);
+
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[272px_minmax(0,1fr)]">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh p-4 pr-0 lg:block">
-        <div className="glass flex h-full flex-col rounded-[30px] p-4">
-          <Logo className="px-1 pt-1" />
-          <nav aria-label="Main" className="mt-8 flex flex-col gap-1">
-            {NAV.map(({ href, label, icon: Icon }) => {
-              const active = isActive(path, href);
-              return (
-                <Link key={href} href={href} aria-current={active ? "page" : undefined}
-                  className={cn("group flex items-center gap-3 rounded-full py-1.5 pl-1.5 pr-3 text-[15px] font-bold transition-colors",
-                    active ? "btn-grad" : "text-muted hover:bg-[var(--glass)] hover:text-ink")}>
-                  <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors",
-                    active ? "bg-white/25 text-white" : "bg-[var(--glass)] text-ink group-hover:bg-[var(--glass-strong)]")}>
-                    <Icon size={17} />
-                  </span>
-                  {label}
-                  {href === "/jobs" && newCount > 0 && (
-                    <span className={cn("ml-auto rounded-full px-2 py-px text-[11px] font-bold tabular",
-                      active ? "bg-white/25 text-white" : "bg-[var(--rose)] text-white")}>{newCount > 99 ? "99+" : newCount}</span>
-                  )}
-                </Link>
-              );
-            })}
+      <aside className="sticky top-0 hidden h-dvh p-3 pr-0 lg:block">
+        <div className="glass flex h-full flex-col rounded-[22px] p-3">
+          <Logo className="px-2 pb-1 pt-2" />
+          <SearchTrigger className="mt-5" />
+          <nav aria-label="Main" className="mt-4 flex-1 space-y-5 overflow-y-auto no-scrollbar">
+            {GROUPS.map((g) => (
+              <div key={g.label}>
+                <p className="eyebrow px-3 pb-1.5">{g.label}</p>
+                <ul className="space-y-0.5">
+                  {g.items.map(({ href, label, icon: Icon }) => {
+                    const active = isActive(path, href);
+                    return (
+                      <li key={href}>
+                        <Link href={href} aria-current={active ? "page" : undefined}
+                          className={cn("group relative flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[14px] font-medium transition-colors",
+                            active ? "bg-[rgba(255,255,255,0.06)] text-ink" : "text-muted hover:bg-[rgba(255,255,255,0.035)] hover:text-ink")}>
+                          {active && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full [background-image:var(--grad)] shadow-[0_0_12px_rgba(139,92,246,0.9)]" />}
+                          <Icon size={18} className={active ? "text-[#c4b5fd]" : "text-faint group-hover:text-muted"} />
+                          {label}
+                          {href === "/jobs" && newCount > 0 && (
+                            <span className="ml-auto rounded-full bg-[rgba(139,92,246,0.18)] px-2 py-0.5 text-[11px] font-semibold tabular text-[#d8ceff]">{badge}</span>
+                          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
           </nav>
-          <div className="mt-auto space-y-3">
-            <Link href="/usage" className="tile tile-violet block rounded-[22px] p-4 transition-transform hover:-translate-y-0.5">
-              <p className="flex items-center gap-2 font-display text-[16px] leading-tight"><span className="live-dot" /> Radar is on</p>
-              <p className="muted-ink mt-1 text-xs leading-snug">Scans every hour, full sweep at 8 AM Oman time. See usage and limits →</p>
+          <div className="space-y-2 pt-3">
+            <Link href="/usage" className="ring-grad block rounded-[16px] bg-[linear-gradient(150deg,rgba(139,92,246,0.16),rgba(34,211,238,0.05))] p-3.5 transition-transform hover:-translate-y-0.5">
+              <p className="flex items-center gap-2 text-[13px] font-semibold"><span className={cn("live-dot", lastScan?.errors ? "live-dot-warn" : "")} /> Radar is live</p>
+              <p className="mt-1 text-xs text-muted" suppressHydrationWarning>{synced} · hourly scans</p>
             </Link>
-            <SyncPill scan={lastScan} className="flex w-full justify-center" />
-            <div className="flex items-center justify-between">
-              <ThemeToggle />
-              <SignOutButton className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted transition-colors hover:bg-[var(--glass)] hover:text-ink" />
+            <div className="flex items-center gap-2.5 rounded-[14px] px-2 py-2">
+              <Avatar initial={initial} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-semibold">{name || "You"}</span>
+                <span className="block text-[11px] text-faint">Owner</span>
+              </span>
+              <SignOutButton iconOnly className="grid h-9 w-9 place-items-center rounded-[10px] text-faint transition-colors hover:bg-[var(--glass)] hover:text-ink" />
             </div>
           </div>
         </div>
       </aside>
 
-      <div className="mx-auto w-full min-w-0 max-w-[1200px] px-4 pb-32 md:px-8 lg:pb-12">
-        <header className="flex items-center justify-between gap-3 py-4 md:py-5">
+      <div className="mx-auto w-full min-w-0 max-w-[1240px] px-4 pb-32 md:px-8 lg:pb-12">
+        <header className="sticky top-0 z-30 -mx-4 flex items-center justify-between gap-3 bg-[linear-gradient(to_bottom,rgba(5,6,10,0.92)_55%,transparent)] px-4 pb-5 pt-3 md:-mx-8 md:px-8 lg:static lg:mx-0 lg:bg-none lg:px-0 lg:py-5">
           <div className="flex items-center gap-3 lg:hidden">
-            <Link href="/profile" aria-label="Profile"
-              className="btn-grad grid h-11 w-11 place-items-center rounded-full font-display text-lg">{initial || "S"}</Link>
-            <Logo compact />
+            <Link href="/profile" aria-label="Profile"><Avatar initial={initial} className="h-10 w-10" /></Link>
+            <span className="font-display text-[17px] leading-none">{APP_NAME}</span>
           </div>
-          {path !== "/jobs" ? <QuickSearch /> : <span className="hidden md:block" />}
+          <span className="hidden lg:block" />
           <div className="flex items-center gap-2">
-            <SyncPill scan={lastScan} className="hidden min-[420px]:inline-flex lg:hidden" />
+            <span className="hidden items-center gap-2 rounded-full border border-[var(--stroke)] px-3 py-1.5 text-xs text-muted xl:inline-flex" suppressHydrationWarning>
+              <span className={cn("live-dot", lastScan?.errors ? "live-dot-warn" : "")} />{synced}
+            </span>
+            <button onClick={openCommand} aria-label="Search" className="grid h-10 w-10 place-items-center rounded-full border border-[var(--stroke)] bg-[var(--glass)] text-ink lg:hidden">
+              <Search size={18} />
+            </button>
             <Bell initial={bell} />
-            <ThemeToggle className="lg:hidden" />
-            <SignOutButton iconOnly className={cn(iconBtn, "hidden md:inline-flex lg:hidden")} />
           </div>
         </header>
 
         <main>{children}</main>
       </div>
 
-      {/* Mobile dock */}
       <Companion />
-      <nav aria-label="Main" className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center justify-between rounded-full border border-[var(--stroke)] bg-[var(--dock-bg)] p-2 shadow-[0_18px_40px_-16px_rgba(56,99,170,0.55)] backdrop-blur-xl lg:hidden"
+      <CommandPalette />
+
+      {/* Mobile tab bar */}
+      <nav aria-label="Main" className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-md items-stretch justify-between rounded-[22px] border border-[var(--stroke-strong)] bg-[var(--dock-bg)] p-1.5 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.9)] backdrop-blur-2xl lg:hidden"
         style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
-        {NAV.filter((n) => n.dock).map(({ href, label, icon: Icon }) => {
+        {TABS.map(({ href, label, icon: Icon }) => {
           const active = isActive(path, href);
           return (
-            <Link key={href} href={href} aria-current={active ? "page" : undefined} aria-label={label}
-              className={cn("relative grid h-12 w-12 place-items-center rounded-full transition-[background-color,transform] duration-200 active:scale-90",
-                active ? "bg-[var(--dock-active-bg)] text-[var(--dock-active-fg)] shadow-[var(--glow-shadow)]" : "text-[var(--dock-fg)]")}>
-              <Icon size={20} />
-              <span className="sr-only">{label}</span>
-              {href === "/jobs" && newCount > 0 && !active && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[var(--rose)]" />}
+            <Link key={href} href={href} aria-current={active ? "page" : undefined}
+              className={cn("relative flex flex-1 flex-col items-center gap-1 rounded-[16px] py-2 text-[10.5px] font-medium transition-colors active:scale-95",
+                active ? "bg-[var(--dock-active-bg)] text-[var(--dock-active-fg)]" : "text-[var(--dock-fg)]")}>
+              <Icon size={20} className={active ? "text-[#c4b5fd]" : undefined} />
+              {label}
+              {href === "/jobs" && newCount > 0 && !active && <span className="absolute right-[22%] top-1.5 h-2 w-2 rounded-full bg-[var(--violet)] shadow-[0_0_8px_var(--violet)]" />}
             </Link>
           );
         })}
+        <button onClick={() => setMore(true)} aria-label="More" aria-expanded={more}
+          className={cn("flex flex-1 flex-col items-center gap-1 rounded-[16px] py-2 text-[10.5px] font-medium", MORE.some((m) => isActive(path, m.href)) ? "bg-[var(--dock-active-bg)] text-white" : "text-[var(--dock-fg)]")}>
+          <Ellipsis size={20} />More
+        </button>
       </nav>
+
+      {more && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => setMore(false)}>
+          <div role="dialog" aria-label="More" className="glass-strong sheet-up absolute inset-x-0 bottom-0 rounded-t-[26px] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[var(--stroke-strong)]" />
+            <div className="mb-3 flex items-center justify-between">
+              <span className="flex items-center gap-2 text-xs text-muted" suppressHydrationWarning><span className="live-dot" />{synced}</span>
+              <button onClick={() => setMore(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full text-muted hover:bg-[var(--glass)]"><X size={18} /></button>
+            </div>
+            <ul className="grid grid-cols-2 gap-2">
+              {MORE.map(({ href, label, icon: Icon }) => (
+                <li key={href}>
+                  <Link href={href} onClick={() => setMore(false)} className={cn("flex items-center gap-3 rounded-[16px] border p-3.5 text-[14px] font-medium",
+                    isActive(path, href) ? "border-[rgba(167,139,250,0.4)] bg-[rgba(139,92,246,0.14)]" : "border-[var(--stroke)] bg-[var(--glass)]")}>
+                    <Icon size={18} className="text-[#c4b5fd]" />{label}
+                  </Link>
+                </li>
+              ))}
+              <li>
+                <button onClick={() => { setMore(false); openCommand(); }} className="flex w-full items-center gap-3 rounded-[16px] border border-[var(--stroke)] bg-[var(--glass)] p-3.5 text-[14px] font-medium">
+                  <Search size={18} className="text-[#c4b5fd]" />Search
+                </button>
+              </li>
+              <li>
+                <SignOutButton className="flex w-full items-center gap-3 rounded-[16px] border border-[var(--stroke)] bg-[var(--glass)] p-3.5 text-[14px] font-medium text-rose [&>svg]:mr-0" />
+              </li>
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

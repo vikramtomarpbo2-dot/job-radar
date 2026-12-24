@@ -215,7 +215,7 @@ const FUNNEL = ["var(--c-violet)", "var(--c-pink)", "var(--c-orange)", "var(--c-
 
 function Kpi({ icon, label, value, sub, tile }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub: string; tile: string }) {
   return (
-    <div className={cn("tile reveal rounded-[26px] p-4 md:p-5", tile)}>
+    <div className={cn("tile reveal rounded-[18px] p-4 md:p-5", tile)}>
       <p className="flex items-center gap-2 text-sm font-semibold"><span className={cn("grid h-8 w-8 place-items-center rounded-full", tile === "tile-dark" ? "bg-[var(--glass-strong)]" : "bg-[var(--c-ink)] text-[var(--c-yellow)]")}>{icon}</span>{label}</p>
       <p className="mt-3 font-display text-[42px] leading-none tabular">{value}</p>
       <p className="muted-ink mt-1 text-xs font-medium">{sub}</p>

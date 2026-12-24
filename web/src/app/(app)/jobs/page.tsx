@@ -60,9 +60,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   return (
     <div className="space-y-5">
       <PageHeader icon={<BriefcaseBusiness size={22} />} title="Jobs" sub={<><span className="font-bold text-ink">{total}</span> {total === 1 ? "role matches" : "roles match"} these filters</>}
-        aside={<div className="flex rounded-full bg-[var(--surface)] p-1 shadow-[var(--shadow)]" role="tablist" aria-label="View">
-          <Link href={viewHref("list")} role="tab" aria-selected={!cards} className={cn("flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold", !cards ? "btn-grad" : "text-muted")}><Rows3 size={15} /> List</Link>
-          <Link href={viewHref("cards")} role="tab" aria-selected={cards} className={cn("flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold", cards ? "btn-grad" : "text-muted")}><Layers size={15} /> Cards</Link>
+        aside={<div className="flex rounded-full border border-[var(--stroke)] bg-[var(--glass)] p-1" role="tablist" aria-label="View">
+          <Link href={viewHref("list")} role="tab" aria-selected={!cards} className={cn("flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium", !cards ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "text-muted hover:text-ink")}><Rows3 size={15} /> List</Link>
+          <Link href={viewHref("cards")} role="tab" aria-selected={cards} className={cn("flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium", cards ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "text-muted hover:text-ink")}><Layers size={15} /> Cards</Link>
         </div>} />
 
       <FilterBar countries={countries} sources={sources} />
@@ -71,7 +71,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       {cards ? <Deck key={JSON.stringify(sp)} jobs={jobs} /> : jobs.length === 0 ? (
         <Empty title="No roles match these filters">Clear a filter or lower the minimum match score.</Empty>
       ) : (
-        <ul className="flex flex-col gap-2.5">
+        <ul className="flex flex-col gap-2">
           {jobs.map((j) => <JobRow key={j.id} job={j} />)}
         </ul>
       )}

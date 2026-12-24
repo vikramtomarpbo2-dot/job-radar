@@ -2,34 +2,44 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/format";
 import { CountUp } from "./count-up";
+import { Tilt } from "./tilt";
 import type { Tone } from "./ui";
 
 export type Step = { icon: React.ReactNode; label: string; tone: Tone; value?: number; href?: string; hint?: string };
 
-/** Stat tiles in the reference style: lime / white / dark cards with a round icon and a big number. */
+const ICON_TINT: Record<Tone, string> = {
+  violet: "text-[#d8ceff] border-[rgba(167,139,250,0.35)] bg-[rgba(139,92,246,0.18)]",
+  orange: "text-[#c7d2fe] border-[rgba(129,140,248,0.35)] bg-[rgba(99,102,241,0.18)]",
+  pink: "text-[#fbcfe8] border-[rgba(244,114,182,0.35)] bg-[rgba(244,114,182,0.16)]",
+  mint: "text-[#a7f3d0] border-[rgba(52,211,153,0.35)] bg-[rgba(52,211,153,0.14)]",
+  sky: "text-[#bae6fd] border-[rgba(56,189,248,0.35)] bg-[rgba(56,189,248,0.14)]",
+  yellow: "text-ink border-[var(--stroke-strong)] bg-[var(--glass-strong)]",
+  dark: "text-ink border-[var(--stroke)] bg-[var(--glass)]",
+};
+
+/** Stat tiles: a tinted card with an icon, a big counting number and a label; tilts in 3D under the pointer. */
 export function StepCards({ steps }: { steps: Step[] }) {
   return (
     <ol className={cn("grid grid-cols-2 gap-3 max-sm:[&>li:last-child:nth-child(odd)]:col-span-2", steps.length >= 5 ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4")}>
       {steps.map((s, i) => {
-        const dark = s.tone === "dark";
         const inner = (
-          <span className={cn("tile sticker flex h-full min-h-[128px] flex-col justify-between rounded-[24px] p-4", `tile-${s.tone}`)}>
+          <>
             <span className="flex items-start justify-between gap-2">
-              <span className={cn("grid h-10 w-10 place-items-center rounded-full",
-                dark ? "bg-[var(--glass-strong)] text-ink" : "bg-[var(--c-ink)] text-[var(--c-yellow)]")}>{s.icon}</span>
-              {s.href ? <ArrowUpRight size={18} className={dark ? "text-muted" : "opacity-60"} />
-                : <span className="text-xs font-semibold tabular opacity-60">{String(i + 1).padStart(2, "0")}</span>}
+              <span className={cn("grid h-9 w-9 place-items-center rounded-[11px] border", ICON_TINT[s.tone])}>{s.icon}</span>
+              {s.href ? <ArrowUpRight size={16} className="text-faint transition-colors group-hover:text-ink" />
+                : <span className="text-xs font-medium tabular text-faint">{String(i + 1).padStart(2, "0")}</span>}
             </span>
-            <span>
-              {s.value !== undefined && <span className="block font-display text-[32px] leading-none"><CountUp value={s.value} delay={200 + i * 100} /></span>}
-              <span className="mt-1 block text-[13px] font-semibold">{s.label}</span>
-              {s.hint && <span className="muted-ink block text-xs">{s.hint}</span>}
+            <span className="tilt-pop">
+              {s.value !== undefined && <span className="block font-display text-[30px] leading-none"><CountUp value={s.value} delay={200 + i * 100} /></span>}
+              <span className="mt-1 block text-[13px] font-medium text-muted">{s.label}</span>
+              {s.hint && <span className="block text-xs text-faint">{s.hint}</span>}
             </span>
-          </span>
+          </>
         );
+        const cls = cn("tile group flex h-full min-h-[124px] flex-col justify-between rounded-[18px] p-4", `tile-${s.tone}`);
         return (
           <li key={s.label} className="reveal min-w-0" style={{ "--d": 3 + i } as React.CSSProperties}>
-            {s.href ? <Link href={s.href} className="block h-full rounded-[24px]">{inner}</Link> : inner}
+            {s.href ? <Tilt as={Link} href={s.href} className={cn(cls, "hover:border-[rgba(167,139,250,0.35)]")}>{inner}</Tilt> : <Tilt className={cls}>{inner}</Tilt>}
           </li>
         );
       })}

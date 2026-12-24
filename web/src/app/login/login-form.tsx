@@ -1,10 +1,9 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, LoaderCircle, LockKeyhole, Eye, EyeOff, LogIn } from "lucide-react";
+import { Mail, LockKeyhole, Eye, EyeOff } from "lucide-react";
 import { createClient } from "@/lib/db/client";
-import { btn, PillButtonInner } from "@/components/ui";
-import { cn } from "@/lib/format";
+import { JumpButton, type JumpPhase } from "@/components/jump-button";
 
 const ERRORS: Record<string, string> = {
   "not-owner": "That email doesn't have access to Seeker’s Rest.",
@@ -16,33 +15,35 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<JumpPhase>("idle");
   const [error, setError] = useState(initialError ? ERRORS[initialError] ?? "Sign-in failed. Try again." : "");
   const [resetSent, setResetSent] = useState(false);
 
+  function fail(message: string) {
+    setError(message);
+    setPhase("err");
+    setTimeout(() => setPhase("idle"), 450);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError(""); setBusy(true);
+    setError(""); setPhase("busy");
     const backend = createClient();
     const { error } = await backend.auth.signIn.email({ email: email.trim().toLowerCase(), password });
     if (error) {
-      setBusy(false);
-      setError(
-        error.code === "INVALID_EMAIL_OR_PASSWORD" ? "Email or password is incorrect."
-          : error.status === 0 ? "Can't reach the server. Check your connection and try again."
-          : error.message ?? "Sign-in failed. Try again.",
-      );
+      fail(error.code === "INVALID_EMAIL_OR_PASSWORD" ? "Email or password is incorrect."
+        : error.status === 0 ? "Can't reach the server. Check your connection and try again."
+        : error.message ?? "Sign-in failed. Try again.");
       return;
     }
     const check = await fetch("/api/auth/check", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ owner: false }));
     if (!check.owner) {
       await backend.auth.signOut();
-      setBusy(false);
-      setError(ERRORS["not-owner"]);
+      fail(ERRORS["not-owner"]);
       return;
     }
-    router.replace("/");
-    router.refresh();
+    setPhase("ok");
+    setTimeout(() => { router.replace("/"); router.refresh(); }, 650);
   }
 
   async function forgot() {
@@ -55,35 +56,34 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="glass-strong max-w-[440px] rounded-[30px] p-5 md:p-6">
-      <label htmlFor="email" className="block text-sm font-semibold">Email</label>
-      <div className="relative mt-2">
-        <Mail size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
+    <form onSubmit={submit} className="glass-strong ring-grad rounded-[18px] p-5 sm:p-7">
+      <p className="font-display text-[22px] leading-tight">Welcome back</p>
+      <p className="mt-1 text-sm text-muted">Sign in to open your job radar.</p>
+
+      <label htmlFor="email" className="mt-5 block text-[13px] font-medium text-muted">Email</label>
+      <div className="relative mt-1.5">
+        <Mail size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
         <input id="email" type="email" required autoComplete="email" value={email}
-          onChange={(e) => setEmail(e.target.value)} placeholder="you@gmail.com" className="field py-3 pl-12" />
+          onChange={(e) => setEmail(e.target.value)} placeholder="you@gmail.com" className="field py-3 pl-11" />
       </div>
 
-      <label htmlFor="password" className="mt-4 block text-sm font-semibold">Password</label>
-      <div className="relative mt-2">
-        <LockKeyhole size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
+      <div className="mt-4 flex items-center justify-between">
+        <label htmlFor="password" className="block text-[13px] font-medium text-muted">Password</label>
+        <button type="button" onClick={forgot} className="text-xs font-medium text-[#b9a6ff] underline-offset-2 hover:underline">Forgot password?</button>
+      </div>
+      <div className="relative mt-1.5">
+        <LockKeyhole size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
         <input id="password" type={show ? "text" : "password"} required autoComplete="current-password" value={password}
-          onChange={(e) => setPassword(e.target.value)} className="field py-3 pl-12 pr-12" />
+          onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="field py-3 pl-11 pr-12" />
         <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"}
           className="absolute right-2 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-faint hover:text-ink">
-          {show ? <EyeOff size={18} /> : <Eye size={18} />}
+          {show ? <EyeOff size={17} /> : <Eye size={17} />}
         </button>
       </div>
 
-      <div className="mt-2 text-right">
-        <button type="button" onClick={forgot} className="text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline">
-          Forgot password?
-        </button>
-      </div>
-      {resetSent && <p className="mt-2 text-sm text-lagoon" role="status">Check your email for a link to set a new password.</p>}
+      {resetSent && <p className="mt-3 text-sm text-good" role="status">Check your email (and spam) for a link to set a new password.</p>}
       {error && <p className="mt-3 text-sm text-rose" role="alert">{error}</p>}
-      <button type="submit" disabled={busy} className={cn(btn.pill, "mt-6 w-full")}>
-        <PillButtonInner icon={busy ? <LoaderCircle size={18} className="animate-spin" /> : <LogIn size={18} />}>Sign in</PillButtonInner>
-      </button>
+      <JumpButton phase={phase} label="Sign in" busyLabel="Signing in…" okLabel="Welcome back" className="mt-6" />
     </form>
   );
 }

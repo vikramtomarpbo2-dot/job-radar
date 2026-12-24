@@ -117,7 +117,7 @@ export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab
         ))}
       </div>
       {err && <p className="mb-3 text-sm text-rose" role="alert">{err}</p>}
-      {!aiReady && <p className="mb-3 text-sm text-amber">Add GEMINI_API_KEY in Vercel to turn on AI features.</p>}
+      {!aiReady && <p className="mb-3 text-sm text-amber">Add GEMINI_API_KEY to the app’s environment variables to turn on AI features.</p>}
 
       {tab === "email" && (!hasEmail ? coreCta : (
         <div className="space-y-3">

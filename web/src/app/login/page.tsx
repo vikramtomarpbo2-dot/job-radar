@@ -1,58 +1,62 @@
 import type { Metadata } from "next";
 import { Radar, Sparkles, Send, SquareKanban } from "lucide-react";
-import { Mascot } from "@/components/mascot";
 import LoginForm from "./login-form";
-import { ThemeToggle } from "@/components/shell";
-import { StepCards, type Step } from "@/components/step-cards";
+import { LogoMark } from "@/components/logo-mark";
 import { APP_NAME } from "@/lib/brand";
+import { welcome } from "@/lib/greetings";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-const STEPS: Step[] = [
-  { icon: <Radar size={18} />, tone: "violet", label: "Scan", hint: "Every hour, Gulf + India" },
-  { icon: <Sparkles size={18} />, tone: "yellow", label: "Score", hint: "AI vs. your CV" },
-  { icon: <Send size={18} />, tone: "mint", label: "Apply", hint: "Kit ready for each role" },
-  { icon: <SquareKanban size={18} />, tone: "pink", label: "Track", hint: "Pipeline + follow-ups" },
+const FEATURES = [
+  { icon: Radar, label: "Scan", hint: "Fresh roles every hour" },
+  { icon: Sparkles, label: "Score", hint: "AI vs. your CV" },
+  { icon: Send, label: "Apply", hint: "Kits and auto-apply" },
+  { icon: SquareKanban, label: "Track", hint: "Pipeline and follow-ups" },
 ];
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
+  // eslint-disable-next-line react-hooks/purity -- a fresh greeting on every visit
+  const w = welcome(Math.floor(Math.random() * 1000));
   return (
-    <main className="relative mx-auto flex min-h-dvh max-w-[1200px] flex-col px-5 md:px-8">
-      <header className="flex items-center justify-between py-6 md:py-7">
-        <span className="flex items-center gap-2.5">
-          <img src="/icon-192.png" alt="" width={42} height={42} className="rounded-[14px]" />
-          <span className="font-display text-[19px] leading-tight">{APP_NAME}</span>
+    <main className="relative flex min-h-dvh flex-col overflow-hidden px-5 lg:h-dvh">
+      <header className="flex items-center gap-2.5 py-5 md:px-4">
+        <span className="grid h-9 w-9 place-items-center rounded-[11px] border border-[var(--stroke-strong)] bg-[linear-gradient(150deg,#1a1236,#0b0b12)] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]">
+          <LogoMark size={24} />
         </span>
-        <ThemeToggle />
+        <span className="font-display text-[17px] leading-none">{APP_NAME}</span>
       </header>
 
-      <div className="grid flex-1 items-center gap-10 pb-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]">
-        <div className="max-w-[560px]">
-          <p className="reveal inline-flex items-center gap-2.5 rounded-full bg-[var(--glass)] px-3.5 py-1.5 text-sm font-medium" style={{ "--d": 1 } as React.CSSProperties}>
-            <span className="live-dot" /> Scanning Oman, the Gulf and India every hour
-          </p>
-          <h1 className="reveal font-display mt-5 text-[2.9rem] leading-[0.98] md:text-[4.2rem]" style={{ "--d": 2 } as React.CSSProperties}>
+      <div className="mx-auto grid w-full max-w-[1120px] flex-1 content-center items-center gap-7 pb-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-14 lg:pb-16">
+        <div>
+          <p className="reveal eyebrow !text-[#b9a6ff]" style={{ "--d": 1 } as React.CSSProperties}>{w.hello}</p>
+          <h1 className="reveal font-display mt-3 text-balance text-[2.3rem] leading-[1] sm:text-[3rem] lg:text-[4.1rem]" style={{ "--d": 2 } as React.CSSProperties}>
             Rest easy. <span className="text-pop">Your next job is on its way.</span>
           </h1>
-          <p className="reveal mt-5 max-w-md text-[17px] leading-relaxed text-muted" style={{ "--d": 3 } as React.CSSProperties}>
-            Seeker&apos;s Rest finds fresh roles every hour, scores them against your CV, and gets an apply kit ready for each one.
+          <p className="reveal mt-4 max-w-md text-[15px] leading-relaxed text-muted lg:mt-5 lg:text-[17px]" style={{ "--d": 3 } as React.CSSProperties}>
+            {w.subtitle}
           </p>
-          <div className="reveal mt-8" style={{ "--d": 4 } as React.CSSProperties}>
+          <ul className="reveal mt-8 hidden max-w-lg grid-cols-2 gap-3 lg:grid" style={{ "--d": 4 } as React.CSSProperties}>
+            {FEATURES.map(({ icon: Icon, label, hint }) => (
+              <li key={label} className="glass flex items-center gap-3 rounded-[16px] p-3">
+                <span className="grid h-9 w-9 place-items-center rounded-[11px] border border-[rgba(167,139,250,0.3)] bg-[rgba(139,92,246,0.14)] text-[#d8ceff]"><Icon size={17} /></span>
+                <span><span className="block text-[14px] font-semibold">{label}</span><span className="block text-xs text-muted">{hint}</span></span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="relative">
+          {/* orbit rings behind the card */}
+          <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 hidden h-[560px] w-[560px] -translate-x-1/2 -translate-y-1/2 [perspective:900px] lg:block">
+            <span className="orb3d-ring !border-[1px] opacity-40" style={{ "--tx": "72deg", animationDuration: "18s" } as React.CSSProperties} />
+            <span className="orb3d-ring r2 !border-[1px] opacity-30" style={{ animationDuration: "26s" } as React.CSSProperties} />
+            <span className="absolute inset-[22%] rounded-full bg-[radial-gradient(circle,rgba(124,58,237,0.35),transparent_65%)] blur-2xl" />
+          </div>
+          <div className="reveal relative mx-auto w-full max-w-[440px]" style={{ "--d": 3 } as React.CSSProperties}>
             <LoginForm initialError={error} />
           </div>
         </div>
-
-        <div className="order-first flex flex-col items-center lg:order-none">
-          <p className="pop-in mb-2 max-w-[280px] rounded-[22px] rounded-bl-md bg-[var(--surface)] px-4 py-2.5 text-center text-[15px] font-bold shadow-[var(--shadow)]">
-            Hi, I&apos;m Sky! Sign in and let&apos;s find your next job together.
-          </p>
-          <Mascot size={260} mood="happy" welcome className="h-auto w-[170px] lg:w-[280px]" />
-        </div>
-      </div>
-
-      <div className="relative z-10 hidden pb-10 md:block">
-        <StepCards steps={STEPS} />
       </div>
     </main>
   );
