@@ -87,7 +87,7 @@ export function Deck({ jobs }: { jobs: JobListItem[] }) {
               )}
               <div className="flex items-start justify-between gap-3">
                 <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--c-ink)] font-display text-xl text-white">{(job.company || job.title).charAt(0).toUpperCase()}</span>
-                {job.ai_score != null && <span className="rounded-full bg-white/85 px-3.5 py-1.5 font-display text-lg tabular">{job.ai_score}%</span>}
+                {job.ai_score != null && <span className="tile-chip rounded-full px-3.5 py-1.5 font-display text-lg tabular">{job.ai_score}%</span>}
               </div>
               <p className="muted-ink mt-6 flex items-center gap-1.5 text-sm font-semibold"><Building2 size={14} />{job.company || "Company not listed"}</p>
               <p className="mt-2 line-clamp-3 font-display text-[30px] leading-[1.05]">{job.title}</p>

@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, Sun, Moon, ChartNoAxesColumn, Search, Gauge } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ThemePicker } from "./theme-picker";
+import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, ChartNoAxesColumn, Search, Gauge } from "lucide-react";
 import { cn, timeAgo } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { Bell, type BellData } from "./bell";
@@ -37,34 +38,17 @@ function SyncPill({ scan, className }: { scan: LastScan; className?: string }) {
 
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
-const subscribeTheme = (cb: () => void) => {
-  window.addEventListener("jf-theme", cb);
-  return () => window.removeEventListener("jf-theme", cb);
-};
-const readTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
-
 export const iconBtn = "inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-ink shadow-[var(--shadow)] transition-[background-color,transform] duration-150 hover:bg-[var(--glass)] active:scale-95";
 
-export function ThemeToggle({ className }: { className?: string }) {
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light");
-  function toggle() {
-    const next = theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("jf-theme", next); } catch {}
-    window.dispatchEvent(new Event("jf-theme"));
-  }
-  const Icon = theme === "dark" ? Sun : Moon;
-  return (
-    <button onClick={toggle} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} className={cn(iconBtn, className)}>
-      <Icon size={18} />
-    </button>
-  );
+/** Opens the look picker (six themes). Kept under its old name so every caller picks it up. */
+export function ThemeToggle({ className, up, align }: { className?: string; up?: boolean; align?: "left" | "right" }) {
+  return <ThemePicker className={className} btnClass={iconBtn} up={up} align={align} />;
 }
 
 export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <Link href="/" className={cn("flex items-center gap-2.5", className)}>
-      <img src="/icon-192.png" alt="" width={42} height={42} className="rounded-[14px] shadow-[0_6px_16px_-8px_rgba(76,155,245,0.6)]" />
+      <img src="/icon-192.png" alt="" width={42} height={42} className="rounded-[14px] shadow-[var(--glow-shadow)] transition-transform duration-500 hover:rotate-[-8deg] hover:scale-110" />
       {!compact && <span className="font-display text-[19px] leading-tight">{APP_NAME}</span>}
     </Link>
   );
@@ -116,7 +100,7 @@ export function Shell({ children, newCount, lastScan, bell, initial }: {
             </Link>
             <SyncPill scan={lastScan} className="flex w-full justify-center" />
             <div className="flex items-center justify-between">
-              <ThemeToggle />
+              <ThemeToggle up align="left" />
               <SignOutButton className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted transition-colors hover:bg-[var(--glass)] hover:text-ink" />
             </div>
           </div>
@@ -144,7 +128,7 @@ export function Shell({ children, newCount, lastScan, bell, initial }: {
 
       {/* Mobile dock */}
       <Companion />
-      <nav aria-label="Main" className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center justify-between rounded-full border border-[var(--stroke)] bg-[var(--dock-bg)] p-2 shadow-[0_18px_40px_-16px_rgba(56,99,170,0.55)] backdrop-blur-xl lg:hidden"
+      <nav aria-label="Main" className="glass-strong fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center justify-between rounded-full !bg-[var(--dock-bg)] p-2 lg:hidden"
         style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
         {NAV.filter((n) => n.dock).map(({ href, label, icon: Icon }) => {
           const active = isActive(path, href);

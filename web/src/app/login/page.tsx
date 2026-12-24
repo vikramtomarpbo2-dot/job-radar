@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Radar, Sparkles, Send, SquareKanban } from "lucide-react";
-import { Mascot } from "@/components/mascot";
 import LoginForm from "./login-form";
+import { Playground } from "./playground";
+import { RotatingWord } from "./rotating-word";
 import { ThemeToggle } from "@/components/shell";
+import { ThemeRow } from "@/components/theme-picker";
 import { StepCards, type Step } from "@/components/step-cards";
 import { APP_NAME } from "@/lib/brand";
 
@@ -18,42 +20,46 @@ const STEPS: Step[] = [
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   return (
-    <main className="relative mx-auto flex min-h-dvh max-w-[1200px] flex-col px-5 md:px-8">
-      <header className="flex items-center justify-between py-6 md:py-7">
-        <span className="flex items-center gap-2.5">
-          <img src="/icon-192.png" alt="" width={42} height={42} className="rounded-[14px]" />
-          <span className="font-display text-[19px] leading-tight">{APP_NAME}</span>
-        </span>
-        <ThemeToggle />
-      </header>
+    <div className="relative min-h-dvh overflow-hidden">
+      {/* zero-gravity job cards: drag them, throw them, tap to pop */}
+      <Playground />
 
-      <div className="grid flex-1 items-center gap-10 pb-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]">
-        <div className="max-w-[560px]">
-          <p className="reveal inline-flex items-center gap-2.5 rounded-full bg-[var(--glass)] px-3.5 py-1.5 text-sm font-medium" style={{ "--d": 1 } as React.CSSProperties}>
-            <span className="live-dot" /> Scanning Oman, the Gulf and India every hour
-          </p>
-          <h1 className="reveal font-display mt-5 text-[2.9rem] leading-[0.98] md:text-[4.2rem]" style={{ "--d": 2 } as React.CSSProperties}>
-            Rest easy. <span className="text-pop">Your next job is on its way.</span>
-          </h1>
-          <p className="reveal mt-5 max-w-md text-[17px] leading-relaxed text-muted" style={{ "--d": 3 } as React.CSSProperties}>
-            Seeker&apos;s Rest finds fresh roles every hour, scores them against your CV, and gets an apply kit ready for each one.
-          </p>
-          <div className="reveal mt-8" style={{ "--d": 4 } as React.CSSProperties}>
+      <main className="pointer-events-none relative z-10 mx-auto flex min-h-dvh max-w-[1240px] flex-col px-5 md:px-8">
+        <header className="pointer-events-auto flex items-center justify-between py-6 md:py-7">
+          <span className="flex items-center gap-2.5" data-keepout>
+            <img src="/icon-192.png" alt="" width={42} height={42} className="rounded-[14px] shadow-[var(--glow-shadow)]" />
+            <span className="font-display text-[20px] leading-tight">{APP_NAME}</span>
+          </span>
+          <span data-keepout><ThemeToggle /></span>
+        </header>
+
+        <div className="grid flex-1 items-center gap-10 pb-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.85fr)]">
+          <div className="pointer-events-auto max-w-[600px]" data-keepout>
+            <p className="reveal chip-surface inline-flex items-center gap-2.5 rounded-full px-3.5 py-1.5 text-sm font-semibold backdrop-blur-md" style={{ "--d": 1 } as React.CSSProperties}>
+              <span className="live-dot" /> Scanning Oman, the Gulf and India every hour
+            </p>
+            <h1 className="reveal display-xl font-display mt-5 text-[3rem] leading-[0.95] md:text-[4.8rem]" style={{ "--d": 2 } as React.CSSProperties}>
+              Rest easy.<br />Your next <RotatingWord words={["job", "offer", "big move", "raise", "career"]} /><br />is on its way.
+            </h1>
+            <p className="reveal mt-5 max-w-md text-[17px] leading-relaxed text-muted" style={{ "--d": 3 } as React.CSSProperties}>
+              Sky, your AI agent, finds fresh roles every hour, scores them against your CV and gets an apply kit ready for each one.
+            </p>
+            <div className="reveal mt-7 max-w-[420px]" style={{ "--d": 4 } as React.CSSProperties}>
+              <p className="mb-2 text-xs font-extrabold uppercase tracking-[0.14em] text-faint">Pick your vibe</p>
+              <ThemeRow compact />
+            </div>
+          </div>
+
+          <div className="pointer-events-auto flex justify-center lg:justify-end">
             <LoginForm initialError={error} />
           </div>
         </div>
 
-        <div className="order-first flex flex-col items-center lg:order-none">
-          <p className="pop-in mb-2 max-w-[280px] rounded-[22px] rounded-bl-md bg-[var(--surface)] px-4 py-2.5 text-center text-[15px] font-bold shadow-[var(--shadow)]">
-            Hi, I&apos;m Sky! Sign in and let&apos;s find your next job together.
-          </p>
-          <Mascot size={260} mood="happy" welcome className="h-auto w-[170px] lg:w-[280px]" />
+        <div className="pointer-events-auto relative z-10 hidden pb-10 md:block" data-keepout>
+          <StepCards steps={STEPS} />
         </div>
-      </div>
-
-      <div className="relative z-10 hidden pb-10 md:block">
-        <StepCards steps={STEPS} />
-      </div>
-    </main>
+        <p className="pointer-events-none pb-6 text-center text-xs text-faint md:hidden">Tip: drag, throw or tap the floating cards.</p>
+      </main>
+    </div>
   );
 }
