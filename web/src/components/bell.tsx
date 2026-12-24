@@ -101,11 +101,11 @@ export function Bell({ initial }: { initial: BellData }) {
   return (
     <div ref={box} className="relative">
       <button onClick={() => setOpen((o) => !o)} aria-label={unread ? `${unread} unread notifications` : "Notifications"} aria-expanded={open} aria-haspopup="dialog"
-        className={cn("relative inline-flex h-11 w-11 items-center justify-center rounded-full text-ink transition-[background-color,transform] duration-150 active:scale-95",
-          open ? "bg-[var(--glass-strong)]" : "bg-[var(--surface)] shadow-[var(--shadow)] hover:bg-[var(--glass)]")}>
+        className={cn("relative inline-flex h-10 w-10 items-center justify-center rounded-full border text-ink transition-[background-color,border-color,transform] duration-150 active:scale-95",
+          open ? "border-[var(--stroke-strong)] bg-[var(--glass-strong)]" : "border-[var(--stroke)] bg-[var(--glass)] hover:border-[var(--stroke-strong)]")}>
         <Icon size={19} className={ring || unread > 0 ? "bell-ring" : undefined} />
         {unread > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 min-w-[20px] rounded-full bg-[var(--rose)] px-1 text-center text-[10px] font-bold leading-[20px] tabular text-white ring-2 ring-[var(--bg)]">
+          <span className="absolute -right-1 -top-1 min-w-[19px] rounded-full [background-image:var(--grad)] px-1 text-center text-[10px] font-semibold leading-[19px] tabular text-white shadow-[0_0_10px_rgba(139,92,246,0.8)] ring-2 ring-[var(--bg)]">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
@@ -113,9 +113,9 @@ export function Bell({ initial }: { initial: BellData }) {
 
       {open && (
         <div role="dialog" aria-label="Notifications"
-          className="glass-strong pop-in fixed inset-x-3 top-[72px] z-50 flex max-h-[min(78dvh,640px)] flex-col overflow-hidden rounded-[28px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:w-[420px]">
+          className="glass-strong pop-in fixed inset-x-3 top-[68px] z-50 flex max-h-[min(78dvh,640px)] flex-col overflow-hidden rounded-[22px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-13 sm:w-[420px]">
           <div className="flex items-center justify-between gap-3 px-4 pt-4">
-            <p className="font-display text-[20px] leading-none">Notifications{unread > 0 && <span className="ml-2 align-middle text-sm font-bold text-lagoon">{unread} new</span>}</p>
+            <p className="font-display text-[18px] leading-none">Notifications{unread > 0 && <span className="ml-2 align-middle text-sm font-bold text-lagoon">{unread} new</span>}</p>
             <button onClick={allRead} disabled={!unreadIn(tab)} className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold text-lagoon hover:bg-[var(--glass)] disabled:opacity-40">
               <CheckCheck size={14} /> Mark all read
             </button>
@@ -126,8 +126,8 @@ export function Bell({ initial }: { initial: BellData }) {
               return (
                 <button key={c.k} onClick={() => setTab(c.k)} aria-pressed={tab === c.k}
                   className={cn("shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition-colors",
-                    tab === c.k ? "btn-grad" : "bg-[var(--glass)] text-muted hover:text-ink")}>
-                  {c.l}{n > 0 && <span className={cn("ml-1.5 rounded-full px-1.5", tab === c.k ? "bg-white/25" : "bg-[var(--surface)] text-lagoon")}>{n}</span>}
+                    tab === c.k ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "border border-[var(--stroke)] bg-[var(--glass)] text-muted hover:text-ink")}>
+                  {c.l}{n > 0 && <span className={cn("ml-1.5 rounded-full px-1.5", tab === c.k ? "bg-black/10" : "bg-[rgba(139,92,246,0.18)] text-[#d8ceff]")}>{n}</span>}
                 </button>
               );
             })}

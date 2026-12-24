@@ -27,16 +27,16 @@ export function JobRow({ job }: { job: JobListItem }) {
   const saved = status === "saved";
 
   return (
-    <li className="glass hover-lift group flex items-center gap-3 rounded-[26px] p-3 pr-2 sm:gap-4 md:p-4">
-      <ScoreOrb score={job.ai_score} size={52} />
+    <li className="glass hover-lift group flex items-center gap-3 rounded-[16px] p-3 pr-2 sm:gap-4 md:px-4">
+      <ScoreOrb score={job.ai_score} size={46} />
       <Link href={`/jobs/${job.id}`} className="min-w-0 flex-1">
-        <p className="line-clamp-2 font-display text-[17px] leading-tight sm:truncate md:text-[18px]">{job.title}</p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+        <p className="line-clamp-2 text-[15px] font-semibold leading-tight sm:truncate md:text-[16px]">{job.title}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
           {job.company && <span className="flex items-center gap-1.5"><Building2 size={14} />{job.company}</span>}
           {job.location && <span className="flex items-center gap-1.5"><MapPin size={14} />{flagOf(job.country)} {job.location}</span>}
-          <span className="rounded-full bg-[var(--glass)] px-2 py-0.5 text-xs font-medium text-faint">{job.source} · {timeAgo(job.found_at)}</span>
+          <span className="text-xs text-faint" suppressHydrationWarning>{job.source} · {timeAgo(job.found_at)}</span>
         </div>
-        <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
+        <div className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
           {status !== "new" && <Chip tone="violet">{STATUS_LABEL[status]}</Chip>}
           {job.emails?.length > 0 && <Chip tone="lagoon"><Mail size={12} />Recruiter email</Chip>}
           {job.nationality_restricted && <Chip tone="rose"><ShieldAlert size={12} />Nationals only</Chip>}
@@ -51,7 +51,7 @@ export function JobRow({ job }: { job: JobListItem }) {
         <IconBtn label="Hide" onClick={() => update("hidden")} className="hidden sm:inline-flex"><EyeOff size={18} /></IconBtn>
         {job.url && (
           <a href={job.url} target="_blank" rel="noreferrer" aria-label="Open job posting"
-            className="hidden h-10 w-10 items-center justify-center rounded-full bg-[var(--c-ink)] text-[var(--c-yellow)] transition-transform duration-200 hover:rotate-45 sm:inline-flex">
+            className="hidden h-9 w-9 items-center justify-center rounded-full bg-[var(--c-yellow)] text-[var(--c-ink)] transition-transform duration-200 hover:rotate-45 sm:inline-flex">
             <ArrowUpRight size={18} />
           </a>
         )}
@@ -65,8 +65,8 @@ function IconBtn({ children, label, onClick, active, className }: {
 }) {
   return (
     <button onClick={onClick} aria-label={label} title={label}
-      className={cn(className ?? "inline-flex", "h-10 w-10 items-center justify-center rounded-full transition-colors duration-150",
-        active ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted hover:bg-[var(--glass-strong)] hover:text-ink")}>
+      className={cn(className ?? "inline-flex", "h-9 w-9 items-center justify-center rounded-full border transition-colors duration-150",
+        active ? "border-transparent bg-[rgba(139,92,246,0.25)] text-[#e4dcff]" : "border-[var(--stroke)] bg-[var(--glass)] text-muted hover:border-[var(--stroke-strong)] hover:text-ink")}>
       {children}
     </button>
   );

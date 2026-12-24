@@ -43,7 +43,7 @@ async function call(model: string, key: string, parts: Part[], temperature: numb
 /** Calls Gemini and parses a JSON answer, falling back to the newest model the key supports. */
 export async function generateJson<T>(parts: Part[], temperature = 0.4): Promise<T> {
   const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new AiError("Add GEMINI_API_KEY in Vercel → Settings → Environment Variables, then redeploy.");
+  if (!key) throw new AiError("Add GEMINI_API_KEY to the app’s environment variables (Amplify), then redeploy.");
   const tried = new Set<string>();
   let queue = discovered ? [discovered] : [...PREFERRED];
   let last = "";
@@ -67,7 +67,7 @@ export async function generateJson<T>(parts: Part[], temperature = 0.4): Promise
       }
       const body = await res.text();
       if (res.status === 429) throw new AiError("AI rate limit reached. Wait a minute and try again.");
-      if (res.status === 400 && /api key/i.test(body)) throw new AiError("Google rejected the Gemini API key. Check GEMINI_API_KEY in Vercel.");
+      if (res.status === 400 && /api key/i.test(body)) throw new AiError("Google rejected the Gemini API key. Check GEMINI_API_KEY in the app’s environment variables.");
       last = `${res.status} ${body.replace(/\s+/g, " ").slice(0, 300)}`;
     }
     const found = await discoverModel(key);

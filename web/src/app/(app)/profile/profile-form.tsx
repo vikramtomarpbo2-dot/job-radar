@@ -96,7 +96,7 @@ export function ProfileForm({ initial, unscored, aiReady }: { initial: Profile; 
               {cvDate && <span className="shrink-0">uploaded {timeAgo(cvDate)}</span>}
             </p>
           )}
-          {!aiReady && <p className="mt-3 text-sm text-amber">CV reading needs GEMINI_API_KEY in Vercel.</p>}
+          {!aiReady && <p className="mt-3 text-sm text-amber">CV reading needs GEMINI_API_KEY in the app’s environment variables.</p>}
           <p className="mt-3 text-xs text-faint">Your CV is stored privately and attached when you send an application email.</p>
         </Panel>
 

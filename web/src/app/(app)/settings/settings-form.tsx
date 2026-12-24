@@ -311,12 +311,12 @@ export function SettingsForm({ initial, status, suggest }: {
           <PanelTitle>Connections</PanelTitle>
           <ul className="space-y-3 text-sm">
             <Status ok label="Job database" detail="Connected" />
-            <Status ok={status.ai} label="AI matching (Gemini)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY in Vercel environment variables"} />
+            <Status ok={status.ai} label="AI matching (Gemini)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY to the app’s environment variables"} />
             <Status ok={initial.mail_ok === true} label="Gmail sending (Telegram + automatic)"
               detail={initial.mail_ok ? `Working, checked ${timeAgo(initial.mail_checked_at)}`
                 : initial.mail_error ?? "Add GMAIL_USER and GMAIL_APP_PASSWORD in GitHub → Settings → Secrets"} />
             <Status ok={status.mail} label="Instant send from the app" detail={status.mail ? "Connected"
-              : "Optional: add the same two values in Vercel. Without them, Send queues the email for the next hourly scan."} />
+              : "Optional: add the same two values to the app’s environment variables. Without them, Send queues the email for the next hourly scan."} />
           </ul>
         </Panel>
 

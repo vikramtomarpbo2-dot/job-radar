@@ -121,7 +121,7 @@ export default async function UsagePage() {
           const planned = d.planKey && cov ? cov[d.planKey] : null;
           const low = limit > 0 && pct >= 80;
           return (
-            <article key={d.key} className="glass flex flex-col rounded-[28px] p-5">
+            <article key={d.key} className="glass flex flex-col rounded-[22px] p-5">
               <div className="flex items-start gap-3">
                 <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-full", low ? "bg-[var(--amber)] text-[var(--c-ink)]" : "bg-[var(--c-yellow)] text-[var(--c-ink)]")}>{d.icon}</span>
                 <div className="min-w-0 flex-1">
@@ -191,7 +191,7 @@ export default async function UsagePage() {
 
 function Stat({ label, value, tone, small }: { label: string; value: string; tone: string; small?: boolean }) {
   return (
-    <div className={cn("tile reveal rounded-[26px] p-4 md:p-5", tone)}>
+    <div className={cn("tile reveal rounded-[18px] p-4 md:p-5", tone)}>
       <p className="muted-ink text-sm font-medium">{label}</p>
       <p className={cn("mt-2 font-display leading-none tabular", small ? "text-[22px]" : "text-[34px]")} suppressHydrationWarning>{value}</p>
     </div>
@@ -203,7 +203,7 @@ function Spark({ values }: { values: number[] }) {
   return (
     <div className="mt-4 flex h-14 items-end justify-between px-1" role="img" aria-label="Last 7 days">
       {values.map((v, i) => (
-        <div key={i} className={cn("w-2.5 rounded-full", i === values.length - 1 ? "bg-[var(--c-yellow)]" : "bg-[var(--text)] opacity-70")}
+        <div key={i} className={cn("w-2.5 rounded-full", i === values.length - 1 ? "bg-[#22d3ee] shadow-[0_0_10px_rgba(34,211,238,0.7)]" : "bg-[rgba(167,139,250,0.6)]")}
           style={{ height: `${Math.max(10, (v / max) * 100)}%` }} title={String(v)} />
       ))}
     </div>

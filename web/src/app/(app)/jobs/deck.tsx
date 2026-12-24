@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { X, Bookmark, ArrowUpRight, MapPin, Building2, Undo2 } from "lucide-react";
 import { createClient } from "@/lib/db/client";
 import type { JobListItem, JobStatus } from "@/lib/types";
-import { Mascot } from "@/components/mascot";
-import { cn, flagOf, timeAgo } from "@/lib/format";
+import { SkyOrb } from "@/components/sky-orb";
+import { cn, flagOf, scoreTone, timeAgo } from "@/lib/format";
 
 const TONES = ["tile-violet", "tile-mint", "tile-pink", "tile-orange", "tile-yellow"];
 
@@ -47,8 +47,8 @@ export function Deck({ jobs }: { jobs: JobListItem[] }) {
 
   if (left <= 0) {
     return (
-      <div className="glass flex flex-col items-center rounded-[36px] px-6 py-12 text-center">
-        <Mascot size={150} mood="love" />
+      <div className="glass flex flex-col items-center rounded-[22px] px-6 py-12 text-center">
+        <SkyOrb size={96} />
         <p className="mt-4 font-display text-[26px]">All caught up!</p>
         <p className="mt-1 max-w-sm text-muted">You&apos;ve gone through every job here. New ones arrive with the next scan.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -68,7 +68,7 @@ export function Deck({ jobs }: { jobs: JobListItem[] }) {
           const x = top ? (fly ? fly * 520 : dx) : 0;
           return (
             <div key={job.id}
-              className={cn("tile absolute inset-x-0 top-0 flex h-[420px] flex-col rounded-[34px] p-6 shadow-[var(--shadow)]", TONES[(i + depth) % TONES.length],
+              className={cn("tile absolute inset-x-0 top-0 flex h-[420px] flex-col rounded-[22px] p-6 shadow-[var(--shadow)]", TONES[(i + depth) % TONES.length],
                 top ? "cursor-grab touch-pan-y active:cursor-grabbing" : "pointer-events-none")}
               style={{
                 transform: `translate(${x}px, ${depth * 18}px) rotate(${top ? x / 22 : 0}deg) scale(${1 - depth * 0.05})`,
@@ -87,7 +87,7 @@ export function Deck({ jobs }: { jobs: JobListItem[] }) {
               )}
               <div className="flex items-start justify-between gap-3">
                 <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--c-ink)] font-display text-xl text-white">{(job.company || job.title).charAt(0).toUpperCase()}</span>
-                {job.ai_score != null && <span className="rounded-full bg-white/85 px-3.5 py-1.5 font-display text-lg tabular">{job.ai_score}%</span>}
+                {job.ai_score != null && <span className="rounded-full border border-[var(--stroke-strong)] bg-black/40 px-3.5 py-1.5 font-display text-lg tabular" style={{ color: scoreTone(job.ai_score) }}>{job.ai_score}%</span>}
               </div>
               <p className="muted-ink mt-6 flex items-center gap-1.5 text-sm font-semibold"><Building2 size={14} />{job.company || "Company not listed"}</p>
               <p className="mt-2 line-clamp-3 font-display text-[30px] leading-[1.05]">{job.title}</p>

@@ -9,9 +9,9 @@ const ICON: Record<Category, React.ReactNode> = {
   assistant: <Sparkles size={17} />, system: <Settings2 size={17} />,
 };
 const TINT: Record<Category, string> = {
-  jobs: "bg-[linear-gradient(150deg,#e3f1ff,#bcdcff)]", applications: "bg-[linear-gradient(150deg,#ecfcf5,#c9f1e0)]",
-  interviews: "bg-[linear-gradient(150deg,#fff0f6,#ffd3e4)]", assistant: "bg-[linear-gradient(150deg,#f3efff,#ddd3ff)]",
-  system: "bg-[linear-gradient(150deg,#f4f6fa,#e1e6ef)]",
+  jobs: "tile-violet", applications: "tile-mint",
+  interviews: "tile-pink", assistant: "tile-orange",
+  system: "tile-dark",
 };
 
 /** One list used by the bell panel and the Notifications page. */
@@ -25,7 +25,7 @@ export function NoteList({ items, onOpen, onToggleRead, onDelete, compact, empty
         const unread = !n.read_at;
         const body = (
           <>
-            <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full text-[var(--c-ink)]", TINT[n.category])}>{ICON[n.category]}</span>
+            <span className={cn("tile grid h-10 w-10 shrink-0 place-items-center rounded-[12px]", TINT[n.category])}>{ICON[n.category]}</span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
                 <span className={cn("min-w-0 truncate text-[14px]", unread ? "font-bold" : "font-medium text-muted")}>{n.title}</span>

@@ -27,14 +27,14 @@ export function ResetForm({ token, linkError }: { token: string; linkError: bool
 
   if (done) {
     return (
-      <div className="glass-strong mt-6 rounded-[24px] p-5">
-        <p className="font-medium">Password saved ✅</p>
+      <div className="glass-strong ring-grad mt-6 rounded-[18px] p-6">
+        <p className="font-medium text-good">Password saved. You can sign in now.</p>
         <Link href="/login" className={cn(btn.pill, "mt-4 w-full")}><PillButtonInner icon={<LogIn size={18} />}>Sign in</PillButtonInner></Link>
       </div>
     );
   }
   return (
-    <form onSubmit={submit} className="glass-strong mt-6 space-y-3 rounded-[24px] p-5">
+    <form onSubmit={submit} className="glass-strong ring-grad mt-6 space-y-3 rounded-[18px] p-6">
       <div className="relative">
         <LockKeyhole size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
         <input type="password" autoComplete="new-password" className="field py-3 pl-12" placeholder="New password" aria-label="New password"

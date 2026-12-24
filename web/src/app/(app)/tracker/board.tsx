@@ -42,7 +42,7 @@ export function Board({ initial, now }: { initial: BoardJob[]; now: number }) {
             onDragOver={(e) => { e.preventDefault(); setOver(status); }}
             onDragLeave={() => setOver((o) => (o === status ? null : o))}
             onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/plain"); if (id) move(id, status); }}
-            className={cn("flex min-h-[60vh] w-[82vw] shrink-0 snap-start flex-col rounded-[28px] p-2.5 transition-colors duration-200 sm:w-[300px] xl:w-auto xl:min-w-0",
+            className={cn("flex min-h-[60vh] w-[82vw] shrink-0 snap-start flex-col rounded-[22px] p-2.5 transition-colors duration-200 sm:w-[300px] xl:w-auto xl:min-w-0",
               over === status ? "bg-[var(--glass-strong)]" : "bg-[var(--surface)]")}>
             <header className={cn("tile mb-3 flex items-center justify-between rounded-full py-1.5 pl-1.5 pr-2", look.tile)}>
               <h2 className="flex items-center gap-2 font-display text-[16px] leading-none">
