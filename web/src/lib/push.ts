@@ -2,7 +2,7 @@ import "server-only";
 import webpush from "web-push";
 import type { DbClient as SupabaseClient } from "@/lib/db/server";
 
-export const PUSH_SUBJECT = "https://job-finder-phi-murex.vercel.app";
+export const PUSH_SUBJECT = "https://job-radar.amplify.app";
 
 /** The app's VAPID public key, creating the key pair (private half in the server-only app_secrets table) on first use. */
 export async function publicKey(supabase: SupabaseClient): Promise<string> {

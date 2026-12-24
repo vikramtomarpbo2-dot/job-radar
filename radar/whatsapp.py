@@ -379,7 +379,7 @@ IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 RANK = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
 LINE = "━━━━━━━━━━━━"
 LAST_REFS: list = []  # job ids of the last digest, in order: lets you answer "apply 2" on WhatsApp
-APP = "https://job-finder-phi-murex.vercel.app"
+APP = "https://job-radar.amplify.app"
 
 # ------------------------------------------------------------------ short links (…/s/aB3xY9)
 _LINKS: list = []

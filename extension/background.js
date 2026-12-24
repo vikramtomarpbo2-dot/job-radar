@@ -1,5 +1,5 @@
 // Seeker's Rest Autofill: talks to your Seeker's Rest app (your details, CV, AI answers, "mark applied").
-const DEFAULT_API = "https://job-finder-phi-murex.vercel.app";
+const DEFAULT_API = "https://job-radar.amplify.app";
 let cache = null; // { at, data, cv }
 
 async function settings() {
