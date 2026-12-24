@@ -33,7 +33,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, contacts, db, mailer, notify, plan, process, push, replies, sources, telegram, usage, web_search, whatsapp
+from radar import ai, bounces, contacts, db, mailer, notify, plan, process, push, replies, sources, telegram, usage, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -360,6 +360,8 @@ def main():
     if use_db and big and sources.ERRORS:
         notify.add("system", "source_error", f"{len(sources.ERRORS)} source problem{'s' if len(sources.ERRORS) != 1 else ''} in today's scan",
                    "; ".join(sources.ERRORS)[:500], "/usage")
+    if use_db and args.mode == "run":  # blocklist addresses that bounced, before anything is sent to them again
+        bounces.check(now)
     if use_db:  # applications from your Gmail: find missing recruiter emails, draft for strong matches, send approved
         msgs += contacts.find(cfg.get("apply") or {}, now)
         mailer.prepare_requested(profile, now)  # "apply 2" from WhatsApp: whatever the score or daily cap
@@ -374,7 +376,10 @@ def main():
         if args.mode == "run" and not warn:
             mailer.send_followups(now, profile)
     if msgs:
-        telegram.send(msgs, silent=silent)
+        try:
+            telegram.send(msgs, silent=silent)
+        except RuntimeError as ex:  # Telegram down: the scan's work is saved, so don't fail the run over it
+            log.warning("Telegram: %s", ex)
     if whatsapp.enabled() and replies.FOUND:  # recruiter replies matter even at night
         whatsapp.send(whatsapp.replies_update(replies.FOUND))
     if whatsapp.enabled() and not silent and (cfg.get("whatsapp") or {}).get("when", "morning") != "off":
