@@ -234,7 +234,8 @@ def interviews_between(start_iso, end_iso):
 def count(query):
     """Exact row count for a jobs filter, e.g. 'found_at=gte.2026-01-01'."""
     try:
-        r = _send("GET", f"jobs?select=id&{query}", {"Prefer": "count=exact", "Range": "0-0"})
+        # limit=1, not a Range header: the CDN in front of Amplify changes Range, which breaks the request signature
+        r = _send("GET", f"jobs?select=id&{query}&limit=1", {"Prefer": "count=exact"})
         return int(r.headers.get("content-range", "*/0").split("/")[-1] or 0)
     except (RuntimeError, ValueError):
         return 0
