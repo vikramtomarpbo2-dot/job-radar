@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireOwnerApi } from "@/lib/supabase/server";
+import { requireOwnerApi } from "@/lib/db/server";
 import { recruiterEmail } from "@/lib/autoapply";
 
 /** "Apply to #1" from a phone notification: queues the job; the next scan writes and sends the application. */

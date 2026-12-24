@@ -4,3 +4,4 @@ beautifulsoup4>=4.12
 python-dotenv>=1.0
 fpdf2==2.8.5  # tailored CV PDFs
 pywebpush==2.5.0  # phone push notifications
+boto3>=1.35  # AWS: signs Amplify database requests, reads CVs from S3

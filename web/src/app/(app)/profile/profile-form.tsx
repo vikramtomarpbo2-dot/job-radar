@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { Upload, FileText, LoaderCircle, Sparkles, X, CircleCheck } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import type { Profile } from "@/lib/types";
 import { Panel, PanelTitle, btn } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/format";

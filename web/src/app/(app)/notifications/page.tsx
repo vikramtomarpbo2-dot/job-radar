@@ -1,5 +1,5 @@
 import { Bell } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { PageHeader } from "@/components/ui";
 import { NOTE_COLS, type Note } from "@/lib/notifications";
 import { History } from "./history";

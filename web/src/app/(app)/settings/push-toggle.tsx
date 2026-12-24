@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { BellRing, LoaderCircle, Send } from "lucide-react";
 import { Chip, btn } from "@/components/ui";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import { cn } from "@/lib/format";
 
 function keyBytes(b64: string) {

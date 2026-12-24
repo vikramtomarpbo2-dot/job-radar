@@ -1,6 +1,6 @@
 import { Shell } from "@/components/shell";
 import type { BellData } from "@/components/bell";
-import { requireOwnerPage } from "@/lib/supabase/server";
+import { requireOwnerPage } from "@/lib/db/server";
 import { NOTE_COLS, prefsOf, type Note } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";

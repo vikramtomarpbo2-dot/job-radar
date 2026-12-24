@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireOwnerApi } from "@/lib/supabase/server";
+import { requireOwnerApi } from "@/lib/db/server";
 import { sendAll } from "@/lib/push";
 
 /** Sends a test notification to every device that turned push on. */

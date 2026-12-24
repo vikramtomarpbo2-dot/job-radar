@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Gauge, Globe, Network, Search, Database, BriefcaseBusiness, Coins, Mail, Building2, Sparkles, AtSign, Send, Timer, TriangleAlert, Settings2 } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import type { SearchConfig } from "@/lib/types";
 import { PageHeader, Panel, PanelTitle, btn } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/format";

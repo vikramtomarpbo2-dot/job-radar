@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Building2, CalendarClock, Gauge, Hourglass, Send, ArrowUpRight, Check, ChartNoAxesColumn } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { aiConfigured } from "@/lib/gemini";
 import { Panel, PanelTitle, Chip, PageHeader } from "@/components/ui";
 import { cn, flagOf, scoreTone, shortDate } from "@/lib/format";

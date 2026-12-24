@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { aiConfigured } from "@/lib/gemini";
 import { ArrowLeft, Mic } from "lucide-react";
 import { PageHeader, btn } from "@/components/ui";

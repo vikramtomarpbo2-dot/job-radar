@@ -2,11 +2,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, Sun, Moon, LogOut, ChartNoAxesColumn, Search, Gauge } from "lucide-react";
+import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, Sun, Moon, ChartNoAxesColumn, Search, Gauge } from "lucide-react";
 import { cn, timeAgo } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { Bell, type BellData } from "./bell";
 import { Companion } from "./companion";
+import { SignOutButton } from "./sign-out";
 
 const NAV = [
   { href: "/", label: "Home", icon: LayoutDashboard, dock: true },
@@ -116,11 +117,7 @@ export function Shell({ children, newCount, lastScan, bell, initial }: {
             <SyncPill scan={lastScan} className="flex w-full justify-center" />
             <div className="flex items-center justify-between">
               <ThemeToggle />
-              <form action="/auth/signout" method="post">
-                <button className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted transition-colors hover:bg-[var(--glass)] hover:text-ink">
-                  <LogOut size={16} /> Sign out
-                </button>
-              </form>
+              <SignOutButton className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted transition-colors hover:bg-[var(--glass)] hover:text-ink" />
             </div>
           </div>
         </div>
@@ -138,9 +135,7 @@ export function Shell({ children, newCount, lastScan, bell, initial }: {
             <SyncPill scan={lastScan} className="hidden min-[420px]:inline-flex lg:hidden" />
             <Bell initial={bell} />
             <ThemeToggle className="lg:hidden" />
-            <form action="/auth/signout" method="post" className="hidden md:block lg:hidden">
-              <button aria-label="Sign out" title="Sign out" className={iconBtn}><LogOut size={18} /></button>
-            </form>
+            <SignOutButton iconOnly className={cn(iconBtn, "hidden md:inline-flex lg:hidden")} />
           </div>
         </header>
 

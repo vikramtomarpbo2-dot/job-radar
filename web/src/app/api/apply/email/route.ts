@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
-import { requireOwnerApi } from "@/lib/supabase/server";
+import { requireOwnerApi } from "@/lib/db/server";
+import { getFile } from "@/lib/storage";
 
 export const maxDuration = 30;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -21,10 +22,10 @@ export async function POST(req: Request) {
   const { data: profile } = await supabase.from("profile").select("full_name,cv_path,cv_file_name").eq("id", 1).maybeSingle();
   const attachments: { filename: string; content: Buffer; contentType: string }[] = [];
   if (profile?.cv_path) {
-    const { data: file } = await supabase.storage.from("cv").download(profile.cv_path);
+    const file = await getFile(profile.cv_path as string);
     if (file) attachments.push({
       filename: profile.cv_file_name || "CV.pdf",
-      content: Buffer.from(await file.arrayBuffer()),
+      content: file,
       contentType: "application/pdf",
     });
   }

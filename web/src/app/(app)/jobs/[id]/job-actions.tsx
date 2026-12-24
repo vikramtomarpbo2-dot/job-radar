@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Copy, Check, Sparkles, LoaderCircle } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import { STATUS_LABEL, type JobStatus } from "@/lib/types";
 import { btn } from "@/components/ui";
 import { cn } from "@/lib/format";

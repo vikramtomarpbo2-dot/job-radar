@@ -1,4 +1,5 @@
-// Amplify Gen 3 app (AWS). Website build; the app's settings and keys are set with `aws amplifygen3 var`
+// Amplify Gen 3 app (AWS). Website build + backend (managed Postgres, sign-in, Data API).
+// The schema is migrations/*.sql. Variables and keys are set with `aws amplifygen3 var`
 // (.github/workflows/aws-setup.yml copies them from GitHub secrets), never in this file.
 {
   "name": "job-radar",
@@ -6,6 +7,13 @@
     "install": "npm ci",
     "build": "npx @aws-amplifygen3/adapter-nextjs",
     "output_directory": ".amplify"
+  },
+  "backend": {
+    "auth": {
+      "appName": "Seekers Rest",
+      // one owner: no public sign-up; the owner account is created by the data copy, its password set by reset email
+      "emailAndPassword": { "enabled": true, "disableSignUp": true, "minPasswordLength": 8 }
+    }
   },
   "env": {
     "preview": {},
