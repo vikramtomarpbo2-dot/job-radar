@@ -1,5 +1,6 @@
 import "server-only";
 import type { DbClient as SupabaseClient } from "@/lib/db/server";
+import { chunks } from "@/lib/db/chunks";
 
 /** Same rules as radar/mailer.py: who to write to (fits), recruiter email, not nationals-only, recent, nothing in the
  *  outbox, one company per 30 days. */
@@ -75,11 +76,11 @@ export async function eligibleJobs(supabase: SupabaseClient, cfg: ApplyCfg): Pro
     .filter((j) => recruiterEmail(j.emails) && fits(j, cfg) && !(j.flags ?? []).some((f) => f.includes("scam")));
   if (!jobs.length) return [];
 
-  const [{ data: queued }, { data: recent }] = await Promise.all([
-    supabase.from("outbox").select("job_id").in("job_id", jobs.map((j) => j.id)),
+  const [queuedParts, { data: recent }] = await Promise.all([
+    Promise.all(chunks(jobs.map((j) => j.id)).map((ids) => supabase.from("outbox").select("job_id").in("job_id", ids))),
     supabase.from("outbox").select("jobs(company)").neq("state", "skipped").gte("created_at", new Date(now - 30 * DAY).toISOString()),
   ]);
-  const done = new Set((queued ?? []).map((r) => r.job_id as string));
+  const done = new Set(queuedParts.flatMap((r) => r.data ?? []).map((r) => r.job_id as string));
   const seen = new Set(((recent ?? []) as { jobs: { company: string } | { company: string }[] | null }[])
     .flatMap((r) => (Array.isArray(r.jobs) ? r.jobs : r.jobs ? [r.jobs] : []).map((j) => companyKey(j.company))).filter(Boolean));
   const out: Eligible[] = [];
