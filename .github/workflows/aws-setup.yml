@@ -3,7 +3,8 @@ name: AWS setup
 # Copies settings and keys from GitHub secrets into AWS (no secret passes through anyone's chat or laptop):
 #  - the website's variables on the Amplify app (job-radar), for preview and production
 #  - the scanner's keys into SSM Parameter Store (/seekers-rest/scanner, encrypted), for the Lambda scanner
-# then redeploys the preview so it builds with them. Runs when this file changes, or by hand.
+# Amplify builds the site itself on every push (main → production, other branches → preview), picking these up.
+# Runs when this file changes, or by hand.
 on:
   push:
     branches: [main, ccr-bfcfc721-7lwnhs]
@@ -107,8 +108,3 @@ jobs:
             --value "file://$f" --description "Seeker's Rest scanner keys (copied from GitHub secrets)" > /dev/null
           rm -f "$f"
           echo "Saved /seekers-rest/scanner"
-
-      - name: Redeploy the preview with these variables
-        if: github.ref != 'refs/heads/main'
-        working-directory: web
-        run: aws amplifygen3 deploy --app "$APP" -e preview
