@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireOwnerApi } from "@/lib/supabase/server";
+import { requireOwnerApi } from "@/lib/db/server";
 import { AiError, generateJson, profileText } from "@/lib/gemini";
 import { APP_NAME } from "@/lib/brand";
 

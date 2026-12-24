@@ -1,5 +1,5 @@
 import { UserRound } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import type { Profile } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
 import { PageHeader } from "@/components/ui";

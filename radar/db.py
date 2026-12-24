@@ -1,38 +1,112 @@
-"""Supabase storage for the pipeline (REST API, service key). Inactive when env vars are missing."""
+"""The app's database for the pipeline. Two backends, picked by environment:
+
+- Amplify (AWS): AMPLIFY_BACKEND_URL. Requests to its Data API (PostgREST-compatible) are signed with the task's AWS
+  credentials (SigV4, signing name "amplifygen3"), which makes them service_role. CV files come from S3 (CV_BUCKET).
+- Supabase: SUPABASE_URL + SUPABASE_SERVICE_KEY (the old setup).
+
+Inactive when neither is set.
+"""
+import json
 import logging
 import os
+import time
+from urllib.parse import quote
 
 import requests
 
 log = logging.getLogger("radar")
 TIMEOUT = 30
+MAX_BODY = 400_000  # signed Data API bodies must stay under 1 MiB; smaller batches also avoid 503s under load
+
+
+def _amplify() -> str:
+    return os.getenv("AMPLIFY_BACKEND_URL", "").rstrip("/")
 
 
 def enabled() -> bool:
-    return bool(os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SERVICE_KEY"))
+    return bool(_amplify() or (os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SERVICE_KEY")))
+
+
+def backend_name() -> str:
+    return "Amplify" if _amplify() else "Supabase"
 
 
 def _headers(extra=None):
-    key = os.getenv("SUPABASE_SERVICE_KEY", "")
-    h = {"apikey": key, "Content-Type": "application/json"}
-    if key.startswith("eyJ"):  # legacy JWT service_role key
-        h["Authorization"] = f"Bearer {key}"
+    h = {"Content-Type": "application/json"}
+    if not _amplify():
+        key = os.getenv("SUPABASE_SERVICE_KEY", "")
+        h["apikey"] = key
+        if key.startswith("eyJ"):  # legacy JWT service_role key
+            h["Authorization"] = f"Bearer {key}"
     if extra:
         h.update(extra)
     return h
 
 
+def _encode_query(query: str) -> str:
+    """PostgREST filters percent-encoded the way SigV4 expects (everything but unreserved characters)."""
+    if not query:
+        return ""
+    parts = []
+    for pair in query.split("&"):
+        k, sep, v = pair.partition("=")
+        parts.append(quote(k, safe="-_.~") + (("=" + quote(v, safe="-_.~")) if sep else ""))
+    return "&".join(parts)
+
+
 def _url(path):
+    if _amplify():
+        base, _, query = path.partition("?")
+        return f"{_amplify()}/rest/{base}" + (f"?{_encode_query(query)}" if query else "")
     return os.getenv("SUPABASE_URL", "").rstrip("/") + "/rest/v1/" + path
 
 
+_SESSION = None
+
+
+def _signed(method, url, headers, body: bytes | None):
+    """Adds SigV4 headers (service_role) for the Amplify Data API."""
+    global _SESSION
+    import boto3
+    from botocore.auth import SigV4Auth
+    from botocore.awsrequest import AWSRequest
+    _SESSION = _SESSION or boto3.Session()
+    creds = _SESSION.get_credentials()
+    if creds is None:
+        raise RuntimeError("Amplify: no AWS credentials to sign database requests")
+    region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "ap-south-1"
+    req = AWSRequest(method=method, url=url, data=body or b"", headers=headers)
+    SigV4Auth(creds.get_frozen_credentials(), "amplifygen3", region).add_auth(req)
+    return dict(req.headers.items())
+
+
+def _send(method, path, headers=None, body=None):
+    url = _url(path)
+    data = json.dumps(body, separators=(",", ":"), default=str).encode() if body is not None else None
+    hdrs = _headers(headers)
+    for attempt in range(4):
+        h = _signed(method, url, hdrs, data) if _amplify() else hdrs
+        try:
+            r = requests.request(method, url, headers=h, data=data, timeout=TIMEOUT)
+        except requests.RequestException as ex:
+            raise RuntimeError(f"{backend_name()} network error ({type(ex).__name__})") from None
+        if r.status_code == 503 and attempt < 3:  # busy, or restarting: try again after the wait it asks for
+            time.sleep(min(float(r.headers.get("retry-after") or 2 * (attempt + 1)), 15))
+            continue
+        return r
+    return r
+
+
 def _req(method, path, **kw):
-    try:
-        r = requests.request(method, _url(path), headers=_headers(kw.pop("headers", None)), timeout=TIMEOUT, **kw)
-    except requests.RequestException as ex:
-        raise RuntimeError(f"Supabase network error ({type(ex).__name__})") from None
+    headers, body = kw.pop("headers", None), kw.pop("json", None)
+    if isinstance(body, list) and len(body) > 1 and len(json.dumps(body, default=str)) > MAX_BODY:
+        mid = len(body) // 2  # too big for one request: split it
+        first = _req(method, path, headers=headers, json=body[:mid])
+        second = _req(method, path, headers=headers, json=body[mid:])
+        return (first or []) + (second or []) if isinstance(first, list) or isinstance(second, list) else None
+    r = _send(method, path, headers, body)
     if r.status_code >= 300:
-        raise RuntimeError(f"Supabase {method} {path.split('?')[0]} failed: HTTP {r.status_code} {r.text[:200]}")
+        raise RuntimeError(f"{backend_name()} {method} {path.split('?')[0]} failed: HTTP {r.status_code} {r.text[:200]}")
     return r.json() if r.text else None
 
 
@@ -113,10 +187,9 @@ def interviews_between(start_iso, end_iso):
 def count(query):
     """Exact row count for a jobs filter, e.g. 'found_at=gte.2026-01-01'."""
     try:
-        r = requests.get(_url(f"jobs?select=id&{query}"), timeout=TIMEOUT,
-                         headers=_headers({"Prefer": "count=exact", "Range": "0-0"}))
+        r = _send("GET", f"jobs?select=id&{query}", {"Prefer": "count=exact", "Range": "0-0"})
         return int(r.headers.get("content-range", "*/0").split("/")[-1] or 0)
-    except (requests.RequestException, ValueError):
+    except (RuntimeError, ValueError):
         return 0
 
 
@@ -133,8 +206,17 @@ def patch(path, body):
 
 
 def download(bucket, path):
-    """File bytes from Supabase Storage (service key), or None."""
-    from urllib.parse import quote
+    """File bytes (a CV), or None: from S3 (CV_BUCKET) on AWS, else from Supabase Storage."""
+    if _amplify():
+        name = os.getenv("CV_BUCKET")
+        if not name:
+            return None
+        try:
+            import boto3
+            return boto3.client("s3").get_object(Bucket=name, Key=path)["Body"].read()
+        except Exception as ex:  # noqa: BLE001 — a missing CV must never stop an application
+            log.warning("CV download from S3 failed: %s", type(ex).__name__)
+            return None
     url = os.getenv("SUPABASE_URL", "").rstrip("/") + f"/storage/v1/object/{bucket}/{quote(path)}"
     try:
         r = requests.get(url, headers=_headers(), timeout=60)

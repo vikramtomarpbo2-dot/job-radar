@@ -1,5 +1,5 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
+import { adminClient } from "@/lib/db/server";
 import { NextResponse } from "next/server";
 
 /** The extension and the phone bookmark call these routes from any job site, with their own key (no login cookie). */
@@ -20,8 +20,9 @@ export function bearer(req: Request) {
   return /^[A-Za-z0-9_-]{20,80}$/.test(t) ? t : "";
 }
 
+/** The extension and bookmark have no login: their key is checked inside the database functions, called as the server. */
 export function anon() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+  return adminClient();
 }
 
 export type AutofillData = { full_name?: string; headline?: string; email?: string; phone?: string; location?: string; linkedin?: string;

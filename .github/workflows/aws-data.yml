@@ -1,0 +1,145 @@
+name: AWS data
+
+# Sets up the AWS side the website needs (S3 bucket for CVs, its Amplify integration, the "Scan now" variables),
+# then copies everything from Supabase into an Amplify backend branch and creates the owner's sign-in account.
+# Runs when .github/aws-data.json changes (it names the environment and branch), or by hand. No secret passes through
+# anyone's chat: Supabase's service key comes from GitHub secrets, AWS access from the OIDC role.
+on:
+  push:
+    branches: [main, ccr-bfcfc721-7lwnhs]
+    paths: [".github/aws-data.json"]
+  workflow_dispatch:
+    inputs:
+      env:
+        description: "Amplify environment"
+        type: choice
+        options: [preview, production]
+        default: preview
+      branch:
+        description: "Backend branch (production: production; preview: the git branch name)"
+        type: string
+        default: ccr-bfcfc721-7lwnhs
+      force:
+        description: "Replace data the branch already has"
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: aws-data
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: ap-south-1
+  APP: job-radar
+  CI: "true"
+  AWS_AMPLIFY_TELEMETRY: "0"
+  CV_BUCKET: seekers-rest-cv-080201949367
+  SUPABASE_URL: https://tlqfqhfvmphunrtdldfe.supabase.co
+  SCAN_URL: https://qpn7tjwx6emqm3segxvbmnqxrm0dtuld.lambda-url.ap-south-1.on.aws/
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Latest AWS CLI v2
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfo awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+          unzip -q awscliv2.zip && sudo ./aws/install --update
+          aws --version
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: arn:aws:iam::080201949367:role/seekers-rest-github-deploy
+          aws-region: ap-south-1
+
+      - name: Target
+        id: t
+        run: |
+          set -euo pipefail
+          ENV="${{ inputs.env }}"; BR="${{ inputs.branch }}"; FORCE="${{ inputs.force }}"
+          if [ -z "$ENV" ]; then
+            ENV=$(jq -r .env .github/aws-data.json); BR=$(jq -r .branch .github/aws-data.json); FORCE=$(jq -r .force .github/aws-data.json)
+          fi
+          [ "$ENV" = production ] && BR=production
+          ARN="arn:aws:amplifygen3:${AWS_REGION}:080201949367:app/${APP}/environment/${ENV}/branch/${BR}"
+          echo "env=$ENV" >> "$GITHUB_OUTPUT"; echo "branch=$BR" >> "$GITHUB_OUTPUT"; echo "arn=$ARN" >> "$GITHUB_OUTPUT"
+          echo "force=$([ "$FORCE" = true ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
+          echo "Target: $ENV / $BR"
+
+      - name: S3 bucket for CVs + Amplify integration
+        run: |
+          set -uo pipefail
+          aws s3api head-bucket --bucket "$CV_BUCKET" 2>/dev/null || \
+            aws s3api create-bucket --bucket "$CV_BUCKET" --create-bucket-configuration "LocationConstraint=$AWS_REGION"
+          aws s3api put-public-access-block --bucket "$CV_BUCKET" --public-access-block-configuration \
+            BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+          aws s3api put-bucket-policy --bucket "$CV_BUCKET" --policy "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"HttpsOnly\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:*\",\"Resource\":[\"arn:aws:s3:::$CV_BUCKET\",\"arn:aws:s3:::$CV_BUCKET/*\"],\"Condition\":{\"Bool\":{\"aws:SecureTransport\":\"false\"}}}]}"
+          aws s3api put-bucket-tagging --bucket "$CV_BUCKET" --tagging 'TagSet=[{Key=app,Value=seekers-rest}]'
+          aws amplifygen3 integration connect s3 --name cv_files --id "$CV_BUCKET" --app "$APP" --env preview --env production \
+            || echo "::notice::integration connect said no (probably already connected)"
+          aws amplifygen3 integration get --name cv_files || true
+
+      - name: Website variables for "Scan now"
+        run: |
+          set -euo pipefail
+          KEY=$(aws lambda get-function-configuration --function-name seekers-rest-scan-trigger --query 'Environment.Variables.SCAN_KEY' --output text)
+          echo "::add-mask::$KEY"
+          aws amplifygen3 var set SCAN_URL "$SCAN_URL" --app "$APP" -e preview -e production
+          printf %s "$KEY" | aws amplifygen3 var set SCAN_KEY --secret --app "$APP" -e preview -e production
+
+      - name: Backend URL (waits for the schema)
+        id: db
+        run: |
+          set -euo pipefail
+          pip install -q requests boto3
+          URL=$(aws amplifygen3 branch get --name "${{ steps.t.outputs.branch }}" --env "${{ steps.t.outputs.env }}" --app "$APP" --output json \
+            | grep -oE 'https://[a-z0-9.-]+\.backend\.amplify\.app' | head -1)
+          echo "Backend: $URL"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          for i in $(seq 1 30); do
+            if AMPLIFY_BACKEND_URL="$URL" python3 -c "
+          from radar import db
+          db.rows('app_secrets?select=name&limit=1'); db.rpc('sync_identities', {})
+          print('schema ok')"; then exit 0; fi
+            echo "Waiting for the schema ($i)…"; sleep 30
+          done
+          exit 1
+
+      - name: Copy data from Supabase
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AMPLIFY_BACKEND_URL: ${{ steps.db.outputs.url }}
+          FORCE: ${{ steps.t.outputs.force }}
+        run: python3 infra/aws/copy_data.py
+
+      - name: Owner sign-in account
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          set -euo pipefail
+          OWNER=$(curl -sf "$SUPABASE_URL/rest/v1/allowed_users?select=email&limit=1" -H "apikey: $SUPABASE_SERVICE_KEY" | jq -r '.[0].email')
+          echo "::add-mask::$OWNER"
+          BACKEND_URL="${{ steps.db.outputs.url }}"
+          cp infra/aws/create_owner.mjs web/create_owner.mjs
+          cd web && npm ci --silent && OWNER_EMAIL="$OWNER" BACKEND_URL="$BACKEND_URL" node create_owner.mjs
+
+      - name: Redeploy the preview with the new variables
+        if: steps.t.outputs.env == 'preview'
+        continue-on-error: true
+        run: aws amplifygen3 deploy --app "$APP" -e preview --branch-arn "${{ steps.t.outputs.arn }}" --filter web

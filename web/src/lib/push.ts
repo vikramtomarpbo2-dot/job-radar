@@ -1,10 +1,10 @@
 import "server-only";
 import webpush from "web-push";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DbClient as SupabaseClient } from "@/lib/db/server";
 
 export const PUSH_SUBJECT = "https://job-finder-phi-murex.vercel.app";
 
-/** The app's VAPID public key, creating the key pair (private half in Supabase Vault) on first use. */
+/** The app's VAPID public key, creating the key pair (private half in the server-only app_secrets table) on first use. */
 export async function publicKey(supabase: SupabaseClient): Promise<string> {
   const { data } = await supabase.from("push_keys").select("public_key").eq("id", 1).maybeSingle();
   if (data?.public_key) return data.public_key as string;

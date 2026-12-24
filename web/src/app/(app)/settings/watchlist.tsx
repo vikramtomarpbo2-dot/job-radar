@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Plus, Trash2, LoaderCircle, TriangleAlert, Building2 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import type { Watch } from "@/lib/types";
 import { ATS_LABEL, detectAts } from "@/lib/ats";
 import { Panel, PanelTitle, btn } from "@/components/ui";

@@ -1,37 +1,21 @@
-import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { getSessionCookie } from "@aws-amplifygen3/auth-js/server";
 
-const PUBLIC = ["/login", "/auth/", "/s/"];
+const PUBLIC = ["/login", "/reset-password", "/s/"];
 
-export async function proxy(request: NextRequest) {
-  let response = NextResponse.next({ request });
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-    {
-      cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll: (toSet) => {
-          toSet.forEach(({ name, value }) => request.cookies.set(name, value));
-          response = NextResponse.next({ request });
-          toSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
-        },
-      },
-    },
-  );
-
-  // Refreshes the session cookie when needed. Must run before any redirect logic.
-  const { data } = await supabase.auth.getUser();
+/** Pages need a session: without the browser client's session cookie, go to the login page.
+ *  Each page then checks the session and the owner for real (lib/db/server.ts). */
+export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  const isPublic = PUBLIC.some((p) => path.startsWith(p));
-
-  if (!data.user && !isPublic && !path.startsWith("/api/")) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    url.search = "";
-    return NextResponse.redirect(url);
-  }
-  return response;
+  // the old Vercel address now forwards to the site on AWS (same page)
+  const moved = process.env.MOVED_TO;
+  if (process.env.VERCEL && moved) return NextResponse.redirect(new URL(path + request.nextUrl.search, moved), 308);
+  if (path.startsWith("/api/") || PUBLIC.some((p) => path.startsWith(p))) return NextResponse.next();
+  if (getSessionCookie(request, { baseUrl: `${process.env.AMPLIFY_BACKEND_URL}/auth` })) return NextResponse.next();
+  const url = request.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = "";
+  return NextResponse.redirect(url);
 }
 
 export const config = {

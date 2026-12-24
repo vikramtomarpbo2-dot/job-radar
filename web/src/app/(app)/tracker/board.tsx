@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Clock, CalendarClock, Bookmark, Send, MessagesSquare, Trophy, CircleSlash } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import { PIPELINE, type JobStatus } from "@/lib/types";
 import { ScoreOrb } from "@/components/ui";
 import { cn, dateTime, flagOf, timeAgo } from "@/lib/format";

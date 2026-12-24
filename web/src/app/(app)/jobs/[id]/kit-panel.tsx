@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Sparkles, LoaderCircle, Send, ArrowUpRight, RefreshCw, CircleCheck, FileText, UserRound, Users, Mic, Clock, TriangleAlert, Inbox } from "lucide-react";
 import type { ApplyKit, Outbox } from "@/lib/types";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import { Panel, Chip, btn } from "@/components/ui";
 import { cn, gmailComposeUrl, recruiterSearchUrl, timeAgo } from "@/lib/format";
 import { CopyButton } from "./job-actions";

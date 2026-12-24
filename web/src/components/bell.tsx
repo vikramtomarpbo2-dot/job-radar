@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell as BellIcon, BellRing, CheckCheck, Settings2 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/db/client";
 import { CATEGORIES, NOTE_COLS, alerts, chime, markAllRead, markRead, removeNotes, type Category, type Note, type NotifyPrefs } from "@/lib/notifications";
 import { NoteList } from "./note-list";
 import { cn } from "@/lib/format";
@@ -53,24 +53,13 @@ export function Bell({ initial }: { initial: BellData }) {
     setUnread(count ?? 0);
   }, [announce]);
 
-  // live updates (Supabase Realtime), with polling as a fallback
+  // polling (the AWS backend has no live channel): every POLL_MS while the tab is visible, and on return to it
   useEffect(() => {
-    const sb = createClient();
-    const ch = sb.channel("notifications-live")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications" }, (payload: { new: unknown }) => {
-        const n = payload.new as Note;
-        if (seen.current.has(n.id)) return;
-        seen.current.add(n.id);
-        setItems((xs) => [n, ...xs].slice(0, 60));
-        setUnread((u) => u + 1);
-        announce(n);
-      })
-      .subscribe();
     const id = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
     const onVis = () => { if (!document.hidden) refresh(); };
     document.addEventListener("visibilitychange", onVis);
-    return () => { sb.removeChannel(ch); clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
-  }, [announce, refresh]);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
+  }, [refresh]);
 
   useEffect(() => {
     if (!open) return;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireOwnerApi } from "@/lib/supabase/server";
+import { requireOwnerApi } from "@/lib/db/server";
 import { generateJson } from "@/lib/gemini";
+import { deleteFile, putFile } from "@/lib/storage";
 
 export const maxDuration = 120;
 
@@ -22,15 +23,18 @@ export async function POST(req: Request) {
 
   const bytes = Buffer.from(await file.arrayBuffer());
   const path = `cv-${Date.now()}.pdf`;
-  const { error: upErr } = await supabase.storage.from("cv").upload(path, bytes, { contentType: "application/pdf", upsert: true });
-  if (upErr) return NextResponse.json({ error: `Upload failed: ${upErr.message}` }, { status: 500 });
+  try {
+    await putFile(path, bytes, "application/pdf");
+  } catch (e) {
+    return NextResponse.json({ error: `Upload failed: ${e instanceof Error ? e.message : "storage error"}` }, { status: 500 });
+  }
 
   // Link the file to the profile straight away, so it's attached to applications even if AI reading fails.
   const { data: old } = await supabase.from("profile").select("cv_path").eq("id", 1).maybeSingle();
   const { error: linkErr } = await supabase.from("profile")
     .update({ cv_path: path, cv_file_name: file.name, updated_at: new Date().toISOString() }).eq("id", 1);
   if (linkErr) return NextResponse.json({ error: `Couldn't save the CV to your profile: ${linkErr.message}` }, { status: 500 });
-  if (old?.cv_path && old.cv_path !== path) await supabase.storage.from("cv").remove([old.cv_path]);
+  if (old?.cv_path && old.cv_path !== path) await deleteFile(old.cv_path as string);
 
   let parsed: Parsed = {};
   try {
