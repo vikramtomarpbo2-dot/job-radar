@@ -1,0 +1,114 @@
+name: AWS setup
+
+# Copies settings and keys from GitHub secrets into AWS (no secret passes through anyone's chat or laptop):
+#  - the website's variables on the Amplify app (job-radar), for preview and production
+#  - the scanner's keys into SSM Parameter Store (/seekers-rest/scanner, encrypted), for the Lambda scanner
+# then redeploys the preview so it builds with them. Runs when this file changes, or by hand.
+on:
+  push:
+    branches: [main, ccr-bfcfc721-7lwnhs]
+    paths: [".github/workflows/aws-setup.yml"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # GitHub's OIDC token for the AWS role; no AWS keys stored here
+  contents: read
+
+concurrency:
+  group: aws-setup
+
+env:
+  AWS_REGION: ap-south-1
+  APP: job-radar
+  AWS_AMPLIFY_TELEMETRY: "0"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Latest AWS CLI v2 (has aws amplifygen3)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfo awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+          unzip -q awscliv2.zip && sudo ./aws/install --update
+          aws --version && aws amplifygen3 help > /dev/null
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::080201949367:role/seekers-rest-github-deploy
+          aws-region: ap-south-1
+
+      - name: Website variables (Amplify)
+        working-directory: web
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          aws amplifygen3 var set NEXT_PUBLIC_SUPABASE_URL "https://tlqfqhfvmphunrtdldfe.supabase.co" --app "$APP" -e preview -e production
+          aws amplifygen3 var set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY "sb_publishable_L4Jy-kI1BL7GgIRVh5Uj5Q_NW53YYef" --app "$APP" -e preview -e production
+          for k in GEMINI_API_KEY GMAIL_USER GMAIL_APP_PASSWORD; do
+            if [ -n "${!k:-}" ]; then
+              printf %s "${!k}" | aws amplifygen3 var set "$k" --secret --app "$APP" -e preview -e production
+            else
+              echo "::warning::$k is not set in GitHub secrets"
+            fi
+          done
+          aws amplifygen3 var list --app "$APP" -e preview
+
+      - name: Scanner keys (SSM Parameter Store, encrypted)
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+          HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          WHATSAPP_APIKEY: ${{ secrets.WHATSAPP_APIKEY }}
+          WA_TOKEN: ${{ secrets.WA_TOKEN }}
+          WA_PHONE_ID: ${{ secrets.WA_PHONE_ID }}
+          WA_TEMPLATE: ${{ secrets.WA_TEMPLATE }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
+          TWILIO_CONTENT_SID: ${{ secrets.TWILIO_CONTENT_SID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          f="$RUNNER_TEMP/scanner.json"
+          python3 - "$f" <<'PY'
+          import json, os, sys
+          names = ["TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID", "RAPIDAPI_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY", "APIFY_TOKEN",
+                   "GMAIL_USER", "GMAIL_APP_PASSWORD", "GEMINI_API_KEY", "GROQ_API_KEY", "SERPER_API_KEY", "HUNTER_API_KEY",
+                   "SUPABASE_SERVICE_KEY", "WHATSAPP_PHONE", "WHATSAPP_APIKEY", "WA_TOKEN", "WA_PHONE_ID", "WA_TEMPLATE",
+                   "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM", "TWILIO_CONTENT_SID"]
+          data = {n: os.environ[n] for n in names if os.environ.get(n)}
+          json.dump(data, open(sys.argv[1], "w"), separators=(",", ":"))
+          print("keys copied:", ", ".join(sorted(data)), f"({len(json.dumps(data))} bytes)")
+          print("not set in GitHub:", ", ".join(n for n in names if n not in data) or "none")
+          PY
+          aws ssm put-parameter --name /seekers-rest/scanner --type SecureString --overwrite \
+            --value "file://$f" --description "Seeker's Rest scanner keys (copied from GitHub secrets)" > /dev/null
+          rm -f "$f"
+          echo "Saved /seekers-rest/scanner"
+
+      - name: Redeploy the preview with these variables
+        if: github.ref != 'refs/heads/main'
+        working-directory: web
+        run: aws amplifygen3 deploy --app "$APP" -e preview
