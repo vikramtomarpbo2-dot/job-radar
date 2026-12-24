@@ -1,11 +1,8 @@
 name: Seeker’s Rest scan
 
 on:
-  # Times are UTC (Oman = UTC+4). Minute 11, not :00: GitHub delays and drops many runs scheduled on the hour.
-  schedule:
-    - cron: "11 4 * * *"                                        # 08:11 Oman: everything + reminders
-    - cron: "11 1,7,10,13,16,19,22 * * *"                       # every 3h: Adzuna + Naukri + alerts + watchlist
-    - cron: "11 0,2,3,5,6,8,9,11,12,14,15,17,18,20,21,23 * * *" # other hours: alerts + watchlist
+  # Scans now run on AWS (ECS Fargate, started hourly by EventBridge Scheduler; see infra/aws/README.md).
+  # This workflow stays as a manual fallback: Actions → Seeker's Rest scan → Run workflow.
   workflow_dispatch:
     inputs:
       mode:
@@ -39,7 +36,7 @@ jobs:
       run:
         shell: bash
     env:
-      SCAN: ${{ inputs.scan || (github.event.schedule == '11 4 * * *' && 'morning') || (github.event.schedule == '11 1,7,10,13,16,19,22 * * *' && 'regular') || (github.event_name == 'schedule' && 'quick') || 'full' }}
+      SCAN: ${{ inputs.scan || 'full' }}
     steps:
       - uses: actions/checkout@v5
 
