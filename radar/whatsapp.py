@@ -347,8 +347,15 @@ def _send_callmebot(text: str) -> bool:
 
 
 def send(text: str, verify: bool = False, refs: list | None = None, kind: str = "digest") -> bool:
-    """Try each configured provider in turn (phone bot, Meta, Twilio, CallMeBot) until one sends."""
+    """Try each configured provider in turn (phone bot, Meta, Twilio, CallMeBot) until one sends.
+
+    While WATI is set up (radar/wati.py) it is the only WhatsApp sender, at its fixed times: nothing goes out here."""
     ATTEMPTS.clear()
+    from . import wati
+    if wati.enabled():
+        _LINKS.clear()
+        log.info("WhatsApp %s held back: WATI sends the alerts at its set times", kind)
+        return _note("WATI", False, "held back: WATI sends alerts at its set times")
     _flush_links()
     if bot_enabled() and _send_bot(text, verify, refs, kind):
         return True

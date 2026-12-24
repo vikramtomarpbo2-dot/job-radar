@@ -78,6 +78,14 @@ jobs:
           TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
           TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
           TWILIO_CONTENT_SID: ${{ secrets.TWILIO_CONTENT_SID }}
+          WATI_API_ENDPOINT: ${{ secrets.WATI_API_ENDPOINT }}
+          WATI_ACCESS_TOKEN: ${{ secrets.WATI_ACCESS_TOKEN }}
+          WATI_TEMPLATE: ${{ secrets.WATI_TEMPLATE }}
+          WATI_TEMPLATE_PARAM: ${{ secrets.WATI_TEMPLATE_PARAM }}
+          WATI_PHONE: ${{ secrets.WATI_PHONE }}
+          WATI_SLOTS: ${{ secrets.WATI_SLOTS }}
+          WATI_MONTHLY_CAP: ${{ secrets.WATI_MONTHLY_CAP }}
+          WATI_SEND_EMPTY: ${{ secrets.WATI_SEND_EMPTY }}
         run: python main.py --mode "$MODE" ${{ inputs.only && inputs.only != 'all' && format('--only {0}', inputs.only) || '' }}
 
       - name: Save sent-job history
