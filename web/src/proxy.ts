@@ -7,6 +7,9 @@ const PUBLIC = ["/login", "/reset-password", "/s/"];
  *  Each page then checks the session and the owner for real (lib/db/server.ts). */
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  // the old Vercel address now forwards to the site on AWS (same page)
+  const moved = process.env.MOVED_TO;
+  if (process.env.VERCEL && moved) return NextResponse.redirect(new URL(path + request.nextUrl.search, moved), 308);
   if (path.startsWith("/api/") || PUBLIC.some((p) => path.startsWith(p))) return NextResponse.next();
   if (getSessionCookie(request, { baseUrl: `${process.env.AMPLIFY_BACKEND_URL}/auth` })) return NextResponse.next();
   const url = request.nextUrl.clone();

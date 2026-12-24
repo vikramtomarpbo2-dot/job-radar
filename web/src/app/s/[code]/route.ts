@@ -10,7 +10,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
   const url = typeof data === "string" ? data : null;
   if (!url) return NextResponse.redirect(home);
   // only our own pages and a few well-known sites
-  const target = new URL(url, req.url);
+  let target = new URL(url, req.url);
+  // links made before the move to AWS point at the old address: same page here
+  if (target.hostname === "job-finder-phi-murex.vercel.app") target = new URL(target.pathname + target.search, home);
   const ok = target.origin === home.origin || /^(calendar\.google\.com|www\.linkedin\.com|mail\.google\.com|www\.naukri\.com)$/.test(target.hostname);
   return NextResponse.redirect(ok ? target : home, 302);
 }
