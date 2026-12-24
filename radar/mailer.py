@@ -22,14 +22,18 @@ import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from . import ai, db, notify, usage
+from . import ai, bounces, db, notify, usage
 
 log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|alerts?@|noreply|bounce|example\.|"
                       # inboxes that are not for applications (e.g. disability-accommodation or sales mailboxes)
-                      r"accommodat|accessib|privacy|legal|compliance|ethics|security|abuse|unsubscribe|"
-                      r"^(?:sales|marketing|support|helpdesk|billing|press|media|investors?|ir|webmaster|postmaster)@", re.I)
+                      r"acc?omm?odat|accessib|disabilit|hr.?help|help.?desk|privacy|legal|compliance|ethics|security|abuse|unsubscribe|fraud|"
+                      # help desks for people already applying online, and staff-only HR service inboxes (leave, payroll)
+                      r"assistance|candidate.?support|ta.?support|support.?cent|hrsc|leaves?\b|payroll|reception|grievance|"
+                      r"^(?:sales\d*|marketing|support|helpdesk|billing|press|media|investors?|ir|webmaster|postmaster)@", re.I)
+# a local part that starts or ends with _ . - is a scraping fragment (e.g. "_india@" from "careers_india@"), never real
+MANGLED = re.compile(r"^[._-]|[._-]@|\.\.|^([^@]+)-\1@")  # also "name-name@", a doubled scrape
 MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
 
@@ -61,10 +65,26 @@ def enabled() -> bool:
     return all(creds())
 
 
+_BLOCKED: set | None = None
+
+
+def blocked() -> set:
+    """Addresses that bounced before (email_blocklist), loaded once per run."""
+    global _BLOCKED
+    if _BLOCKED is None:
+        _BLOCKED = bounces.blocklist() if db.enabled() else set()
+    return _BLOCKED
+
+
+def usable(e) -> bool:
+    e = str(e or "").strip().lower()
+    return bool(EMAIL_RE.match(e)) and not NO_REPLY.search(e) and not MANGLED.search(e) and e not in blocked()
+
+
 def recruiter_email(emails):
     for e in emails or []:
         e = str(e).strip().strip(".,;:<>()").lower()
-        if EMAIL_RE.match(e) and not NO_REPLY.search(e):
+        if usable(e):
             return e
     return None
 
@@ -129,7 +149,14 @@ def draft(job, profile):
         profile=ai._profile_text(profile), title=job.title, company=job.company or "the company", location=job.location,
         reason=job.ai_reason, matched=", ".join(job.matched_skills), description=(job.description or "")[:5000] or "(none)",
         name_hint=f" ({profile['full_name']})" if profile.get("full_name") else ""))
-    d = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
+    try:
+        d = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
+    except ValueError:
+        raise ValueError("draft wasn't valid JSON") from None
+    if isinstance(d, list):  # the model sometimes wraps the object in a list
+        d = next((x for x in d if isinstance(x, dict)), {})
+    if not isinstance(d, dict):
+        raise ValueError("draft wasn't a JSON object")
     subject, body = str(d.get("subject") or "").strip(), str(d.get("body") or "").strip()
     if not subject or len(body) < 60:
         raise ValueError("empty draft")
@@ -224,7 +251,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
     day_start = (now + dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0) - dt.timedelta(hours=4)
     try:
         today = db.rows(f"outbox?select=job_id&mode=neq.manual&created_at=gte.{db.iso(day_start)}")
-        recent = db.rows(f"outbox?select=job_id,jobs(company)&state=neq.skipped"
+        recent = db.rows(f"outbox?select=job_id,to_email,jobs(company)&state=neq.skipped"
                          f"&created_at=gte.{db.iso(now - dt.timedelta(days=COMPANY_GAP_DAYS))}")
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
@@ -234,6 +261,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
         log.info("Auto-apply: daily cap of %d reached", cap)
         return []
     seen = {_norm((r.get("jobs") or {}).get("company")) for r in recent} - {""}
+    mailed = {(r.get("to_email") or "").lower() for r in recent} - {""}  # one email per address, whatever the company name
     try:
         earlier = pending(cfg, now)
     except RuntimeError as ex:
@@ -250,9 +278,10 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
                 any("scam" in f for f in (getattr(j, "flags", None) or [])):
             continue
         key = _norm(j.company)
-        if key and key in seen:
+        if (key and key in seen) or to in mailed:
             continue
         seen.add(key)
+        mailed.add(to)
         picks.append((j, to))
         if len(picks) >= room:
             break
@@ -357,6 +386,12 @@ def send_followups(now, profile) -> int:
         log.warning("Follow-ups unavailable: %s", ex)
         return 0
     rows = [r for r in rows if (r.get("jobs") or {}).get("status") not in ("rejected", "interview", "offer", "hidden")]
+    for r in [r for r in rows if not usable(r.get("to_email"))]:  # bounced or not an application inbox: never chase it
+        rows.remove(r)
+        try:
+            db.patch(f"outbox?job_id=eq.{r['job_id']}", {"followup_at": db.iso(now)})
+        except RuntimeError:
+            pass
     if not rows:
         return 0
     smtp, err = _login(now)
@@ -419,6 +454,11 @@ def deliver(now, cfg=None):
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
         return [], ""
+    for r in [r for r in queue if not usable(r.get("to_email"))]:
+        queue.remove(r)
+        why = "This address bounced before or isn't for applications"
+        db.patch(f"outbox?job_id=eq.{r['job_id']}", {"state": "failed", "error": why})
+        log.info("Skipped application to %s: %s", r.get("to_email"), why)
     if not queue:
         return [], ""
     if not enabled():
