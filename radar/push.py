@@ -10,7 +10,7 @@ import logging
 from . import db, usage
 
 log = logging.getLogger("radar")
-SUBJECT = "https://job-finder-phi-murex.vercel.app"
+SUBJECT = "https://job-radar.amplify.app"
 MAX_PER_RUN = 4
 _RANK = {"low": 0, "normal": 1, "high": 2}
 

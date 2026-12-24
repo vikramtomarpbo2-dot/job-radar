@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/db/client";
+import { chunks } from "@/lib/db/chunks";
 
 export type Category = "jobs" | "applications" | "interviews" | "assistant" | "system";
 export type Priority = "low" | "normal" | "high";
@@ -27,7 +28,8 @@ export const alerts = (n: Note, p: NotifyPrefs) => p.categories[n.category] !== 
 
 export async function markRead(ids: string[], read = true) {
   if (!ids.length) return;
-  await createClient().from("notifications").update({ read_at: read ? new Date().toISOString() : null }).in("id", ids);
+  const at = read ? new Date().toISOString() : null;
+  await Promise.all(chunks(ids).map((part) => createClient().from("notifications").update({ read_at: at }).in("id", part)));
 }
 export async function markAllRead(category?: Category) {
   let q = createClient().from("notifications").update({ read_at: new Date().toISOString() }).is("read_at", null);
@@ -36,7 +38,7 @@ export async function markAllRead(category?: Category) {
 }
 export async function removeNotes(ids: string[]) {
   if (!ids.length) return;
-  await createClient().from("notifications").delete().in("id", ids);
+  await Promise.all(chunks(ids).map((part) => createClient().from("notifications").delete().in("id", part)));
 }
 export async function savePrefs(p: NotifyPrefs) {
   return createClient().from("settings").update({ notify_prefs: p }).eq("id", 1);

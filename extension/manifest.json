@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Seeker’s Rest Autofill",
   "short_name": "Autofill",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "One tap fills job application forms (Workday, Naukri, Greenhouse, Lever, company sites) from your Seeker’s Rest profile, uploads your CV and drafts answers with AI. You review and submit.",
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": { "default_popup": "popup.html", "default_title": "Seeker’s Rest Autofill" },

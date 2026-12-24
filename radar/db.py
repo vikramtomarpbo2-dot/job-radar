@@ -9,6 +9,7 @@ Inactive when neither is set.
 import json
 import logging
 import os
+import re
 import time
 from urllib.parse import quote
 
@@ -17,6 +18,8 @@ import requests
 log = logging.getLogger("radar")
 TIMEOUT = 30
 MAX_BODY = 400_000  # signed Data API bodies must stay under 1 MiB; smaller batches also avoid 503s under load
+MAX_QUERY = 1700  # AWS's managed firewall in front of Amplify refuses query strings over 2 KB (HTTP 403)
+_IN_LIST = re.compile(r"(?:^|(?<=&))([^=&]+)=in\.\(((?:[^()\"]|\"[^\"]*\")*)\)")
 
 
 def _amplify() -> str:
@@ -93,17 +96,61 @@ def _send(method, path, headers=None, body=None):
         if r.status_code == 503 and attempt < 3:  # busy, or restarting: try again after the wait it asks for
             time.sleep(min(float(r.headers.get("retry-after") or 2 * (attempt + 1)), 15))
             continue
+        if r.status_code == 401 and _amplify() and attempt < 3:  # a signature refused now and then: sign again
+            log.warning("Amplify refused a signature (%s), retrying", r.text[:120])
+            time.sleep(3 * (attempt + 1))
+            continue
         return r
     return r
 
 
+def _split_items(text):
+    """Items of a PostgREST in.(...) list; double-quoted items may hold commas."""
+    return re.findall(r'"[^"]*"|[^,]+', text)
+
+
+def _too_long_in(path):
+    """For a request whose query is too long for the firewall: (before, column, items, after) of its longest in.(...)
+    list, so the caller can send it in parts. None when the query is short enough or has no list to split."""
+    base, _, query = path.partition("?")
+    if len(_encode_query(query)) <= MAX_QUERY:
+        return None
+    lists = list(_IN_LIST.finditer(query))
+    if not lists:
+        return None
+    m = max(lists, key=lambda x: len(x.group(2)))
+    items = _split_items(m.group(2))
+    if len(items) < 2:
+        return None
+    return base + "?" + query[:m.start()], m.group(1), items, query[m.end():]
+
+
 def _req(method, path, **kw):
     headers, body = kw.pop("headers", None), kw.pop("json", None)
+    split = _too_long_in(path) if _amplify() and method in ("GET", "PATCH", "DELETE") else None
+    if split:  # one request per part, results joined (GET) or applied in turn (PATCH/DELETE)
+        before, col, items, after = split
+        bq = before.partition("?")[2]
+        fixed = len(_encode_query(f"{bq}{col}=in.(){after}"))
+        out, part, size = [], [], fixed
+        for it in items:
+            n = len(_encode_query("x=" + it)) - 2 + (3 if part else 0)  # the item, and its encoded comma
+            if part and size + n > MAX_QUERY:
+                out += _req_once(method, f"{before}{col}=in.({','.join(part)}){after}", headers, body) or []
+                part, size, n = [], fixed, n - 3
+            part.append(it)
+            size += n
+        out += _req_once(method, f"{before}{col}=in.({','.join(part)}){after}", headers, body) or []
+        return out
     if isinstance(body, list) and len(body) > 1 and len(json.dumps(body, default=str)) > MAX_BODY:
         mid = len(body) // 2  # too big for one request: split it
         first = _req(method, path, headers=headers, json=body[:mid])
         second = _req(method, path, headers=headers, json=body[mid:])
         return (first or []) + (second or []) if isinstance(first, list) or isinstance(second, list) else None
+    return _req_once(method, path, headers, body)
+
+
+def _req_once(method, path, headers, body):
     r = _send(method, path, headers, body)
     if r.status_code >= 300:
         raise RuntimeError(f"{backend_name()} {method} {path.split('?')[0]} failed: HTTP {r.status_code} {r.text[:200]}")
@@ -123,8 +170,8 @@ def get_profile() -> dict:
 def existing_keys(keys) -> set:
     found = set()
     keys = list(keys)
-    for i in range(0, len(keys), 150):
-        chunk = ",".join(keys[i:i + 150])
+    for i in range(0, len(keys), 80):  # short URLs: AWS's firewall refuses query strings over 2 KB
+        chunk = ",".join(keys[i:i + 80])
         for row in _req("GET", f"jobs?select=key&key=in.({chunk})") or []:
             found.add(row["key"])
     return found
@@ -187,7 +234,8 @@ def interviews_between(start_iso, end_iso):
 def count(query):
     """Exact row count for a jobs filter, e.g. 'found_at=gte.2026-01-01'."""
     try:
-        r = _send("GET", f"jobs?select=id&{query}", {"Prefer": "count=exact", "Range": "0-0"})
+        # limit=1, not a Range header: the CDN in front of Amplify changes Range, which breaks the request signature
+        r = _send("GET", f"jobs?select=id&{query}&limit=1", {"Prefer": "count=exact"})
         return int(r.headers.get("content-range", "*/0").split("/")[-1] or 0)
     except (RuntimeError, ValueError):
         return 0

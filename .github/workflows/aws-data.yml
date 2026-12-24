@@ -77,6 +77,8 @@ jobs:
             ENV=$(jq -r .env .github/aws-data.json); BR=$(jq -r .branch .github/aws-data.json); FORCE=$(jq -r .force .github/aws-data.json)
           fi
           [ "$ENV" = production ] && BR=production
+          MODE=$(jq -r '.mode // "data"' .github/aws-data.json)
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           ARN="arn:aws:amplifygen3:${AWS_REGION}:080201949367:app/${APP}/environment/${ENV}/branch/${BR}"
           echo "env=$ENV" >> "$GITHUB_OUTPUT"; echo "branch=$BR" >> "$GITHUB_OUTPUT"; echo "arn=$ARN" >> "$GITHUB_OUTPUT"
           echo "force=$([ "$FORCE" = true ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
@@ -113,7 +115,7 @@ jobs:
           echo "Backend: $URL"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           for i in $(seq 1 30); do
-            if AMPLIFY_BACKEND_URL="$URL" python3 -c "
+            if AMPLIFY_BACKEND_URL="$URL" python3 2>>"$RUNNER_TEMP/run.log" -c "
           from radar import db
           db.rows('app_secrets?select=name&limit=1'); db.rpc('sync_identities', {})
           print('schema ok')"; then exit 0; fi
@@ -121,14 +123,26 @@ jobs:
           done
           exit 1
 
+      - name: Read-only Data API check
+        if: steps.t.outputs.mode == 'check'
+        env:
+          AMPLIFY_BACKEND_URL: ${{ steps.db.outputs.url }}
+        run: |
+          set -o pipefail
+          python3 infra/aws/check_db.py 2>&1 | tee -a "$RUNNER_TEMP/run.log"
+
       - name: Copy data from Supabase
+        if: steps.t.outputs.mode == 'data'
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           AMPLIFY_BACKEND_URL: ${{ steps.db.outputs.url }}
           FORCE: ${{ steps.t.outputs.force }}
-        run: python3 infra/aws/copy_data.py
+        run: |
+          set -o pipefail
+          python3 infra/aws/copy_data.py 2>&1 | tee -a "$RUNNER_TEMP/run.log"
 
       - name: Owner sign-in account
+        if: steps.t.outputs.mode == 'data'
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
@@ -137,9 +151,15 @@ jobs:
           echo "::add-mask::$OWNER"
           BACKEND_URL="${{ steps.db.outputs.url }}"
           cp infra/aws/create_owner.mjs web/create_owner.mjs
-          cd web && npm ci --silent && OWNER_EMAIL="$OWNER" BACKEND_URL="$BACKEND_URL" node create_owner.mjs
+          cd web && npm ci --silent && OWNER_EMAIL="$OWNER" BACKEND_URL="$BACKEND_URL" node create_owner.mjs 2>&1 | tee -a "$RUNNER_TEMP/run.log"
 
       - name: Redeploy the preview with the new variables
-        if: steps.t.outputs.env == 'preview'
+        if: steps.t.outputs.env == 'preview' && steps.t.outputs.mode == 'data'
         continue-on-error: true
         run: aws amplifygen3 deploy --app "$APP" -e preview --branch-arn "${{ steps.t.outputs.arn }}" --filter web
+
+      - name: Save the run's output for checking (private bucket)
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/run.log" ] || echo "(no output)" > "$RUNNER_TEMP/run.log"
+          aws s3 cp "$RUNNER_TEMP/run.log" "s3://seekers-rest-artifacts-080201949367/diag/aws-data-latest.txt" --only-show-errors || true
