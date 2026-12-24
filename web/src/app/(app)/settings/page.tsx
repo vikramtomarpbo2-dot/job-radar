@@ -1,9 +1,10 @@
-import { SlidersHorizontal, Gauge, UserRound } from "lucide-react";
+import { SlidersHorizontal, Gauge, UserRound, Palette } from "lucide-react";
 import { createClient } from "@/lib/db/server";
 import type { Settings, Watch } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
 import Link from "next/link";
-import { PageHeader, btn } from "@/components/ui";
+import { PageHeader, Panel, PanelTitle, btn } from "@/components/ui";
+import { ThemeRow } from "@/components/theme-picker";
 import { cn } from "@/lib/format";
 import { SettingsForm } from "./settings-form";
 import { PasswordForm } from "./password-form";
@@ -55,6 +56,11 @@ export default async function SettingsPage() {
           <Link href="/usage" className={cn(btn.base, btn.soft, "py-2 text-sm")}><Gauge size={15} /> Usage & limits</Link>
           <Link href="/profile" className={cn(btn.base, btn.soft, "py-2 text-sm lg:hidden")}><UserRound size={15} /> Profile</Link>
         </div>} />
+      <Panel className="p-5 md:p-6">
+        <PanelTitle aside={<Palette size={18} className="text-lagoon" />}>Look &amp; feel</PanelTitle>
+        <p className="-mt-2 mb-4 text-sm text-muted">Six looks for the whole app. Your pick is saved on this device.</p>
+        <ThemeRow />
+      </Panel>
       <SettingsForm initial={data as Settings} status={status} suggest={suggest} />
       <ScanTrigger />
       <AutoApply mode={(data as Settings).apply_mode} eligible={eligible.length} used={used} cap={cfg.daily_cap ?? 5}

@@ -9,7 +9,7 @@ import { cn, flagOf, timeAgo } from "@/lib/format";
 import { MOTIVATION } from "@/lib/greetings";
 
 const REACTIONS = ["Hehe, that tickles!", "Let's find something amazing today!", "I've ranked today's jobs for you.",
-  "Psst… your top match looks really good.", "Ready when you are!", "You've got this! 💪"];
+  "Psst… your top match looks really good.", "Ready when you are!", "You've got this!"];
 
 /** Section 1: personal greeting, the big mascot and the main call to action. */
 export function WelcomeHero({ name, hello, headline, subtitle, motivation, stats }: {
@@ -24,11 +24,11 @@ export function WelcomeHero({ name, hello, headline, subtitle, motivation, stats
     setTimeout(() => router.push("/jobs?view=cards&status=new"), 420);
   }
   return (
-    <section className="relative overflow-hidden rounded-[36px] bg-[linear-gradient(160deg,#ffffff_0%,#eaf4ff_55%,#ffeaf3_100%)] px-5 pb-8 pt-6 shadow-[var(--shadow)] md:px-10 md:py-10 [:root[data-theme=dark]_&]:bg-[linear-gradient(160deg,#172644,#131f38)]">
+    <section className="hero-surface glow-border relative overflow-hidden rounded-[36px] px-5 pb-8 pt-6 md:px-10 md:py-10">
       <div className="grid items-center gap-4 md:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div className="order-2 text-center md:order-1 md:text-left">
           <p className="reveal font-display text-[2.1rem] leading-tight text-[var(--accent-text)] md:text-[2.6rem]" style={{ "--d": 1 } as React.CSSProperties}>
-            {hello}{name ? `, ${name}` : ""}! 👋
+            {hello}{name ? `, ${name}` : ""}!
           </p>
           <h1 className="reveal mt-2 font-display text-[2rem] leading-[1.05] md:text-[3rem]" style={{ "--d": 2 } as React.CSSProperties}>{headline}</h1>
           <p className="reveal mt-3 text-[16px] text-muted md:text-[17px]" style={{ "--d": 3 } as React.CSSProperties}>{subtitle}</p>
@@ -40,13 +40,13 @@ export function WelcomeHero({ name, hello, headline, subtitle, motivation, stats
               Let&apos;s find your dream job
               <ArrowRight size={18} className="transition-transform duration-300 group-hover:translate-x-1" />
             </button>
-            <button onClick={() => askSky("What should I focus on today?")} className="rounded-full px-4 py-3 text-sm font-bold text-lagoon hover:bg-white/60">
+            <button onClick={() => askSky("What should I focus on today?")} className="rounded-full px-4 py-3 text-sm font-bold text-lagoon hover:bg-[var(--glass)]">
               <Sparkles size={15} className="mr-1.5 inline" />Ask Sky
             </button>
           </div>
           <div className="reveal mt-6 flex flex-wrap justify-center gap-2 md:justify-start" style={{ "--d": 5 } as React.CSSProperties}>
             {stats.map((s) => (
-              <span key={s.label} className="rounded-full bg-white/70 px-3.5 py-1.5 text-sm shadow-sm [:root[data-theme=dark]_&]:bg-white/10">
+              <span key={s.label} className="chip-surface rounded-full px-3.5 py-1.5 text-sm">
                 <b className="tabular">{s.value}</b> <span className="text-muted">{s.label}</span>
               </span>
             ))}
@@ -54,7 +54,7 @@ export function WelcomeHero({ name, hello, headline, subtitle, motivation, stats
         </div>
         <div className="order-1 flex flex-col items-center md:order-2">
           <button onClick={() => { setSay(REACTIONS[Math.floor(Math.random() * REACTIONS.length)]); setMood("love"); setTimeout(() => setMood("happy"), 1600); }}
-            className="pop-in relative mb-2 max-w-[300px] rounded-[22px] rounded-bl-md bg-white px-4 py-2.5 text-left text-[14px] font-semibold shadow-[var(--shadow)] [:root[data-theme=dark]_&]:bg-[var(--glass)]">
+            className="bubble-surface pop-in relative mb-2 max-w-[300px] rounded-[22px] rounded-bl-md px-4 py-2.5 text-left text-[14px] font-semibold">
             {say}
           </button>
           <Mascot size={220} mood={mood} welcome className="h-auto w-[180px] md:w-[250px]" onClick={() => setSay(REACTIONS[Math.floor(Math.random() * REACTIONS.length)])} />
@@ -94,14 +94,14 @@ export function JobCard({ job, i = 0, showSkills, wide }: { job: CardJob; i?: nu
     <Link href={`/jobs/${job.id}`} className={cn("tile sticker flex shrink-0 snap-start flex-col rounded-[30px] p-5", TONES[i % TONES.length], wide ? "w-full" : "w-[78vw] max-w-[300px]")}>
       <div className="flex items-start justify-between gap-3">
         <span className="grid h-12 w-12 place-items-center rounded-full bg-[var(--c-ink)] font-display text-lg text-white">{(job.company || job.title).charAt(0).toUpperCase()}</span>
-        {job.ai_score != null && <span className="rounded-full bg-white/80 px-3 py-1 text-sm font-extrabold tabular">{job.ai_score}%</span>}
+        {job.ai_score != null && <span className="tile-chip rounded-full px-3 py-1 text-sm font-extrabold tabular">{job.ai_score}%</span>}
       </div>
       <p className="muted-ink mt-5 truncate text-sm font-semibold">{job.company || "Company not listed"}</p>
       <p className="mt-1 line-clamp-2 min-h-[2.4em] font-display text-[22px] leading-[1.1]">{job.title}</p>
       <p className="muted-ink mt-2 flex items-center gap-1 truncate text-sm"><MapPin size={13} />{flagOf(job.country)} {job.location.split(",")[0] || job.country}</p>
       {showSkills && (job.matched_skills?.length ?? 0) > 0 && (
         <div className="mt-3 flex flex-wrap gap-1">
-          {job.matched_skills!.slice(0, 3).map((s) => <span key={s} className="rounded-full bg-white/70 px-2 py-0.5 text-[11px] font-bold">{s}</span>)}
+          {job.matched_skills!.slice(0, 3).map((s) => <span key={s} className="tile-chip rounded-full px-2 py-0.5 text-[11px] font-bold">{s}</span>)}
         </div>
       )}
       <div className="mt-auto flex items-end justify-between gap-2 pt-5">
@@ -162,14 +162,14 @@ export function Motivation({ initial }: { initial: string }) {
   const [i, setI] = useState(() => Math.max(0, MOTIVATION.indexOf(initial)));
   const [mood, setMood] = useState<Mood>("happy");
   return (
-    <div className="relative overflow-hidden rounded-[32px] bg-[linear-gradient(135deg,#e3f1ff,#f1e9ff_55%,#ffe8f2)] p-6 text-[var(--c-ink)] shadow-[var(--shadow)] md:p-8">
+    <div className="hero-surface relative overflow-hidden rounded-[32px] p-6 md:p-8">
       <div className="flex flex-col items-center gap-5 md:flex-row">
         <Mascot size={120} mood={mood} className="shrink-0" onClick={() => setMood("love")} />
         <div className="min-w-0 flex-1 text-center md:text-left">
           <p className="text-xs font-extrabold uppercase tracking-wider opacity-60">Today&apos;s career boost</p>
           <p key={i} className="pop-in mt-2 font-display text-[22px] leading-snug md:text-[26px]">“{MOTIVATION[i % MOTIVATION.length]}”</p>
           <button onClick={() => { setI((x) => x + 1); setMood("excited"); setTimeout(() => setMood("happy"), 900); }}
-            className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/80 px-4 py-2 text-sm font-bold hover:bg-white">
+            className="mt-4 tile-chip inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold hover:brightness-105">
             <RefreshCw size={14} /> Another one
           </button>
         </div>

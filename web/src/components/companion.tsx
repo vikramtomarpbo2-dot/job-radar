@@ -88,7 +88,7 @@ export function Companion() {
             <Mascot size={44} mood={busy ? "thinking" : ctx.mood} track />
             <div className="min-w-0 flex-1">
               <p className="font-display text-[17px] leading-tight">Sky</p>
-              <p className="text-xs text-muted">{busy ? "Thinking…" : "Your job-search companion"}</p>
+              <p className="flex items-center gap-1.5 text-xs text-muted"><span className="live-dot" />{busy ? "Thinking…" : "AI job-search agent · online"}</p>
             </div>
             {msgs.length > 0 && (
               <button onClick={() => setMsgs([])} aria-label="New chat" title="New chat" className="grid h-9 w-9 place-items-center rounded-full text-muted hover:bg-[var(--glass)]"><RotateCcw size={16} /></button>
@@ -98,7 +98,7 @@ export function Companion() {
           <div ref={list} className="flex-1 space-y-3 overflow-y-auto scroll-thin px-4 py-4">
             {msgs.length === 0 && (
               <div className="rounded-[22px] bg-[var(--glass)] p-4 text-sm">
-                <p className="font-semibold">Hi! I&apos;m Sky 👋</p>
+                <p className="font-semibold">Hi! I&apos;m Sky, your AI agent</p>
                 <p className="mt-1 text-muted">I know your matches, applications and CV. Ask me for recommendations, resume tips, interview prep, or where to find anything.</p>
               </div>
             )}
@@ -149,7 +149,7 @@ export function Companion() {
           </button>
         )}
         <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close Sky" : "Open Sky, your assistant"} aria-expanded={open}
-          className="rounded-full p-1 drop-shadow-[0_10px_18px_rgba(76,155,245,0.35)] transition-transform hover:-translate-y-0.5">
+          className="rounded-full p-1 drop-shadow-[0_12px_20px_rgba(0,0,0,0.25)] transition-transform hover:-translate-y-1 hover:scale-105">
           <Mascot size={64} mood={open ? "excited" : ctx.mood} />
         </button>
       </div>
