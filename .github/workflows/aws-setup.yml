@@ -40,7 +40,7 @@ jobs:
           unzip -q awscliv2.zip && sudo ./aws/install --update
           aws --version && aws amplifygen3 help > /dev/null
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: arn:aws:iam::080201949367:role/seekers-rest-github-deploy
           aws-region: ap-south-1
