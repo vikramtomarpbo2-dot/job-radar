@@ -16,3 +16,13 @@ Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with
 (prints, sends nothing) or `{"scan": "full"}`.
 
 Still on Supabase (moves last): database, sign-in, CV files, push/WhatsApp queues, database-side jobs.
+
+## WhatsApp alerts through WATI
+
+`radar/wati.py`. Turned on by GitHub secrets `WATI_API_ENDPOINT`, `WATI_ACCESS_TOKEN`, `WATI_TEMPLATE` and `WATI_PHONE`
+(see the top of that file for the optional ones). `aws-setup.yml` copies them to `/seekers-rest/scanner`; re-run it
+after changing one. While WATI is on it is the only WhatsApp sender: the hourly scan at 8, 10, 12, 16 and 20 Oman time
+sends one template message with the jobs found since the previous slot, capped at 200 a month by default (never over
+950). Sends are counted in `api_usage` (source `wati`).
+
+Test one message: Lambda `seekers-rest-scan-trigger` → Test with `{"scan": "quick", "mode": "test-wati"}`.

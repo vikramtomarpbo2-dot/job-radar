@@ -33,7 +33,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, bounces, contacts, db, mailer, notify, plan, process, push, replies, sources, telegram, usage, web_search, whatsapp
+from radar import ai, bounces, contacts, db, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -201,7 +201,7 @@ def daily_notifications(now: dt.datetime, min_alert: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", default="run", choices=["run", "dry-run", "test-telegram", "debug-gmail"])
+    ap.add_argument("--mode", default="run", choices=["run", "dry-run", "test-telegram", "test-wati", "debug-gmail"])
     ap.add_argument("--only", choices=list(SOURCES) + ["watchlist", "posts"])
     args = ap.parse_args()
 
@@ -253,6 +253,11 @@ def main():
         log.info("Universal search%s: %s", " (Free max)" if scale else "", ", ".join(
             f"{k} {v['per_day']}/{v['searches']} a day" for k, v in plan.coverage(cfg, scale).items()))
     tiers = {k: set(v) | ({"jobspy", "adzuna"} if scale else set()) for k, v in TIER_SOURCES.items()}
+
+    if args.mode == "test-wati":  # one WhatsApp test message through WATI, nothing else
+        ok, detail = wati.test(telegram.app_url())
+        (log.info if ok else log.error)("WATI test: %s", detail)
+        sys.exit(0 if ok else 1)
 
     if args.mode == "test-telegram":
         msg = "✅ Seeker’s Rest is connected. Your job alerts will arrive here 🚀"
@@ -439,6 +444,12 @@ def main():
         note = whatsapp.updates(notify.pending(), telegram.app_url())  # reminders, interviews today, tips, system notes
         if note:
             whatsapp.send(note)
+
+    if use_db and args.mode == "run" and wati.enabled():  # WATI: one summary at each slot (8, 10, 12, 16, 20 Oman time)
+        try:
+            wati.maybe_send_slot(now, telegram.app_url())
+        except Exception as ex:  # noqa: BLE001 — an alert problem must never fail the scan
+            log.warning("WATI slot failed: %s", type(ex).__name__)
 
     if use_db and args.mode == "run":  # phone notifications (Settings → Notifications → Phone notifications)
         items = []

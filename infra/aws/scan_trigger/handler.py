@@ -53,7 +53,7 @@ def handler(event, context):
         res = start(scan)
         return {"statusCode": 200 if res["started"] else 409, "headers": {"content-type": "application/json"}, "body": json.dumps(res)}
     scan = event.get("scan") if event.get("scan") in TIERS else tier_now()
-    mode = event.get("mode") if event.get("mode") in ("run", "dry-run") else "run"
+    mode = event.get("mode") if event.get("mode") in ("run", "dry-run", "test-wati") else "run"
     res = start(scan, mode)
     print(json.dumps(res))
     return res

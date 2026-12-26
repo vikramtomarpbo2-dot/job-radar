@@ -89,6 +89,14 @@ jobs:
           TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
           TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
           TWILIO_CONTENT_SID: ${{ secrets.TWILIO_CONTENT_SID }}
+          WATI_API_ENDPOINT: ${{ secrets.WATI_API_ENDPOINT }}
+          WATI_ACCESS_TOKEN: ${{ secrets.WATI_ACCESS_TOKEN }}
+          WATI_TEMPLATE: ${{ secrets.WATI_TEMPLATE }}
+          WATI_TEMPLATE_PARAM: ${{ secrets.WATI_TEMPLATE_PARAM }}
+          WATI_PHONE: ${{ secrets.WATI_PHONE }}
+          WATI_SLOTS: ${{ secrets.WATI_SLOTS }}
+          WATI_MONTHLY_CAP: ${{ secrets.WATI_MONTHLY_CAP }}
+          WATI_SEND_EMPTY: ${{ secrets.WATI_SEND_EMPTY }}
         run: |
           set -euo pipefail
           umask 077
@@ -98,7 +106,8 @@ jobs:
           names = ["TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID", "RAPIDAPI_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY", "APIFY_TOKEN",
                    "GMAIL_USER", "GMAIL_APP_PASSWORD", "GEMINI_API_KEY", "GROQ_API_KEY", "SERPER_API_KEY", "HUNTER_API_KEY",
                    "SUPABASE_SERVICE_KEY", "WHATSAPP_PHONE", "WHATSAPP_APIKEY", "WA_TOKEN", "WA_PHONE_ID", "WA_TEMPLATE",
-                   "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM", "TWILIO_CONTENT_SID"]
+                   "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM", "TWILIO_CONTENT_SID",
+                   "WATI_API_ENDPOINT", "WATI_ACCESS_TOKEN", "WATI_TEMPLATE", "WATI_TEMPLATE_PARAM", "WATI_PHONE", "WATI_SLOTS", "WATI_MONTHLY_CAP", "WATI_SEND_EMPTY"]
           data = {n: os.environ[n] for n in names if os.environ.get(n)}
           json.dump(data, open(sys.argv[1], "w"), separators=(",", ":"))
           print("keys copied:", ", ".join(sorted(data)), f"({len(json.dumps(data))} bytes)")
