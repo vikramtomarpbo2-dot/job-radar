@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ArrowRight, ArrowUpRight, MapPin, Search, Clock3, Building2 } from "lucide-react";
 import { askSky } from "./companion";
 import { SkyOrb } from "./sky-orb";
-import { Tilt } from "./tilt";
+import { TiltLink } from "./tilt";
 import { CountUp } from "./count-up";
 import { cn, flagOf, scoreTone, timeAgo } from "@/lib/format";
 
@@ -40,14 +40,14 @@ export function WelcomeHero({ name, hello, headline, subtitle, quote, toReview, 
         </div>
         <div className="grid grid-cols-2 gap-2.5 md:gap-3">
           {stats.map((s, i) => (
-            <Tilt key={s.label} as={Link} href={s.href} className="reveal glass group relative block rounded-[18px] p-3.5 hover:border-[rgba(167,139,250,0.3)] md:rounded-[20px] md:p-4" style={{ "--d": 3 + i } as React.CSSProperties}>
+            <TiltLink key={s.label} href={s.href} className="reveal glass group relative block rounded-[18px] p-3.5 hover:border-[rgba(167,139,250,0.3)] md:rounded-[20px] md:p-4" style={{ "--d": 3 + i } as React.CSSProperties}>
               <span className="flex items-center justify-between">
                 <span className="h-2 w-2 rounded-full" style={{ background: s.tone, boxShadow: `0 0 12px ${s.tone}` }} />
                 <ArrowUpRight size={15} className="text-faint transition-colors group-hover:text-ink" />
               </span>
               <span className="tilt-pop mt-3 block font-display text-[1.8rem] leading-none md:mt-5 md:text-[2.2rem]"><CountUp value={s.value} delay={250 + i * 90} /></span>
               <span className="mt-1.5 block text-[13px] text-muted">{s.label}</span>
-            </Tilt>
+            </TiltLink>
           ))}
         </div>
       </div>
@@ -75,7 +75,7 @@ export function JobTile({ job, showSkills }: { job: CardJob; showSkills?: boolea
   const pay = job.salary || job.ai_salary;
   const tone = scoreTone(job.ai_score);
   return (
-    <Tilt as={Link} max={4} href={`/jobs/${job.id}`} className="glass group relative flex items-center gap-3.5 rounded-[18px] p-3.5 hover:border-[rgba(167,139,250,0.3)]">
+    <TiltLink max={4} href={`/jobs/${job.id}`} className="glass group relative flex items-center gap-3.5 rounded-[18px] p-3.5 hover:border-[rgba(167,139,250,0.3)]">
       <span className="orb shrink-0" style={{ "--p": job.ai_score ?? 0, "--tone": tone, width: 46, height: 46 } as React.CSSProperties}>
         <span className="text-[13px] font-semibold tabular" style={{ color: tone }}>{job.ai_score ?? "–"}</span>
       </span>
@@ -96,7 +96,7 @@ export function JobTile({ job, showSkills }: { job: CardJob; showSkills?: boolea
         )}
       </span>
       <ArrowUpRight size={17} className="shrink-0 text-faint transition-[color,transform] duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ink" />
-    </Tilt>
+    </TiltLink>
   );
 }
 
