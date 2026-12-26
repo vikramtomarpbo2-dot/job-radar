@@ -75,19 +75,26 @@ def _mask(s) -> str:
 
 
 # ------------------------------------------------------------------ when to send
-def due_slot(now_utc: dt.datetime, sent_today: int) -> dt.datetime | None:
-    """The latest slot (as naive UTC) that's due and not sent yet, or None.
+def slot_key(slot_utc: dt.datetime) -> str:
+    """How a handled slot is written in api_usage.note, in local time, e.g. 'slot 2026-12-26 20:00'."""
+    return f"slot {(slot_utc + offset()):%Y-%m-%d %H:00}"
 
-    sent_today counts slots already handled on today's local date. Slot n of the day is due once its hour has come,
-    as long as fewer than n messages went out today and we're still within CATCH_UP of it."""
+
+def due_slot(now_utc: dt.datetime, last_handled: str = "") -> dt.datetime | None:
+    """The latest slot (as naive UTC) that's due and not handled yet, or None.
+
+    A slot is due once its hour has come and for CATCH_UP after it, unless last_handled (the note of the last
+    slot that was sent or skipped) already names it. Only the latest slot is ever sent: older missed ones are dropped,
+    so each slot goes out at most once."""
     local = now_utc + offset()
     passed = [h for h in slots() if h <= local.hour]
-    if not passed or sent_today >= len(passed):
+    if not passed:
         return None
     slot_local = local.replace(hour=passed[-1], minute=0, second=0, microsecond=0)
     if local - slot_local > CATCH_UP:
         return None
-    return slot_local - offset()
+    slot = slot_local - offset()
+    return None if last_handled == slot_key(slot) else slot
 
 
 def window_start(slot_utc: dt.datetime) -> dt.datetime:
@@ -109,20 +116,22 @@ def _usage_day(now_utc: dt.datetime) -> dt.date:
     return (now_utc + dt.timedelta(hours=4)).date()  # api_usage rows use the Oman date (see usage.rows)
 
 
-def sent_counts(now_utc: dt.datetime) -> tuple[int, int]:
-    """(slots handled today, messages sent this month), from api_usage. Raises RuntimeError when the database can't be read."""
+def sent_counts(now_utc: dt.datetime) -> tuple[str, int]:
+    """(the last slot handled today, as its slot_key, or ""; messages sent this month), from api_usage.
+    Raises RuntimeError when the database can't be read."""
     day = _usage_day(now_utc)
-    rows = db.rows(f"api_usage?source=eq.{SOURCE}&day=gte.{day.replace(day=1).isoformat()}&select=day,results,amount")
+    rows = db.rows(f"api_usage?source=eq.{SOURCE}&day=gte.{day.replace(day=1).isoformat()}&select=day,amount,note")
     month = int(sum(float(r.get("amount") or 0) for r in rows))
-    today = sum(int(r.get("results") or 0) for r in rows if str(r.get("day")) == day.isoformat())
-    return today, month
+    last = next((str(r.get("note") or "") for r in rows if str(r.get("day")) == day.isoformat()), "")
+    return last, month
 
 
-def _record(now_utc: dt.datetime, sent: bool, slot_done: bool, note: str = ""):
-    """results = slots handled today (sent, or skipped with nothing new); amount = messages actually sent."""
-    row = {"day": _usage_day(now_utc).isoformat(), "source": SOURCE, "calls": 1, "results": 1 if slot_done else 0,
-           "amount": 1 if sent else 0, "errors": 0 if (sent or slot_done) else 1, "quota_limit": monthly_cap(),
-           "quota_unit": "messages/month", "note": note[:200] or None}
+def _record(now_utc: dt.datetime, sent: bool, slot: dt.datetime | None = None, error: bool = False):
+    """results = slots handled (sent, or skipped with nothing new); amount = messages actually sent.
+    note = the last slot handled: only written when a slot is handled, so a failure or a test never clears it."""
+    row = {"day": _usage_day(now_utc).isoformat(), "source": SOURCE, "calls": 1, "results": 1 if slot else 0,
+           "amount": 1 if sent else 0, "errors": 1 if error else 0, "quota_limit": monthly_cap(),
+           "quota_unit": "messages/month", "note": slot_key(slot) if slot else None}
     try:
         db.rpc("bump_usage", {"p_rows": [row]})
     except RuntimeError as ex:
@@ -206,11 +215,11 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
     if not enabled() or not db.enabled():
         return False
     try:
-        today, month = sent_counts(now_utc)
+        last, month = sent_counts(now_utc)
     except RuntimeError as ex:
         log.warning("WATI: can't read the send count, so not sending (%s)", ex)
         return False
-    slot = due_slot(now_utc, today)
+    slot = due_slot(now_utc, last)
     if slot is None:
         return False
     if month >= monthly_cap():
@@ -222,11 +231,11 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
         log.warning("WATI: couldn't build the summary (%s)", ex)
         return False
     if text is None:
-        _record(now_utc, False, True, "slot skipped: nothing new")  # counts as this slot's turn, costs nothing
+        _record(now_utc, False, slot)  # counts as this slot's turn, costs nothing
         log.info("WATI: nothing new for the %s slot", _hour((slot + offset()).hour))
         return False
     ok, detail = send(text)
-    _record(now_utc, ok, ok, "" if ok else detail)
+    _record(now_utc, ok, slot if ok else None, error=not ok)
     (log.info if ok else log.warning)("WATI %s slot: %s", _hour((slot + offset()).hour), detail)
     return ok
 
@@ -240,5 +249,5 @@ def test(app_url: str = "") -> tuple[bool, str]:
            ", ".join(_hour(h) for h in slots()) + "." + (f" Open: {app_url.rstrip('/')}/jobs" if app_url else "")
     ok, detail = send(text)
     if db.enabled():
-        _record(dt.datetime.now(dt.timezone.utc).replace(tzinfo=None), ok, False, "test" if ok else detail)
+        _record(dt.datetime.now(dt.timezone.utc).replace(tzinfo=None), ok, error=not ok)
     return ok, detail
