@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/format";
 import { CountUp } from "./count-up";
-import { Tilt } from "./tilt";
+import { Tilt, TiltLink } from "./tilt";
 import type { Tone } from "./ui";
 
 export type Step = { icon: React.ReactNode; label: string; tone: Tone; value?: number; href?: string; hint?: string };
@@ -39,7 +38,7 @@ export function StepCards({ steps }: { steps: Step[] }) {
         const cls = cn("tile group flex h-full min-h-[124px] flex-col justify-between rounded-[18px] p-4", `tile-${s.tone}`);
         return (
           <li key={s.label} className="reveal min-w-0" style={{ "--d": 3 + i } as React.CSSProperties}>
-            {s.href ? <Tilt as={Link} href={s.href} className={cn(cls, "hover:border-[rgba(167,139,250,0.35)]")}>{inner}</Tilt> : <Tilt className={cls}>{inner}</Tilt>}
+            {s.href ? <TiltLink href={s.href} className={cn(cls, "hover:border-[rgba(167,139,250,0.35)]")}>{inner}</TiltLink> : <Tilt className={cls}>{inner}</Tilt>}
           </li>
         );
       })}

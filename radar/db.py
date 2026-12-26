@@ -83,6 +83,11 @@ def _signed(method, url, headers, body: bytes | None):
     return dict(req.headers.items())
 
 
+def _repeatable(method, path) -> bool:
+    """Sending it twice ends the same as once: reads, updates, deletes and upserts (not plain inserts or counters)."""
+    return method in ("GET", "PATCH", "DELETE") or (method == "POST" and "on_conflict=" in path)
+
+
 def _send(method, path, headers=None, body=None):
     url = _url(path)
     data = json.dumps(body, separators=(",", ":"), default=str).encode() if body is not None else None
@@ -95,6 +100,12 @@ def _send(method, path, headers=None, body=None):
             raise RuntimeError(f"{backend_name()} network error ({type(ex).__name__})") from None
         if r.status_code == 503 and attempt < 3:  # busy, or restarting: try again after the wait it asks for
             time.sleep(min(float(r.headers.get("retry-after") or 2 * (attempt + 1)), 15))
+            continue
+        if r.status_code == 502 and attempt < 3 and _repeatable(method, path):
+            # Amplify's gateway drops an idle connection now and then, and doesn't say if the request got through.
+            # Giving up here lost a whole scan's jobs, while its alerts still linked to them.
+            log.warning("Database connection dropped (%s %s), sending it again", method, path.split("?")[0])
+            time.sleep(2 * (attempt + 1))
             continue
         if r.status_code == 401 and _amplify() and attempt < 3:  # a signature refused now and then: sign again
             log.warning("Amplify refused a signature (%s), retrying", r.text[:120])
