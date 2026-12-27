@@ -51,7 +51,7 @@ def failed_recipients(msg) -> set:
 
 def blocklist() -> set:
     try:
-        return {r["email"].lower() for r in db.rows("email_blocklist?select=email&limit=5000")}
+        return {r["email"].lower() for r in db.all_rows("email_blocklist?select=email&order=email")}
     except RuntimeError as ex:
         log.warning("Blocklist unavailable: %s", ex)
         return set()
@@ -65,6 +65,13 @@ def block(addr: str, reason: str, now: dt.datetime, source: str = "bounce") -> N
              {"state": "failed", "error": f"Bounced: {reason}"[:300]})
 
 
+def leave_alone(addr: str, now: dt.datetime) -> None:
+    """Somebody asked not to be written to: no application and no follow-up goes to this address again."""
+    db.post("email_blocklist?on_conflict=email", {"email": addr.lower(), "reason": "asked not to be written to", "source": "opt_out",
+                                                 "created_at": db.iso(now)}, "return=minimal,resolution=ignore-duplicates")
+    db.patch(f"outbox?to_email=eq.{addr.lower()}&state=in.(approved,draft)", {"state": "skipped", "error": "They asked not to be written to"})
+
+
 def check(now: dt.datetime, days: int = 30) -> list:
     """Blocklists every outbox address that bounced in the last `days`. Returns the newly blocked addresses."""
     from .mailer import creds
@@ -72,8 +79,8 @@ def check(now: dt.datetime, days: int = 30) -> list:
     if not (user and pw):
         return []
     try:
-        sent = {(r.get("to_email") or "").lower() for r in db.rows(
-            f"outbox?select=to_email&created_at=gte.{db.iso(now - dt.timedelta(days=days + 30))}&limit=2000")}
+        sent = {(r.get("to_email") or "").lower() for r in db.all_rows(
+            f"outbox?select=to_email&created_at=gte.{db.iso(now - dt.timedelta(days=days + 30))}&order=job_id")}
     except RuntimeError as ex:
         log.warning("Bounce check unavailable: %s", ex)
         return []
@@ -94,7 +101,7 @@ def check(now: dt.datetime, days: int = 30) -> list:
             typ, data = imap.search(None, "FROM", f'"{sender}"', "SINCE", since)
             if typ == "OK" and data and data[0]:
                 nums.update(data[0].split())
-        for n in sorted(nums, key=int)[-200:]:
+        for n in sorted(nums, key=int)[-400:]:
             typ, msg_data = imap.fetch(n, "(BODY.PEEK[])")
             if typ != "OK" or not msg_data or not isinstance(msg_data[0], tuple):
                 continue

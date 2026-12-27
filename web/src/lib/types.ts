@@ -130,6 +130,7 @@ export type Settings = {
   mail_ok: boolean | null;
   mail_checked_at: string | null;
   mail_error: string | null;
+  mail_paused_until?: string | null;
 };
 
 export type Outbox = {

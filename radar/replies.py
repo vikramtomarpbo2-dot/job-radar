@@ -28,7 +28,7 @@ import smtplib
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 
-from . import ai, availability, db, notify, usage
+from . import ai, availability, bounces, db, notify, usage
 from .cv import SENT_BY_TOOL, _words, role_name
 
 log = logging.getLogger("radar")
@@ -61,6 +61,9 @@ ONLINE = re.compile(r"google meet|meet\.google|zoom|\bteams\b|video (?:call|inte
                     r"(?:schedule|available for|have) (?:a |your )?(?:quick |short )?call|\bskype\b|webex", re.I)
 DETAILS = re.compile(r"(?:current|expected|last|present) (?:ctc|salary|remuneration|location)|\bctc\b|notice period|following (?:details|information)|"
                      r"(?:share|send|provide|confirm)\b.{0,40}\b(?:details|location|experience|salary|availability)|how many years|do you have (?:any )?", re.I)
+STOP = re.compile(r"\b(?:do not|don'?t|stop) (?:contact|e-?mail|mail|write|writing|send(?:ing)? (?:me|us|any|more|such|e?mails?)|spam)\w*|"
+                  r"\b(?:remove|delete) (?:me|us|my|our|this)\b.{0,40}(?:list|e-?mail|database|address)|\bunsubscribe\b|"
+                  r"\b(?:wrong|incorrect) (?:e-?mail|person|address|contact)\b", re.I)  # they don't want your mails: never write there again
 RECEIVED = re.compile(r"(?:received|reviewing|under review|will (?:review|contact|get back|revert)|get back to you)", re.I)
 KINDS = {"in_person", "online", "details", "offer", "documents", "money", "rejected", "portal", "received", "auto", "other"}
 ANSWERED = {"in_person", "online", "details"}
@@ -295,7 +298,7 @@ def by_rules(m: dict) -> dict:
         kind = "portal" if PORTAL.search(t) else "auto"
     elif MONEY.search(t):
         kind = "money"
-    elif REJECT.search(t):
+    elif REJECT.search(t) or STOP.search(t):
         kind = "rejected"
     elif INTERVIEW.search(t):
         kind = "online" if ONLINE.search(t) and not IN_PERSON.search(t) else "in_person" if IN_PERSON.search(t) else "other"
@@ -335,6 +338,8 @@ def understand(m: dict) -> dict:
     words = re.sub(r"\s+", " ", m["body"])
     if MONEY.search(words):
         kind = "money"
+    elif STOP.search(words) and kind in ("other", "rejected", "received"):
+        kind = "rejected"
     elif kind in ANSWERED and OFFER.search(words):
         kind = "offer"
     elif kind in ANSWERED and DOCUMENTS.search(words):
@@ -534,6 +539,9 @@ def _job_update(m: dict, info: dict, now: dt.datetime, confirmed) -> None:
             db.patch(f"jobs?id=eq.{jid}", fields)
         elif info["kind"] == "rejected" and job.get("status") in ("new", "saved", "applied"):
             db.patch(f"jobs?id=eq.{jid}", {"status": "rejected"})
+        if info["kind"] == "rejected" and STOP.search(re.sub(r"\s+", " ", m["body"])):
+            log.info("%s asked not to be written to: added to the blocklist", m["from"])
+            bounces.leave_alone(m["from"], now)
     except RuntimeError as ex:
         log.warning("Reply saved, but the job wasn't updated: %s", ex)
 

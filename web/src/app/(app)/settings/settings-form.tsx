@@ -4,7 +4,7 @@ import { X, LoaderCircle, CircleCheck, TriangleAlert, Plus, Briefcase, Wrench, B
 import { createClient } from "@/lib/db/client";
 import type { Settings, SearchConfig } from "@/lib/types";
 import { Panel, PanelTitle, btn } from "@/components/ui";
-import { cn, timeAgo } from "@/lib/format";
+import { cn, isAhead, timeAgo } from "@/lib/format";
 import { LOCATION_GROUPS, PRIORITIES, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURCES, BOARDS, DEFAULT_BUDGET, SCALE_BUDGET, coverage, seedFromLegacy, type Loc, type UniversalSearch } from "@/lib/search";
 
 const MODES = [
@@ -236,9 +236,10 @@ export function SettingsForm({ initial, status, suggest }: {
               {mine ? (
                 <>
                   <p className="rounded-2xl bg-[var(--glass)] px-4 py-3 text-sm text-muted">
-                    First mechanical / production, business analysis and consulting, and data / MIS / Excel jobs, best match first. Then
-                    entry-level jobs open to any graduate, at most 30% of the day. Never jobs that need another degree or a licence, or that
-                    are only for women or nationals.
+                    First business analysis, consulting, operations, process improvement, project coordination, strategy and data / MIS / Excel
+                    jobs, then mechanical / production, India before abroad. Then
+                    entry-level jobs open to any graduate, at most 20% of the day. Never sales, telecalling, freight, logistics or store jobs,
+                    jobs that need another degree or a licence, or that are only for women or nationals.
                   </p>
                   <label className="block">
                     <span className="text-sm text-muted">Asking for up to {ap.max_experience_years ?? 3} year{(ap.max_experience_years ?? 3) === 1 ? "" : "s"} of experience</span>
@@ -268,7 +269,7 @@ export function SettingsForm({ initial, status, suggest }: {
                   At most {ap.daily_cap ?? 5} application{(ap.daily_cap ?? 5) === 1 ? "" : "s"} a day
                   {(ap.daily_cap ?? 5) > 100 && <span className="text-faint"> · starts at 100 and grows by 50 a day, so Gmail doesn&apos;t take it for spam</span>}
                 </span>
-                <input type="range" min={1} max={200} value={ap.daily_cap ?? 5} className="mt-2 w-full"
+                <input type="range" min={1} max={350} value={ap.daily_cap ?? 5} className="mt-2 w-full"
                   onChange={(e) => setAp({ daily_cap: Number(e.target.value) })} />
               </label>
               <label className="block">
@@ -296,7 +297,8 @@ export function SettingsForm({ initial, status, suggest }: {
               </div>
               <p className="text-xs text-faint">
                 Always skipped: postings without a recruiter email, nationals-only roles, and any company you emailed in the last 30 days.
-                Emails go out from your Gmail.
+                Emails go out from your Gmail while the recruiter is at work, with a pause between them: 400 in 24 hours at most, follow-ups
+                and answers included. Gmail blocks a mailbox for a day at 500. More bounces mean fewer mails the next day.
               </p>
             </div>
           )}
@@ -360,7 +362,8 @@ export function SettingsForm({ initial, status, suggest }: {
             <Status ok label="Job database" detail="Connected" />
             <Status ok={status.ai} label="AI on the website (Gemini, then Groq)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY to the app’s environment variables"} />
             <Status ok={initial.mail_ok === true} label="Gmail sending (Telegram + automatic)"
-              detail={initial.mail_ok ? `Working, checked ${timeAgo(initial.mail_checked_at)}`
+              detail={isAhead(initial.mail_paused_until) ? "Gmail asked for a break: mails go on by themselves later"
+                : initial.mail_ok ? `Working, checked ${timeAgo(initial.mail_checked_at)}`
                 : initial.mail_error ?? "Add GMAIL_USER and GMAIL_APP_PASSWORD in GitHub → Settings → Secrets"} />
             <Status ok={status.mail} label="Instant send from the app" detail={status.mail ? "Connected"
               : "Optional: add the same two values to the app’s environment variables. Without them, Send queues the email for the next hourly scan."} />

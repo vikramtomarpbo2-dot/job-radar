@@ -71,3 +71,6 @@ export function whatsappUrl(phone: string, text: string): string | null {
   const full = MOBILE.test(n) ? n : /^[6-9]\d{9}$/.test(n) ? `91${n}` : "";
   return full ? `https://wa.me/${full}?text=${encodeURIComponent(text)}` : null;
 }
+
+/** A moment that is still to come. */
+export const isAhead = (iso: string | null | undefined) => Boolean(iso && Date.parse(iso) > Date.now());

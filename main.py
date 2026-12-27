@@ -389,8 +389,9 @@ def main():
     if use_db and big and sources.ERRORS:
         notify.add("system", "source_error", f"{len(sources.ERRORS)} source problem{'s' if len(sources.ERRORS) != 1 else ''} in today's scan",
                    "; ".join(sources.ERRORS)[:500], "/usage")
+    mailer.UNTIL = T0 + 50 * 60  # the next scan starts an hour after this one: stop sending before that
     if use_db and args.mode == "run":  # blocklist addresses that bounced, before anything is sent to them again
-        bounces.check(now)
+        bounces.check(now, days=30 if scan == "morning" else 4)
     if use_db:  # applications from your Gmail: find missing recruiter emails, draft for strong matches, send approved
         msgs += contacts.find(cfg.get("apply") or {}, now)
         if args.mode == "run" and wati.provider() == "waha":  # replies to the WhatsApp alerts: "apply 3", "skip 3"

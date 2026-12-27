@@ -51,7 +51,8 @@ const DEFS: Def[] = [
   { key: "hunter", name: "Email finder", via: "Hunter.io", icon: <AtSign size={18} />, kind: "quota", unit: "searches" },
   { key: "serper", name: "LinkedIn HR posts & programmes", via: "Serper (Google search)", icon: <Search size={18} />, kind: "free", unit: "searches",
     note: "About 130 searches a day, also for company websites: 2,500 free, then about $1 per 1,000. Add SERPER_API_KEY in GitHub secrets to turn it on." },
-  { key: "gmail_send", name: "Application emails", via: "Your Gmail", icon: <Send size={18} />, kind: "daily", dailyLimit: 500, unit: "emails" },
+  { key: "gmail_send", name: "Emails sent", via: "Your Gmail", icon: <Send size={18} />, kind: "quota", unit: "emails",
+    note: "Applications, follow-ups and answers together, 400 in 24 hours. Gmail blocks a free mailbox for a day at 500." },
   { key: "whatsapp", name: "WhatsApp alerts", via: "Your spare-phone bot · free", icon: <Mail size={18} />, kind: "free", unit: "messages",
     note: "Sent from your spare phone (Settings → WhatsApp phone bot). Free and unlimited." },
   { key: "github_actions", name: "Scan time", via: "GitHub Actions", icon: <Timer size={18} />, kind: "minutes", monthlyLimit: 2000, unit: "minutes",
@@ -87,7 +88,8 @@ export default async function UsagePage() {
     let used = 0, limit = 0, left: number | null = null, period = "", leftLabel = "";
     if (d.kind === "quota" && q) {
       limit = Number(q.quota_limit); left = Number(q.quota_remaining); used = limit - left; period = (q.quota_unit ?? "").split("/")[1] ?? "month";
-      leftLabel = d.unit === "MB" ? `${fmt(used)} MB used of ${fmt(limit)} MB` : `${fmt(left)} ${d.unit} left this ${period}`;
+      leftLabel = d.unit === "MB" ? `${fmt(used)} MB used of ${fmt(limit)} MB`
+        : period === "24 h" ? `${fmt(left)} of ${fmt(limit)} ${d.unit} left for the next hours` : `${fmt(left)} ${d.unit} left this ${period}`;
     } else if (d.kind === "money" && q) {
       limit = Number(q.quota_limit); left = Number(q.quota_remaining); used = limit - left; period = "month";
       leftLabel = `$${fmt(left, 2)} of $${fmt(limit, 2)} credit left`;

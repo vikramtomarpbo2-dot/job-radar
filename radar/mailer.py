@@ -10,8 +10,8 @@ which take at most OPEN_SHARE of the daily cap. Each gets its own email and its 
 are written at any hour and go out while the recruiter is at work (9 AM to 6 PM on a working day there), a few per scan.
 
 Safety rails: only postings that list a real recruiter email (from the posting, or found by contacts.py), never jobs from
-another profession or limited to women or nationals, one email per company per 30 days, a daily cap, and every send is
-logged in the outbox and reported on Telegram.
+another profession or limited to women or nationals, one email per company per 30 days, no address that bounced or asked
+not to be written to, one limit over everything the mailbox sends (outbound.py), and every send is logged in the outbox.
 
 Candidates are this scan's new jobs plus earlier strong matches still waiting for review (status new or saved,
 found in the last `max_age_days`, nothing in the outbox yet), so switching auto-apply on also covers jobs already
@@ -28,7 +28,7 @@ from types import SimpleNamespace
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from . import ai, availability, bounces, db, fields, notify, usage
+from . import ai, availability, bounces, db, fields, notify, outbound, usage
 from . import cv as cvs
 from .company_site import GENERAL
 
@@ -44,7 +44,8 @@ NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|a
 MANGLED = re.compile(r"^[._-]|[._-]@|\.\.|^([^@]+)-\1@")  # also "name-name@", a doubled scrape
 MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
-FIRST_DAY, MORE_A_DAY = 100, 50  # see ramp()
+SENDS_PER_SCAN = 45  # nine scans fall into a working day
+FOLLOW_UPS_A_DAY = 100  # a quarter of what the mailbox sends: new applications come first
 DRAFTS_PER_SCAN = 20  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
 OPEN_SHARE = 0.2  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
 MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
@@ -110,13 +111,20 @@ def _status(ok, error, now):
         log.warning("Could not save mail status: %s", ex)
 
 
+UNTIL: float | None = None  # main.py: when this scan has to stop sending so that the next one can start
+
+
 def _login(now):
     user, pw = creds()
-    try:
+
+    def connect():
         s = smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30)
         s.login(user, pw)
+        return s
+    try:
+        box = outbound.Mailbox(connect, UNTIL)
         _status(True, "", now)
-        return s, ""
+        return box, ""
     except smtplib.SMTPAuthenticationError:
         err = "Gmail rejected the app password. Create a new one and update GMAIL_APP_PASSWORD in GitHub secrets."
     except (smtplib.SMTPException, OSError) as ex:
@@ -230,18 +238,6 @@ def pending(cfg, now, limit=60):
 EVENTS: dict = {"drafted": [], "sent": [], "failed": [], "followed": []}  # this run's activity, for the WhatsApp update
 
 
-def ramp(recent, now) -> int:
-    """How many automatic applications today at most, whatever the daily cap: 100 to start with, then 50 more than your best
-    of the last five days. A mailbox that suddenly sends far more than usual is taken for spam."""
-    today, days = (now + dt.timedelta(hours=4)).date(), {}
-    for r in recent:
-        if r.get("sent_at"):
-            d = (dt.datetime.fromisoformat(r["sent_at"][:19]) + dt.timedelta(hours=4)).date()
-            if 1 <= (today - d).days <= 5:
-                days[d] = days.get(d, 0) + 1
-    return max(FIRST_DAY, max(days.values(), default=0) + MORE_A_DAY)
-
-
 def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, full_cfg=None):
     """Drafts applications for the jobs that fit (this scan's and earlier ones). Returns Telegram messages for review mode."""
     if mode not in ("auto_score", "full_auto") or not ai.enabled():
@@ -251,12 +247,12 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
     try:
         today = db.rows("outbox?select=job_id,jobs(title,description,flags,ai_score,nationality_restricted)&mode=neq.manual"
                         f"&created_at=gte.{db.iso(day_start)}")
-        recent = db.all_rows(f"outbox?select=job_id,to_email,sent_at,jobs(company)&state=neq.skipped"
+        recent = db.all_rows(f"outbox?select=job_id,to_email,sent_at,error,jobs(company)&state=neq.skipped"
                              f"&created_at=gte.{db.iso(now - dt.timedelta(days=COMPANY_GAP_DAYS))}&order=job_id")
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
         return []
-    cap = min(cap, ramp(recent, now))
+    cap = min(cap, outbound.allowance(recent, now))
     room = cap - len(today)
     if room <= 0:
         log.info("Auto-apply: daily cap of %d reached", cap)
@@ -285,13 +281,19 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
         key = _norm(j.company)
         if (key and key in seen) or to in mailed:
             continue
-        if mine and kind[j.uid] == "open":
-            if open_room <= 0:
-                continue
-            open_room -= 1
+        if mine and kind[j.uid] == "open" and open_room <= 0:
+            continue
+        if not outbound.takes_mail(to):
+            log.info("No mail server for %s: %s left out", to, j.title)
+            try:
+                bounces.block(to, "its domain can't receive mail", now, source="dns")
+            except RuntimeError:
+                pass
+            continue
         seen.add(key)
         mailed.add(to)
         picks.append((j, to))
+        open_room -= kind[j.uid] == "open"
         if len(picks) >= min(room, DRAFTS_PER_SCAN):
             break
 
@@ -378,7 +380,8 @@ def prepare_requested(profile, now, cfg=None) -> int:
 
 
 FOLLOW_UP_AFTER = 6   # days after sending with no reply
-FOLLOW_UP_MAX = 10    # per run: about 90 a day; with 200 applications and the replies that is 320 of the 500 a free mailbox may send
+FOLLOW_UP_UNTIL = 16  # later than that it only reminds them of an old posting
+FOLLOW_UP_MAX = 12    # per scan, the best jobs first
 
 
 def send_followups(now, profile) -> int:
@@ -387,22 +390,23 @@ def send_followups(now, profile) -> int:
     ist = now + dt.timedelta(hours=5, minutes=30)
     if not 9 <= ist.hour < 18 or ist.isoweekday() == 7 or not enabled():
         return 0
+    most = min(FOLLOW_UP_MAX, outbound.room(now), FOLLOW_UPS_A_DAY - outbound.used(now)["followups"])
+    if most <= 0:
+        return 0
     try:
-        rows = db.rows("outbox?select=job_id,to_email,subject,sent_at,message_id,"
-                       "jobs(title,company,status,description,flags,ai_score,nationality_restricted)"
-                       "&state=eq.sent&replied_at=is.null&followup_at=is.null"
-                       f"&sent_at=lte.{db.iso(now - dt.timedelta(days=FOLLOW_UP_AFTER))}"
-                       f"&sent_at=gte.{db.iso(now - dt.timedelta(days=30))}&order=sent_at.asc&limit={FOLLOW_UP_MAX}")
+        rows = db.all_rows("outbox?select=job_id,to_email,subject,sent_at,message_id,"
+                           "jobs(title,company,status,country,description,flags,ai_score,nationality_restricted)"
+                           "&state=eq.sent&replied_at=is.null&followup_at=is.null"
+                           f"&sent_at=lte.{db.iso(now - dt.timedelta(days=FOLLOW_UP_AFTER))}"
+                           f"&sent_at=gte.{db.iso(now - dt.timedelta(days=FOLLOW_UP_UNTIL))}&order=job_id")
     except RuntimeError as ex:
         log.warning("Follow-ups unavailable: %s", ex)
         return 0
     rows = [r for r in rows if (r.get("jobs") or {}).get("status") not in ("rejected", "interview", "offer", "hidden")]
-    for r in [r for r in rows if not usable(r.get("to_email")) or not fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0]]:
-        rows.remove(r)  # bounced, not an application inbox, or a job that was never yours: don't chase it
-        try:
-            db.patch(f"outbox?job_id=eq.{r['job_id']}", {"followup_at": db.iso(now)})
-        except RuntimeError:
-            pass
+    # not to an address that bounced or isn't for applications, nor about a job that isn't yours; the best of the others first
+    rows = [r for r in rows if usable(r.get("to_email")) and fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0]]
+    rows.sort(key=lambda r: fields.priority(SimpleNamespace(**(r.get("jobs") or {}))) - (30 if GENERAL.search(r["to_email"]) else 0), reverse=True)
+    rows = rows[:most]
     if not rows:
         return 0
     smtp, err = _login(now)
@@ -431,10 +435,16 @@ def send_followups(now, profile) -> int:
                 f"Dear Hiring Team,\n\nI hope you are doing well. I am following up on my application for the {role} position"
                 f"{' at ' + job['company'] if job.get('company') else ''}, which I sent on {when}. I remain very interested "
                 f"in the role and would be glad to share any further information or join a short call at your convenience.\n\n"
+                f"If the position is already filled, a short reply is enough and I will not write about it again.\n\n"
                 f"Thank you for your time and consideration.\n\nBest regards,\n{name}{chr(10) + phone if phone else ''}")
             try:
                 smtp.send_message(msg)
+            except outbound.Enough:
+                break
             except (smtplib.SMTPException, OSError) as ex:
+                if outbound.why_enough(ex):
+                    outbound.rest(outbound.why_enough(ex), now)
+                    break
                 log.warning("Follow-up to %s failed: %s", r["to_email"], type(ex).__name__)
                 db.patch(f"outbox?job_id=eq.{r['job_id']}", {"followup_at": db.iso(now)})  # don't retry a bad address
                 continue
@@ -473,10 +483,10 @@ def due(queue: list[dict], now) -> list[dict]:
     a third of those waiting each time (at least 8), so they don't leave in one burst."""
     auto = [r for r in queue if r.get("mode") == "auto"]
     open_now = [r for r in auto if availability.office_open(now, (r.get("jobs") or {}).get("country") or "India")]
-    take = open_now[:max(8, -(-len(auto) // 3))]
+    take = open_now[:min(SENDS_PER_SCAN, max(8, -(-len(auto) // 3)))]
     if len(take) < len(auto):
         log.info("Applications waiting for office hours or the next scan: %d", len(auto) - len(take))
-    return [r for r in queue if r.get("mode") != "auto"][:40] + take[:40]
+    return [r for r in queue if r.get("mode") != "auto"][:SENDS_PER_SCAN] + take
 
 
 def _still_yours(queue: list[dict], cfg: dict) -> list[dict]:
@@ -510,6 +520,8 @@ def deliver(now, cfg=None):
         why = "This address bounced before or isn't for applications"
         db.patch(f"outbox?job_id=eq.{r['job_id']}", {"state": "failed", "error": why})
         log.info("Skipped application to %s: %s", r.get("to_email"), why)
+    if queue and enabled():
+        queue = queue[: outbound.room(now)]
     if not queue:
         return [], ""
     if not enabled():
@@ -529,7 +541,7 @@ def deliver(now, cfg=None):
                 f"apply_kits?select=job_id,tailored_cv&job_id=in.({','.join(r['job_id'] for r in queue)})")}
         except RuntimeError as ex:
             log.warning("Tailored CVs unavailable, sending the uploaded one: %s", ex)
-    sent, failed = [], []
+    sent, failed, warning = [], [], ""
     try:
         for r in queue:
             job = r.get("jobs") or {}
@@ -549,7 +561,13 @@ def deliver(now, cfg=None):
                 msg.add_attachment(cv, maintype="application", subtype="pdf", filename=prof.get("cv_file_name") or "CV.pdf")
             try:
                 smtp.send_message(msg)
+            except outbound.Enough as ex:
+                log.info("Sending stops here: %s", ex)
+                break
             except (smtplib.SMTPException, OSError) as ex:
+                if outbound.why_enough(ex):  # about the mailbox, not about this address: it keeps its turn
+                    warning = outbound.rest(outbound.why_enough(ex), now)
+                    break
                 tries = (r.get("attempts") or 0) + 1
                 permanent = isinstance(ex, smtplib.SMTPRecipientsRefused)  # bad address: retrying won't help
                 why = "Gmail says this address doesn't accept mail" if permanent else f"{type(ex).__name__}: {str(ex)[:160]}"
@@ -592,7 +610,7 @@ def deliver(now, cfg=None):
                     f"{'. Not retrying; fix the address in the app and press Send again.' if final else '. Will retry next scan.'}")
     if sent and not all(x[3] for x in sent):
         msgs.append("ℹ️ No CV was attached because none is uploaded. Add it on the Profile page.")
-    return msgs, ""
+    return msgs, warning
 
 
 def preview(cfg, profile, now, n=3):
