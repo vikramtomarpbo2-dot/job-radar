@@ -73,7 +73,8 @@ class Cv(unittest.TestCase):
                   "body": "Dear Sir,\n\nI build Excel dashboards for 3 plants. I have 9 years of SAP experience.\n\nI ran Kaizen workshops for 25 staff.\n\nBest regards,\nAsha"}
         with mock.patch.object(ai, "_generate", return_value=json.dumps(answer)):
             d = cv.write(job("Production Engineer"), PROFILE, {})
-        self.assertIn("Dear Hiring Team,\n\nI would like to apply for the Production Engineer position at Fabrikam Industries. I build", d["body"])
+        self.assertIn("Dear Hiring Team,\n\nI would like to apply for the Production Engineer position at Fabrikam Industries. "
+                      "I work as a Business Consultant at Northwind Consulting, and have 2+ years of work experience and a B.Tech in Mechanical Engineering.\n\nI build", d["body"])
         self.assertNotIn("9 years", d["body"])
         self.assertNotIn("Dear Sir", d["body"])
         self.assertIn("currently working in Oman and can join within 15 days", d["body"])

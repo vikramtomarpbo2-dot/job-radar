@@ -163,13 +163,24 @@ class Answers(unittest.TestCase):
         self.assertIn("Do you have a laptop?: Yes, my own", seen[1])
         self.assertIn("- Laptop: Yes, I have my own laptop.", w.text())
 
+    def test_a_yes_nobody_gave_is_left_open(self):
+        def ai_(prompt):
+            if "QUESTIONS" in prompt:
+                return {"items": [{"question": "Own device (Yes/No)", "label": "Device", "answer": "Yes"},
+                                  {"question": "Night shift", "label": "Night shift", "answer": "Yes, I am comfortable with rotating night shifts."},
+                                  {"question": "Retail experience", "label": "Retail", "answer": "Not directly yet; I bring Excel dashboards and Kaizen workshops."}]}
+            return read_as("details", ["Own device (Yes/No)", "Night shift", "Retail experience"])
+        w = World([(message("hr@fabrikam.example", "Own device? Night shift? Retail experience?"), "77")], [app()], ai_)
+        self.assertEqual(w.found[0]["open"], ["Own device (Yes/No)", "Night shift"])
+        self.assertIn("- Retail: Not directly yet; I bring Excel dashboards", w.text())
+
     def test_plain_punctuation(self):
         def ai_(prompt):
             if "QUESTIONS" in prompt:
-                return {"items": [{"question": "Retail experience", "label": "Retail", "answer": "Not directly yet \u2014 I bring data\u2011driven\u202fExcel reporting."}]}
+                return {"items": [{"question": "Retail experience", "label": "Retail", "answer": "Not directly yet \u2014 I bring data\u2011driven\u202fExcel dashboards."}]}
             return read_as("details", ["Retail experience"])
         w = World([(message("hr@fabrikam.example", "Any retail experience?"), "77")], [app()], ai_)
-        self.assertIn("- Retail: Not directly yet, I bring data-driven Excel reporting.", w.text())
+        self.assertIn("- Retail: Not directly yet, I bring data-driven Excel dashboards.", w.text())
 
     def test_an_answer_with_a_number_the_cv_does_not_have_is_dropped(self):
         def ai_(prompt):

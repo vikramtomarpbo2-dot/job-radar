@@ -13,7 +13,7 @@ one of these:
 
 Reply texts are fixed sentences filled with your saved details, so nothing in a recruiter's email can change what is said.
 Only answers to questions your details don't cover are written by the AI, from your CV alone, and they are dropped when
-they hold a number that isn't in your CV. Nothing is sent twice: each message is saved in the `replies` table before its
+your CV and saved answers don't back them: then the reply says you will confirm, and you are told. Nothing is sent twice: each message is saved in the `replies` table before its
 answer goes out, and a thread you already answered yourself is left alone. Gmail is only read; nothing is marked or moved.
 """
 import datetime as dt
@@ -29,7 +29,7 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 
 from . import ai, availability, db, notify, usage
-from .cv import SENT_BY_TOOL, role_name
+from .cv import SENT_BY_TOOL, _words, role_name
 
 log = logging.getLogger("radar")
 FOUND: list = []       # this scan's replies, for the alerts
@@ -378,9 +378,10 @@ def from_cv(asks: list[str], profile: dict, facts: list, job: dict | None = None
     """{question: (label, answer)} for questions the saved details don't cover. Empty when the AI isn't available."""
     if not asks:
         return {}
+    own_answers = [x for x in (((profile or {}).get("autofill") or {}).get("answers") or [])[:30]
+                   if isinstance(x, dict) and x.get("q") and x.get("a")]  # Profile → Autofill → Saved answers
     saved = "\n".join([f"{label}: {v}" for _, label, v in facts if v and label not in ("Phone", "Email", "Name")]
-                      + [f"{x['q']}: {x['a']}" for x in (((profile or {}).get("autofill") or {}).get("answers") or [])[:30]
-                         if isinstance(x, dict) and x.get("q") and x.get("a")])  # Profile → Autofill → Saved answers
+                      + [f"{x['q']}: {x['a']}" for x in own_answers])
     cv = ai._profile_text(profile, 8000)
     try:
         about = " at ".join(x for x in ((job or {}).get("title"), (job or {}).get("company")) if x) or "?"
@@ -389,11 +390,14 @@ def from_cv(asks: list[str], profile: dict, facts: list, job: dict | None = None
     except RuntimeError as ex:
         log.info("Questions left to you: %s", str(ex)[:160])
         return {}
-    ok, out = _numbers(cv + saved), {}
+    ok, out, known = _numbers(cv + saved), {}, _words(cv + "\n" + saved)
+    asked_before = _words("\n".join(x["q"] for x in own_answers))
     for i, a in enumerate(asks):
         x = next((x for x in items if str(x.get("question") or "").strip().lower()[:30] == a.lower()[:30]), items[i] if i < len(items) and len(items) == len(asks) else {})
         text = re.sub(r"\s+", " ", ai.tidy(x.get("answer"))).strip()
-        if 2 <= len(text) <= 320 and not (_numbers(text) - ok - _numbers(a)) and not re.search(r"\[[^\]]+\]|n/?a$", text, re.I) and not SENT_BY_TOOL.search(text):
+        said = _words(re.sub(r"^not directly yet\W*", "", text, flags=re.I))
+        backed = len(said - known) <= len(said) * 0.4 if said else bool(_words(a) & asked_before)  # a bare "Yes" only for a question you answered once
+        if backed and 2 <= len(text) <= 320 and not (_numbers(text) - ok - _numbers(a)) and not re.search(r"\[[^\]]+\]|n/?a$", text, re.I) and not SENT_BY_TOOL.search(text):
             out[a] = (re.sub(r"\s+", " ", ai.tidy(x.get("label") or a)).strip(" :?")[:50], text)
     return out
 

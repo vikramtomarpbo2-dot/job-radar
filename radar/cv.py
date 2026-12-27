@@ -17,10 +17,11 @@ log = logging.getLogger("radar")
 FONTS = pathlib.Path(__file__).parent / "fonts"
 
 EMAIL_SPEC = '''"subject": "<max 12 words: 'Application for <job title> - <candidate's name>', or exactly what the posting asks for>",
- "body": "<60-90 words, 2 short paragraphs, first person, full sentences, plain English. It follows the sentence 'I would like to
- apply for the ... position', so don't repeat the role. Give the 2-3 facts from the CV that matter most for this job, as the CV
- states them. No greeting, no sign-off, no phone number, no notice period, no location: those are added. Say what the candidate
- did, not how good it was: no 'proven', 'expertise', 'aligns with', 'passionate', 'I am confident'>"'''
+ "body": "<50-80 words, one paragraph, first person, full sentences, plain English. It follows 'I would like to apply for the ...
+ position. I work as a ... with ... years of experience and a degree in ...', so don't repeat any of that. Give the 2-3 facts from
+ the CV that matter most for this job, as the CV states them. No greeting, no sign-off, no phone number, no notice period, no
+ location, no years: those are added. Say what the candidate did, not how good it was: no 'proven', 'expertise', 'aligns with',
+ 'passionate', 'I am confident'>"'''
 CV_SPEC = '''"cv": {{"headline": "<max 10 words: fields of work and strengths that fit this job; not a job title the candidate hasn't held>",
   "summary": "<1-2 sentences on what in the CV fits this job best; no years of experience, they are added>",
   "skills": ["<10-14 skills, worded as in the CV, the ones this job wants first>"],
@@ -263,6 +264,22 @@ def check(cv: dict, profile: dict) -> dict | None:
     return out
 
 
+def who(profile: dict) -> str:
+    """'I work as a Business Consultant at Acme, and have 3+ years of work experience and a B.Tech in Mechanical Engineering.'"""
+    a = profile.get("autofill") or {}
+    try:
+        years = int(float(a.get("total_exp_years") or profile.get("experience_years") or 0))
+    except (TypeError, ValueError):
+        years = 0
+    degree = re.split(r"\s*/\s*", str(a.get("degree") or ""))[0].strip()
+    have = [f"{years}+ years of work experience"] if years else []
+    have += [f"a {degree}" + (f" in {a['branch']}" if a.get("branch") else "")] if degree else []
+    job = f"I work as a {a['current_title']} at {a['current_company']}" if a.get("current_title") and a.get("current_company") else ""
+    if job and have:
+        return f"{job}, and have {' and '.join(have)}."
+    return f"{job}." if job else f"I have {' and '.join(have)}." if have else ""
+
+
 def closing(job, profile: dict, s: dict) -> str:
     """Where you are, how soon you can start and how to interview you: from your saved details, never from the AI."""
     country = getattr(job, "country", "") or "India"
@@ -286,7 +303,7 @@ def email_text(body: str, job, profile: dict, s: dict) -> str:
         if not p or re.match(r"^(?:dear|hi|hello|sincerely|best regards|kind regards|regards|warm regards|yours|thank you[.,]?$)\b", p, re.I):
             continue
         keep = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", p)
-                if not re.match(r"I (?:would like to|am writing to|want to|wish to|am) apply", x)
+                if not re.match(r"I (?:would like to|am writing to|want to|wish to|am) apply", x) and not re.search(r"\byears?\b", x)
                 and (not re.search(r"\b(?:I|my|me)\b", x, re.I) or honest(x, source, about) and results_true(x, lines) and not SENT_BY_TOOL.search(x))]
         if keep:
             paras.append(" ".join(keep))
@@ -294,7 +311,8 @@ def email_text(body: str, job, profile: dict, s: dict) -> str:
     if len(text) < 60:
         raise ValueError("empty draft")
     name, phone, role, company = profile.get("full_name") or "", profile.get("phone") or "", role_name(job), _clean(getattr(job, "company", ""), 60)
-    text = f"I would like to apply for {f'the {role} position' if role else 'the position you advertised'}{f' at {company}' if company else ''}. {text}"
+    text = (f"I would like to apply for {f'the {role} position' if role else 'the position you advertised'}{f' at {company}' if company else ''}. "
+            f"{who(profile)}").strip() + f"\n\n{text}"
     return f"Dear Hiring Team,\n\n{text}\n\n{closing(job, profile, s)}\n\nBest regards,\n{name}{chr(10) + phone if phone else ''}"
 
 
