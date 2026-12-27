@@ -254,9 +254,9 @@ def main():
             f"{k} {v['per_day']}/{v['searches']} a day" for k, v in plan.coverage(cfg, scale).items()))
     tiers = {k: set(v) | ({"jobspy", "adzuna"} if scale else set()) for k, v in TIER_SOURCES.items()}
 
-    if args.mode == "test-wati":  # one WhatsApp test message through WATI, nothing else
+    if args.mode == "test-wati":  # one WhatsApp test message through WAHA or WATI, nothing else
         ok, detail = wati.test(telegram.app_url())
-        (log.info if ok else log.error)("WATI test: %s", detail)
+        (log.info if ok else log.error)("WhatsApp test: %s", detail)
         sys.exit(0 if ok else 1)
 
     if args.mode == "test-telegram":
@@ -445,7 +445,7 @@ def main():
         if note:
             whatsapp.send(note)
 
-    if use_db and args.mode == "run" and wati.enabled():  # WATI: one summary at each slot (8, 10, 12, 16, 20 Oman time)
+    if use_db and args.mode == "run" and wati.enabled():  # WAHA/WATI: one summary at each slot (8, 10, 12, 16, 20 Oman time)
         try:
             wati.maybe_send_slot(now, telegram.app_url())
         except Exception as ex:  # noqa: BLE001 — an alert problem must never fail the scan
