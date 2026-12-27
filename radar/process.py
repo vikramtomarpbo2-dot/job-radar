@@ -111,7 +111,7 @@ def mobile(raw, country: str = "India") -> str:
 
 
 def pretty_phone(n: str) -> str:
-    """919812345678 is +91 98123 45678."""
+    """917000012345 is +91 70000 12345."""
     code = next((c for c, rx in _MOBILE.values() if re.fullmatch(c + rx, n)), "")
     rest = n[len(code):]
     half = 5 if len(rest) == 10 else 4

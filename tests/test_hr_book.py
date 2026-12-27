@@ -23,7 +23,7 @@ class Names(unittest.TestCase):
             self.assertEqual(hr_book.person({"description": text}, "70000 12345"), want, text)
 
     def test_in_the_address(self):
-        for address, want in [("neha.sharma@fabrikam.co", "Neha Sharma"), ("hr.team@fabrikam.co", ""), ("careers@fabrikam.co", ""), ("neha.sharma@gmail.com", ""), ("jobs.pune@fabrikam.co", "")]:
+        for address, want in [("neha.sharma@fabrikam.co", "Neha Sharma"), ("hr.team@fabrikam.co", ""), ("careers@fabrikam.co", ""), ("neha.example@gmail.com", ""), ("jobs.pune@fabrikam.co", "")]:
             self.assertEqual(hr_book.person({"description": ""}, "", address), want, address)
 
 
