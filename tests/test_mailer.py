@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest import mock
 
-from radar import ai, contacts, cv, db, fields, mailer, notify, usage
+from radar import ai, contacts, cv, db, mailer, notify, usage
 
 from .sample import PROFILE, job
 from .test_cv import GOOD
@@ -114,7 +114,8 @@ class Contacts(unittest.TestCase):
             return []
         with mock.patch.object(db, "rows", get), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.append(r)), \
                 mock.patch.object(db, "patch", lambda p, d: filled.append((p, d))), mock.patch.object(contacts, "enabled", lambda: False), \
-                mock.patch.object(contacts.web_search, "enabled", lambda: False), mock.patch.object(contacts.company_site, "find_many",
+                mock.patch.object(contacts.web_search, "enabled", lambda: False), mock.patch.object(notify, "add"), \
+                mock.patch.object(contacts.company_site, "find_many",
                 lambda names, search=None: {n: ("ownparts.co", {"email": "careers@ownparts.co", "name": None, "position": None, "confidence": 80}) for n in names}):
             lines = contacts.find(CFG, NOW)
         self.assertEqual([(s["company"], s["email"], s["source"]) for s in saved], [("Own Parts Pvt Ltd", "careers@ownparts.co", "website")])

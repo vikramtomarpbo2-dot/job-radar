@@ -157,6 +157,8 @@ def find(cfg: dict, now: dt.datetime) -> list:
 
     if not found:
         return []
+    notify.add("assistant", "contact_found", f"Found a recruiter email for {found[0][0]['company']}" + (f" and {len(found) - 1} more" if len(found) > 1 else ""),
+               "; ".join(f"{g['company']}: {c['email']}" for g, c in found)[:400] + ". Auto-apply can reach them now.", f"/jobs/{found[0][0]['ids'][0]}")
     from .telegram import _e
     lines = [f"• <b>{_e(g['company'])}</b> → {_e(c['email'])}{' (' + _e(c['position']) + ')' if c.get('position') else ''}"
              for g, c in found]
