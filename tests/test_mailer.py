@@ -18,7 +18,7 @@ class Fits(unittest.TestCase):
     def test_rule(self):
         ok = lambda *a, **k: mailer.fits(job(*a, **k), CFG)  # noqa: E731
         self.assertTrue(ok("Mechanical Engineer"))
-        self.assertTrue(ok("Customer Support Executive", "Freshers can apply, any graduate.", 30))
+        self.assertTrue(ok("Customer Support Executive", "Freshers can apply, any graduate.", 40))
         self.assertFalse(ok("Dentist", "Freshers can apply, any graduate.", 90))
         self.assertFalse(ok("Mechanical Engineer", min_experience=6))
         self.assertFalse(ok("Mechanical Engineer", salary="INR 15,000 / month"))

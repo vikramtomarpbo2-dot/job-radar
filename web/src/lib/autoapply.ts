@@ -77,7 +77,7 @@ export async function eligibleJobs(supabase: SupabaseClient, cfg: ApplyCfg): Pro
     .select("id,title,company,location,country,description,ai_score,ai_reason,matched_skills,emails,salary,min_experience,flags")
     .in("status", ["new", "saved"]).eq("nationality_restricted", false)
     .not("emails", "eq", "{}").gte("found_at", new Date(now - maxAge * DAY).toISOString());
-  q = mine ? q.gte("ai_score", 15).order("ai_score", { ascending: false }).limit(300)
+  q = mine ? q.gte("ai_score", 35).order("ai_score", { ascending: false }).limit(300)
     : q.gte("ai_score", cfg.min_score ?? 80).order("ai_score", { ascending: false }).limit(80);
   const { data: rows } = await q;
   const jobs = ((rows ?? []) as Eligible[])

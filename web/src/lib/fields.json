@@ -2,7 +2,7 @@
   "_about": "Which jobs are worth applying to. Read by the scanner (radar/fields.py) and the website (lib/fields.ts). Each list is joined with | into one case-insensitive pattern.",
   "strong": 60,
   "min_own": 35,
-  "min_open": 15,
+  "min_open": 35,
   "mechanical": [
     "mechanical", "production", "manufactur", "maintenance", "\\bplant\\b", "quality", "\\bq[ac]\\b",
     "process (?:engineer|executive|technician)", "industrial engineer", "design engineer", "tool ?room", "fabricat", "foundry", "forging",
@@ -44,7 +44,7 @@
   ],
   "unwanted": [
     "\\bfreight\\b", "\\bforward(?:ing|er)\\b", "\\bcustoms?\\b (?:clear|brok|house|exec|doc|agent)", "courier", "\\b3pl\\b",
-    "tele[- ]?(?:call|sales|market)", "(?<!non)(?<!non[- ])\\bvoice\\b", "call cent(?:er|re)", "\\bbpo\\b", "\\bcashier", "collections? (?:exec|officer|agent)",
+    "tele[- ]?(?:call|sales|market)", "\\b(?:cold|ndr|outbound|inbound)[- ]?call", "(?<!non)(?<!non[- ])\\bvoice\\b", "call cent(?:er|re)", "\\bbpo\\b", "\\bcashier", "collections? (?:exec|officer|agent)",
     "relationship (?:manager|exec|officer|associate|banker)", "(?:insurance|loan|credit card) (?:advis|agent|exec|officer|sales)", "counsell?or",
     "\\bbd[em]\\b", "lead gen", "recruiter\\b", "\\bhr recruit", "talent acquisition", "digital market", "\\bseo\\b", "social media",
     "marketing (?:exec|trainee|intern|associate|officer|manager|represent)", "field (?:officer|boy|sales|marketing)", "sales (?:exec|officer|manager|rep|engineer|promoter|consult|person|man\\b|girl)",
