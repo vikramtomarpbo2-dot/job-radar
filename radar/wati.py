@@ -26,6 +26,11 @@ and each slot sends ONE message summarising the jobs found since the previous sl
 template, which can't hold line breaks). Recruiter replies don't wait for a slot: alert() sends one message in the scan that
 finds them. Sends are counted in the api_usage table (source "wati") straight away,
 which is how a slot is never sent twice and the monthly cap holds even if a scan crashes later.
+
+WAHA extras: each job in an alert has a number, and replying "apply 3" or "skip 3" from the alert number acts on it
+(only that one chat is read; "apply" queues the job in apply_requests, where mailer.prepare_requested writes a CV and
+email for it from your real CV). An interview in jobs.interview_at gets a ping 30-90 minutes before it, and on Sunday
+a weekly report follows the daily summary.
 """
 import datetime as dt
 import logging
@@ -213,6 +218,8 @@ def summary(slot_utc: dt.datetime, app_url: str = "") -> str | None:
         if app_url:
             lines.append(f"All jobs: {app_url.rstrip('/')}/jobs")
         return "\n".join(lines)
+    global LAST_REFS
+    LAST_REFS = [r["id"] for r in top]
     app = (app_url or whatsapp.APP).rstrip("/")
     sub = f"{total} new job{'s' if total != 1 else ''} {span}" + (f" · ⭐ {strong} strong match{'es' if strong != 1 else ''}" if strong else "")
     lines = [f"🔔 *JOB ALERT · {head_h}*", f"_{sub}_", LINE]
@@ -223,8 +230,8 @@ def summary(slot_utc: dt.datetime, app_url: str = "") -> str | None:
         link = whatsapp.short(r.get("url") or f"{app}/jobs/{r['id']}", app)
         if i:
             lines.append("")
-        lines.append(f"{whatsapp._dot(score)} *{score}%*  *{whatsapp._title(r.get('title'), 60)}*" if score is not None
-                     else f"⏳ *{whatsapp._title(r.get('title'), 60)}*")
+        lines.append(f"{NUMS[i]} {whatsapp._dot(score)} *{score}%*  *{whatsapp._title(r.get('title'), 60)}*" if score is not None
+                     else f"{NUMS[i]} ⏳ *{whatsapp._title(r.get('title'), 60)}*")
         if where:
             lines.append(where)
         lines.append(f"🔗 {link}")
@@ -234,10 +241,14 @@ def summary(slot_utc: dt.datetime, app_url: str = "") -> str | None:
     if total > len(top):
         lines.append(f"➕ {total - len(top)} more · {app}/jobs?status=new&sort=new")
     lines.append("🟢 80%+  🟡 60-79%  🟠 below 60%")
+    if top:
+        lines.append(f"↩️ Reply *apply {min(2, len(top))}* or *skip {min(2, len(top))}* (number from this alert)")
     return "\n".join(lines)
 
 
 LINE = "━━━━━━━━━━━━━━"
+NUMS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
+LAST_REFS: list[str] = []  # job ids of the last summary(), in the order they were numbered
 
 
 def _ago_days(iso: str | None, now_utc: dt.datetime) -> int | None:
@@ -426,6 +437,13 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
         else:
             log.warning("Daily summary failed: %s", detail)
         _record(now_utc, ok, error=not ok)
+        if ok and (now_utc + offset()).isoweekday() == 7:  # Sunday: the week in numbers, right after the summary
+            try:
+                wok, wdetail = send(weekly_report(now_utc, app_url))
+            except RuntimeError as ex:
+                wok, wdetail = False, str(ex)
+            _record(now_utc, wok, error=not wok)
+            (log.info if wok else log.warning)("Weekly report: %s", wdetail)
     try:
         text = summary(slot, app_url)
     except RuntimeError as ex:
@@ -436,6 +454,8 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
         log.info("WhatsApp alerts: nothing new for the %s slot", _hour((slot + offset()).hour))
         return daily_ok
     ok, detail = send(text)
+    if ok and provider() == "waha":
+        remember_alert(now_utc, text, LAST_REFS)  # so a reply "apply 3" knows which job was #3
     # after a daily summary went out, mark the slot handled even if the jobs message failed, so the summary isn't resent
     _record(now_utc, ok, slot if (ok or daily_ok) else None, error=not ok)
     (log.info if ok else log.warning)(provider().upper() + " %s slot: %s", _hour((slot + offset()).hour), detail)
@@ -488,3 +508,229 @@ def test(app_url: str = "") -> tuple[bool, str]:
     if db.enabled():
         _record(dt.datetime.now(dt.timezone.utc).replace(tzinfo=None), ok, error=not ok)
     return ok, detail
+
+
+# ------------------------------------------------------------------ weekly report (Sunday, with the daily summary)
+def _week_counts(start: dt.datetime, end: dt.datetime) -> dict:
+    a, b = db.iso(start), db.iso(end)
+
+    n = db.count
+
+    def rows(q):
+        try:
+            return len(db.rows(q))
+        except RuntimeError as ex:
+            log.warning("Weekly report: %s", ex)
+            return 0
+
+    return {"found": n(f"found_at=gte.{a}&found_at=lt.{b}"),
+            "strong": n(f"found_at=gte.{a}&found_at=lt.{b}&ai_score=gte.80"),
+            "applied": n(f"applied_at=gte.{a}&applied_at=lt.{b}"),
+            "replies": rows(f"outbox?select=job_id&replied_at=gte.{a}&replied_at=lt.{b}&limit=1000"),
+            "interviews": n(f"status=eq.interview&status_updated_at=gte.{a}&status_updated_at=lt.{b}"),
+            "offers": n(f"status=eq.offer&status_updated_at=gte.{a}&status_updated_at=lt.{b}"),
+            "rejected": n(f"status=eq.rejected&status_updated_at=gte.{a}&status_updated_at=lt.{b}")}
+
+
+def _vs(now: int, before: int) -> str:
+    if now == before:
+        return ""
+    return f"  _(▲ {now - before} vs last week)_" if now > before else f"  _(▼ {before - now} vs last week)_"
+
+
+def weekly_report(now_utc: dt.datetime, app_url: str = "") -> str:
+    """Sunday's message: the last 7 days next to the 7 before them."""
+    from . import whatsapp
+    app = (app_url or whatsapp.APP).rstrip("/")
+    week, prev = _week_counts(now_utc - dt.timedelta(days=7), now_utc), \
+        _week_counts(now_utc - dt.timedelta(days=14), now_utc - dt.timedelta(days=7))
+    start, end = now_utc - dt.timedelta(days=7) + offset(), now_utc + offset()
+    rate = f"{round(100 * week['replies'] / week['applied'])}%" if week["applied"] else "—"
+    lines = ["📈 *WEEKLY REPORT*", f"_{start:%d %b} – {end:%d %b}_", LINE,
+             f"📤 Applied: *{week['applied']}*{_vs(week['applied'], prev['applied'])}",
+             f"💬 Replies: *{week['replies']}*{_vs(week['replies'], prev['replies'])}",
+             f"🗣️ Interviews: *{week['interviews']}*{_vs(week['interviews'], prev['interviews'])}",
+             f"🎉 Offers: *{week['offers']}*",
+             f"❌ Rejections: *{week['rejected']}*", LINE,
+             f"🔎 New jobs found: *{week['found']}* · ⭐ strong matches: *{week['strong']}*",
+             f"📬 Reply rate: *{rate}* of applications", LINE, f"🗂️ Tracker: {app}/tracker"]
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ interview pings (about an hour before)
+PING_WINDOW = dt.timedelta(minutes=90)  # scans run hourly, so a ping lands 30 to 90 minutes before the interview
+
+
+def interview_pings(now_utc: dt.datetime, app_url: str = "") -> int:
+    """One WhatsApp message per interview starting in the next 90 minutes, once each. -> how many were sent."""
+    if provider() != "waha" or not db.enabled():
+        return 0
+    from . import whatsapp
+    app = (app_url or whatsapp.APP).rstrip("/")
+    try:
+        soon = db.interviews_between(db.iso(now_utc), db.iso(now_utc + PING_WINDOW))
+        if not soon:
+            return 0
+        done = {str(x) for r in db.rows(f"wa_outbox?select=refs&kind=eq.interview_ping&created_at=gte.{db.iso(now_utc - dt.timedelta(days=2))}")
+                for x in (r.get("refs") or [])}
+    except RuntimeError as ex:
+        log.warning("Interview pings: %s", ex)
+        return 0
+    sent = 0
+    for iv in soon:
+        key = f"{iv['id']}@{iv['interview_at']}"  # a moved interview gets a new ping
+        if key in done:
+            continue
+        text = interview_text(iv, now_utc, app)
+        ok, detail = send(text)
+        _record(now_utc, ok, error=not ok)
+        (log.info if ok else log.warning)("Interview ping: %s", detail)
+        if ok:
+            sent += 1
+            _remember(now_utc, text, [key], "interview_ping")
+    return sent
+
+
+def interview_text(iv: dict, now_utc: dt.datetime, app: str) -> str:
+    from . import whatsapp
+    at = dt.datetime.fromisoformat(str(iv["interview_at"]).replace("Z", "+00:00")).replace(tzinfo=None)
+    mins = max(0, round((at - now_utc).total_seconds() / 60))
+    lines = [f"⏰ *INTERVIEW IN {mins} MIN*", LINE,
+             f"💼 *{whatsapp._title(iv.get('title'), 60)}*",
+             f"🏢 {whatsapp._clean(iv.get('company') or '—', 40)}",
+             f"🕐 {f'{at + offset():%I:%M %p}'.lstrip('0')} (Oman time)"]
+    if iv.get("interview_note"):
+        lines.append(f"📝 {whatsapp._clean(iv['interview_note'], 160)}")
+    lines += [LINE, f"🎤 Practise now: {app}/jobs/{iv['id']}/interview", "All the best! 💪"]
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ replies that act: "apply 3", "skip 3"
+def _remember(now_utc: dt.datetime, text: str, refs: list, kind: str) -> None:
+    """A sent message and what it pointed at, in wa_outbox (already marked sent, so no other sender picks it up)."""
+    try:
+        db.post("wa_outbox", {"body": text[:3900], "kind": kind, "refs": refs or None, "sent_at": db.iso(now_utc),
+                              "attempts": 1})
+    except RuntimeError as ex:
+        log.warning("WhatsApp: couldn't save the %s (%s)", kind, ex)
+
+
+def remember_alert(now_utc: dt.datetime, text: str, ids: list[str]) -> None:
+    _remember(now_utc, text, list(ids), "waha_alert")
+
+
+CMD = re.compile(r"^\s*(apply|skip|help)\b[\s#:.-]*([\d\s,&+and]*)$", re.I)
+INBOX_HOURS = 3  # a command older than this is left alone (a scan runs every hour)
+
+
+def _waha(method: str, path: str, **kw):
+    base, session = _env("WAHA_URL").rstrip("/"), _env("WAHA_SESSION", "default")
+    return requests.request(method, f"{base}/api/{path.replace('{session}', session)}",
+                            headers={"X-Api-Key": _env("WAHA_API_KEY")}, timeout=30, **kw)
+
+
+def inbox() -> list[dict]:
+    """Recent messages in the chat with phone() that phone() sent (not ours). Only that one chat is ever read,
+    so only the alert number can give commands."""
+    try:
+        r = _waha("GET", f"{{session}}/chats/{phone()}@c.us/messages", params={"limit": 30, "downloadMedia": "false"})
+        msgs = r.json() if r.status_code == 200 else []
+    except (requests.RequestException, ValueError):
+        return []
+    out = []
+    for m in msgs if isinstance(msgs, list) else []:
+        sender = re.sub(r"\D", "", str(m.get("from") or "").split("@")[0]) if "@c.us" in str(m.get("from") or "") else ""
+        if m.get("fromMe") or (sender and sender != phone()):
+            continue
+        out.append({"id": str(m.get("id") or ""), "ts": int(m.get("timestamp") or 0), "body": str(m.get("body") or "")})
+    return [m for m in out if m["id"]]
+
+
+def parse(body: str) -> tuple[str, list[int]] | None:
+    m = CMD.match(body or "")
+    if not m:
+        return None
+    return m.group(1).lower(), [int(n) for n in re.findall(r"\d+", m.group(2))][:10]
+
+
+HELP = ("🤖 *What you can reply*\n"
+        "• *apply 3*: apply to job 3 of the last alert (a CV made for that job + email to HR)\n"
+        "• *skip 3*: hide job 3\n"
+        "• *apply 1 4 5* works too\n"
+        "The number is the one in the latest job alert.")
+
+
+def handle_commands(now_utc: dt.datetime, app_url: str = "") -> int:
+    """Reads replies to the alerts and acts on them. -> how many commands were handled."""
+    if provider() != "waha" or not db.enabled():
+        return 0
+    msgs = [m for m in inbox() if m["ts"] >= (now_utc - dt.timedelta(hours=INBOX_HOURS)).replace(tzinfo=dt.timezone.utc).timestamp()]
+    cmds = [(m, parse(m["body"])) for m in msgs]
+    cmds = [(m, c) for m, c in cmds if c]
+    if not cmds:
+        return 0
+    try:
+        seen = {r.get("msg_id") for r in db.rows(f"wa_commands?select=msg_id&created_at=gte.{db.iso(now_utc - dt.timedelta(days=2))}")}
+        alerts = db.rows(f"wa_outbox?select=refs,sent_at&kind=eq.waha_alert&sent_at=gte.{db.iso(now_utc - dt.timedelta(days=2))}&order=sent_at.desc&limit=60")
+    except RuntimeError as ex:
+        log.warning("WhatsApp commands: %s", ex)
+        return 0
+    handled = 0
+    for m, (verb, nums) in sorted(cmds, key=lambda x: x[0]["ts"]):
+        if m["id"] in seen:
+            continue
+        when = dt.datetime.fromtimestamp(m["ts"], dt.timezone.utc).replace(tzinfo=None)
+        refs = next((a.get("refs") or [] for a in alerts
+                     if dt.datetime.fromisoformat(str(a["sent_at"]).replace("Z", "+00:00")).replace(tzinfo=None) <= when), [])
+        reply = HELP if verb == "help" or not nums else act(verb, nums, refs, now_utc, app_url)
+        try:  # saved before the reply: a command is never answered twice
+            db.post("wa_commands", {"body": m["body"][:500], "reply": reply[:2000], "msg_id": m["id"]})
+        except RuntimeError as ex:
+            log.warning("WhatsApp commands: couldn't save one, so not answering it (%s)", ex)
+            continue
+        ok, detail = send(reply)
+        _record(now_utc, ok, error=not ok)
+        handled += 1
+        (log.info if ok else log.warning)("WhatsApp command %s: %s", verb, detail)
+    return handled
+
+
+def act(verb: str, nums: list[int], refs: list, now_utc: dt.datetime, app_url: str = "") -> str:
+    from . import mailer, whatsapp
+    app = (app_url or whatsapp.APP).rstrip("/")
+    if not refs:
+        return "🤔 I couldn't find the alert that number came from. Reply with the number from the latest job alert."
+    picked = {n: refs[n - 1] for n in nums if 1 <= n <= len(refs)}
+    bad = [n for n in nums if n not in picked]
+    jobs = {}
+    if picked:
+        try:
+            jobs = {j["id"]: j for j in db.rows(f"jobs?select=id,title,company,emails,url,status&id=in.({','.join(set(picked.values()))})")}
+        except RuntimeError as ex:
+            log.warning("WhatsApp commands: %s", ex)
+            return "⚠️ I couldn't reach the job list just now. Please send it again in a bit."
+    lines = []
+    for n, jid in picked.items():
+        j = jobs.get(jid)
+        if not j:
+            lines.append(f"{NUMS[n - 1]} not found any more")
+            continue
+        name = f"*{whatsapp._title(j.get('title'), 50)}*" + (f" · {whatsapp._clean(j.get('company'), 30)}" if j.get("company") else "")
+        try:
+            if verb == "skip":
+                db.patch(f"jobs?id=eq.{jid}", {"status": "hidden"})
+                lines.append(f"🙈 {NUMS[n - 1]} Skipped: {name}")
+            elif j.get("status") in ("applied", "interview", "offer"):
+                lines.append(f"✔️ {NUMS[n - 1]} Already applied: {name}")
+            elif not mailer.recruiter_email(j.get("emails")):
+                lines.append(f"⚠️ {NUMS[n - 1]} No HR email for {name}. Apply on the site: {whatsapp.short(j.get('url') or f'{app}/jobs/{jid}', app)}")
+            else:
+                db.post("apply_requests?on_conflict=job_id", {"job_id": jid, "source": "whatsapp", "done_at": None, "note": None},
+                        "return=minimal,resolution=merge-duplicates")
+                lines.append(f"✅ {NUMS[n - 1]} Applying: {name}\n   A CV made for this job + an email to HR go out within the hour.")
+        except RuntimeError as ex:
+            log.warning("WhatsApp commands: %s", ex)
+            lines.append(f"⚠️ {NUMS[n - 1]} Couldn't save that just now. Please send it again.")
+    if bad:
+        lines.append(f"🤔 The last alert had {len(refs)} job{'s' if len(refs) != 1 else ''}, so there's no {', '.join(map(str, bad))}.")
+    return "\n".join(lines)

@@ -388,6 +388,11 @@ def main():
         bounces.check(now)
     if use_db:  # applications from your Gmail: find missing recruiter emails, draft for strong matches, send approved
         msgs += contacts.find(cfg.get("apply") or {}, now)
+        if args.mode == "run" and wati.provider() == "waha":  # replies to the WhatsApp alerts: "apply 3", "skip 3"
+            try:
+                wati.handle_commands(now, telegram.app_url())
+            except Exception as ex:  # noqa: BLE001 — never fail the scan
+                log.warning("WhatsApp commands failed: %s", type(ex).__name__)
         mailer.prepare_requested(profile, now, cfg)  # "apply 2" from WhatsApp: whatever the score or daily cap
         msgs += mailer.prepare(new, apply_mode, cfg.get("apply") or {}, profile, now,
                                telegram.app_url(), interactive, cfg)
@@ -472,6 +477,10 @@ def main():
             wati.maybe_send_slot(now, telegram.app_url())
         except Exception as ex:  # noqa: BLE001 — an alert problem must never fail the scan
             log.warning("WATI slot failed: %s", type(ex).__name__)
+        try:
+            wati.interview_pings(now, telegram.app_url())  # WAHA: a ping 30-90 minutes before each interview
+        except Exception as ex:  # noqa: BLE001
+            log.warning("Interview pings failed: %s", type(ex).__name__)
 
     if use_db and args.mode == "run":  # phone notifications (Settings → Notifications → Phone notifications)
         items = []
