@@ -5,7 +5,7 @@ from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from radar import company_site as cs
-from radar import db, hr_numbers, wati, web_search, whatsapp
+from radar import db, hr_book, hr_numbers, wati, web_search, whatsapp
 from radar.availability import settings
 from radar.process import mobile, pretty_phone
 
@@ -47,7 +47,7 @@ class Numbers(unittest.TestCase):
 
 class Message(unittest.TestCase):
     def run_send(self, jobs, refs=(), now=NOW, on=lambda n: True, ok=True):
-        sent, saved = [], []
+        sent, saved, self.marks = [], [], []
 
         def rows(path):
             if path.startswith("jobs"):
@@ -60,7 +60,7 @@ class Message(unittest.TestCase):
                 mock.patch.object(wati, "send", lambda text: (sent.append(text) or ok, "x")), mock.patch.object(wati, "_record"), \
                 mock.patch.object(wati, "_remember", lambda now, text, refs, kind: saved.append((refs, kind))), mock.patch.object(hr_numbers, "on_whatsapp", on), \
                 mock.patch.object(whatsapp, "short", lambda url, app="": links.append(url) or f"{app}/s/x"), \
-                mock.patch.object(hr_numbers.message, "__defaults__", ("", 0, on, ())):
+                mock.patch.object(db, "patch", lambda p, b: self.marks.append((p, b))):
             n = hr_numbers.send(now, CFG, PROFILE, "https://app.example")
         return n, sent, saved, links
 
@@ -82,15 +82,27 @@ class Message(unittest.TestCase):
         self.assertIn("May I send you my CV here?", text)
         self.assertIn("https://app.example/s/x", sent[0])
         self.assertIn("applied by email for Planner at Fabrikam Pvt. Ltd. Is it still open?",
-                      hr_numbers.opener(row("Planner", [], status="applied", company="Fabrikam Pvt. Ltd."), PROFILE, S))
+                      hr_book.opener(row("Planner", [], status="applied", company="Fabrikam Pvt. Ltd."), PROFILE, S))
 
     def test_landlines_call_only_and_quiet_hours(self):
         self.assertEqual(self.run_send([row("Production Engineer", ["020 2712 3456"])])[0], 0)
         _, sent, _, links = self.run_send([row("Production Engineer", ["70000 12345"])], on=lambda n: False)
         self.assertEqual(links, [])
         self.assertIn("Call only", sent[0])
+        self.assertEqual(self.marks, [("hr_contacts?contact_key=eq.917000012345", {"on_whatsapp": False})])
         self.assertEqual(self.run_send([row("Production Engineer", ["70000 12345"])], now=NOW.replace(hour=20))[0], 0)  # midnight in Oman
         self.assertEqual(self.run_send([row("Production Engineer", ["70000 12345"])], ok=False)[2], [])  # not sent: tried again next time
+
+    def test_the_first_message_of_the_day_is_the_report(self):
+        day = {"new": 23, "numbers": 14, "waiting": 95, "due": 4, "mailed": 41, "answers": 3}
+        with mock.patch.object(hr_book, "day_numbers", lambda now: day):
+            n, sent, _, _ = self.run_send([row("Business Analyst", ["70000 12345"], description="Contact Person: Ms. Neha Example, 70000 12345")], now=NOW.replace(hour=4))
+            self.assertEqual(n, 1)
+            for part in ("HR REPORT · Mon, 28 Dec", "*23* new HR contacts since yesterday, *14* with a mobile number", "*41* applications mailed", "*4* of your WhatsApp chats",
+                         "+91 70000 12345 · Neha Example", "https://app.example/contacts"):
+                self.assertIn(part, sent[0])
+            self.assertIn("HR REPORT", self.run_send([], now=NOW.replace(hour=4))[1][0])  # also on a morning without new numbers
+            self.assertEqual(self.run_send([], now=NOW)[1], [])
 
     def test_eight_at_a_time(self):
         jobs = [row(f"Production Engineer {i}", [f"70000 1234{i}" if i < 10 else f"70000 1235{i - 10}"]) for i in range(12)]

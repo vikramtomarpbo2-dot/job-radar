@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LayoutDashboard, BriefcaseBusiness, SquareKanban, ChartNoAxesColumn, Gauge, UserRound, SlidersHorizontal, Bell, Search,
+import { LayoutDashboard, BriefcaseBusiness, SquareKanban, ContactRound, ChartNoAxesColumn, Gauge, UserRound, SlidersHorizontal, Bell, Search,
   Inbox, Bookmark, Sparkles, Radar, LogOut, CornerDownLeft, Bot, BellRing } from "lucide-react";
 import { createClient } from "@/lib/db/client";
 import { cn } from "@/lib/format";
@@ -52,6 +52,7 @@ export function CommandPalette() {
     { id: "cards", group: "Go to", label: "Swipe through new jobs", hint: "Card view", icon: Sparkles, run: go("/jobs?view=cards&status=new") },
     { id: "saved", group: "Go to", label: "Saved jobs", icon: Bookmark, run: go("/jobs?status=saved") },
     { id: "tracker", group: "Go to", label: "Tracker", hint: "Applications pipeline", icon: SquareKanban, run: go("/tracker") },
+    { id: "contacts", group: "Go to", label: "HR contacts", hint: "Who to message today", icon: ContactRound, run: go("/contacts") },
     { id: "insights", group: "Go to", label: "Insights", icon: ChartNoAxesColumn, run: go("/insights") },
     { id: "usage", group: "Go to", label: "Usage & limits", icon: Gauge, run: go("/usage") },
     { id: "notes", group: "Go to", label: "Notifications", icon: Bell, run: go("/notifications") },

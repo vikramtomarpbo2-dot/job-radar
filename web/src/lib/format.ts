@@ -72,5 +72,13 @@ export function whatsappUrl(phone: string, text: string): string | null {
   return full ? `https://wa.me/${full}?text=${encodeURIComponent(text)}` : null;
 }
 
+/** 919812345678 is +91 98123 45678 (same as pretty_phone() in radar/process.py). */
+export function prettyPhone(n: string): string {
+  const code = MOBILE.test(n) ? (n.startsWith("91") && n.length === 12 ? "91" : n.slice(0, 3)) : "";
+  if (!code) return n;
+  const rest = n.slice(code.length), half = rest.length === 10 ? 5 : 4;
+  return `+${code} ${rest.slice(0, -half)} ${rest.slice(-half)}`;
+}
+
 /** A moment that is still to come. */
 export const isAhead = (iso: string | null | undefined) => Boolean(iso && Date.parse(iso) > Date.now());

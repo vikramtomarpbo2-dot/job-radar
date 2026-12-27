@@ -133,6 +133,14 @@ export type Settings = {
   mail_paused_until?: string | null;
 };
 
+/** A recruiter or hiring desk, written down by radar/hr_book.py with the texts to send. */
+export type HrContact = {
+  contact_key: string; name: string | null; company: string; role: string | null; city: string | null; country: string | null;
+  phone: string | null; on_whatsapp: boolean | null; email: string | null; job_id: string | null; score: number | null; source: string | null;
+  whatsapp_text: string | null; followup_text: string | null; email_subject: string | null; email_text: string | null;
+  state: "new" | "messaged" | "answered" | "done"; messaged_at: string | null; first_seen: string; last_seen: string;
+};
+
 export type Outbox = {
   job_id: string; to_email: string; subject: string; body: string;
   state: "draft" | "approved" | "sent" | "failed" | "skipped"; mode: "review" | "auto" | "manual";

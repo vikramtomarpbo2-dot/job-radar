@@ -36,7 +36,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, boards, bounces, careers, contacts, db, fields, hr_numbers, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
+from radar import ai, boards, bounces, careers, contacts, db, fields, hr_book, hr_numbers, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -477,6 +477,12 @@ def main():
         note = whatsapp.updates(notify.pending(), telegram.app_url())  # reminders, interviews today, tips, system notes
         if note:
             whatsapp.send(note)
+
+    if use_db and args.mode == "run":  # who to write to, with a message ready for each (HR contacts in the app)
+        try:
+            hr_book.update(now, cfg, profile)
+        except Exception as ex:  # noqa: BLE001 — never fail the scan
+            log.warning("HR contacts failed: %s: %s", type(ex).__name__, str(ex)[:160])
 
     if use_db and args.mode == "run" and wati.enabled():  # WAHA/WATI: one summary at each slot (8, 10, 12, 16, 20 Oman time)
         try:

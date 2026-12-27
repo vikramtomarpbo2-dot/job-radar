@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, ChartNoAxesColumn, Search, Gauge, Ellipsis, Bell as BellIcon, X } from "lucide-react";
+import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, ChartNoAxesColumn, Search, Gauge, Ellipsis, Bell as BellIcon, X, ContactRound } from "lucide-react";
 import { cn, timeAgo } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { Bell, type BellData } from "./bell";
@@ -17,6 +17,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     { href: "/", label: "Home", icon: LayoutDashboard },
     { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
     { href: "/tracker", label: "Tracker", icon: SquareKanban },
+    { href: "/contacts", label: "HR contacts", icon: ContactRound },
   ] },
   { label: "Grow", items: [
     { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
@@ -34,6 +35,7 @@ const TABS: NavItem[] = [
   { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
 ];
 const MORE: NavItem[] = [
+  { href: "/contacts", label: "HR contacts", icon: ContactRound },
   { href: "/usage", label: "Usage & limits", icon: Gauge },
   { href: "/notifications", label: "Notifications", icon: BellIcon },
   { href: "/profile", label: "Profile", icon: UserRound },
