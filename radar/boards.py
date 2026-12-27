@@ -4,7 +4,7 @@
   Shine        full postings
   Apna         entry-level jobs in Indian cities; the posting itself is read for jobs in your fields
   Internshala  fresher jobs
-  iimjobs      consulting, operations and analyst jobs; hirist is its sister site for technology
+  iimjobs      consulting, operations and analyst jobs, with their skills but not their text; hirist is its sister site for technology
   Himalayas    remote jobs open to India
   Amazon       its own offices and warehouses in India
 
@@ -119,7 +119,8 @@ def foundit(term: str, page: int, days: int, max_years: int):
         lo, hi = ((j.get(k) or {}).get("absoluteValue") for k in ("minimumSalary", "maximumSalary"))
         body = _text(j.get("description"))
         if j.get("showContactDetails") and j.get("recruiterContactNumber"):  # the recruiter chose to show it
-            body += f" Contact: {_text(j.get('recruiterName')) or 'recruiter'}, {j['recruiterContactNumber']}"
+            who = _text(j.get("recruiterName"))
+            body += f" Contact: {who if re.search('[A-Za-z]{2}', who) else 'recruiter'}, {j['recruiterContactNumber']}"
         years = (j.get("minimumExperience") or {}).get("years")
         out.append(Job(title=j["title"], company=j.get("companyName") or (j.get("company") or {}).get("name") or "",
                        location=", ".join(dict.fromkeys(p["city"] for p in places if p.get("city"))) or "India", country="India",
@@ -233,8 +234,8 @@ BOARDS = {
     "shine": ("Shine", shine, 5, 1.0, 2, False),
     "apna": ("Apna", apna, 2, 1.5, 3, True),
     "internshala": ("Internshala", internshala, 2, 1.5, 7, False),
-    "iimjobs": ("iimjobs", _iim("iimjobs.com", "iimjobs"), 2, 1.0, 10, True),
-    "hirist": ("hirist", _iim("hirist.tech", "hirist"), 1, 1.0, 10, True),
+    "iimjobs": ("iimjobs", _iim("iimjobs.com", "iimjobs"), 2, 1.0, 10, False),
+    "hirist": ("hirist", _iim("hirist.tech", "hirist"), 1, 1.0, 10, False),
     "himalayas": ("Himalayas", himalayas, 2, 1.0, 7, False),
     "amazon": ("Amazon", amazon, 1, 1.0, 7, False),
 }

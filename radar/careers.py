@@ -25,6 +25,7 @@ FILE = pathlib.Path(__file__).with_name("careers.json")
 HEAD = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", "Accept": "application/json"}
 WORKERS = 12
 DETAILS = 60  # openings whose text is read in one scan
+MAX_AGE = 45  # days: many employers leave old openings standing
 INDIA = re.compile(r"\bindia\b|\bIND\b|bengaluru|bangalore|mumbai|\bpune\b|hyderabad|chennai|gurgaon|gurugram|noida|\bdelhi\b|kolkata|ahmedabad|jaipur|"
                    r"indore|bhopal|\bkochi\b|coimbatore|chandigarh|nagpur|vadodara|trivandrum|thiruvananthapuram|mysore|mysuru|visakhapatnam|\bgoa\b", re.I)
 
@@ -116,8 +117,9 @@ def fetch(cfg: dict, slot: int | None = None, known=None) -> list[Job]:
             return []
     with ThreadPoolExecutor(WORKERS) as pool:
         jobs = [j for found in pool.map(one, todo) for j in found]
-    want = [j for j in jobs if j.text_at and not j.description and fields.group(j.title)
-            and not fields.needs_other(j.title) and not fields.unwanted(j.title)]
+    total, oldest = len(jobs), (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=MAX_AGE)).strftime("%Y-%m-%d")
+    jobs = [j for j in jobs if fields.group(j.title) and not fields.needs_other(j.title) and not fields.unwanted(j.title) and (not j.posted or j.posted >= oldest)]
+    want = [j for j in jobs if j.text_at and not j.description]
     old = known([j.key for j in want]) if known and want else set()
     want = sorted((j for j in want if j.key not in old), key=lambda j: not fields.focus(j.title))[:DETAILS]
 
@@ -128,6 +130,6 @@ def fetch(cfg: dict, slot: int | None = None, known=None) -> list[Job]:
             log.info("Careers: no text for %s at %s (%s)", j.title[:50], j.company, type(ex).__name__)
     with ThreadPoolExecutor(WORKERS) as pool:
         list(pool.map(text, want))
-    log.info("Careers  %d employers, %d openings in India, text read for %d%s", len(todo), len(jobs), len(want),
+    log.info("Careers  %d employers, %d openings in India, %d in your fields, text read for %d%s", len(todo), total, len(jobs), len(want),
              f"; no answer from {', '.join(failed[:5])}{' and more' if len(failed) > 5 else ''}" if failed else "")
     return jobs

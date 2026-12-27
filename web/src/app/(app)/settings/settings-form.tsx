@@ -5,7 +5,7 @@ import { createClient } from "@/lib/db/client";
 import type { Settings, SearchConfig } from "@/lib/types";
 import { Panel, PanelTitle, btn } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/format";
-import { LOCATION_GROUPS, PRIORITIES, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURCES, DEFAULT_BUDGET, SCALE_BUDGET, coverage, seedFromLegacy, type Loc, type UniversalSearch } from "@/lib/search";
+import { LOCATION_GROUPS, PRIORITIES, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURCES, BOARDS, DEFAULT_BUDGET, SCALE_BUDGET, coverage, seedFromLegacy, type Loc, type UniversalSearch } from "@/lib/search";
 
 const MODES = [
   { v: "approve", t: "I send each one myself", d: "AI writes the email in the job's Apply kit; you press Send in the app." },
@@ -34,19 +34,22 @@ export function SettingsForm({ initial, status, suggest }: {
   const setRep = (patch: Partial<NonNullable<SearchConfig["replies"]>>) => setCfg((c) => ({ ...c, replies: { ...REPLY_DEFAULTS, ...c.replies, ...patch } }));
   const f = cfg.filters ?? {};
   const setF = (patch: Partial<NonNullable<SearchConfig["filters"]>>) => setCfg((c) => ({ ...c, filters: { ...c.filters, ...patch } }));
-  const setPart = <K extends "jsearch" | "naukri" | "jobspy" | "adzuna" | "gmail">(k: K, patch: Partial<NonNullable<SearchConfig[K]>>) =>
+  const setPart = <K extends "jsearch" | "naukri" | "jobspy" | "adzuna" | "gmail" | "boards" | "careers">(k: K, patch: Partial<NonNullable<SearchConfig[K]>>) =>
     setCfg((c) => ({ ...c, [k]: { ...(c[k] as object), ...patch } }));
   const sites = cfg.jobspy?.sites ?? ["indeed", "linkedin"];
   const JOBSPY: Record<string, string> = { linkedin: "linkedin", indeed: "indeed", glassdoor: "glassdoor", bayt: "bayt", naukri_free: "naukri" };
+  const off = cfg.boards?.off ?? [];
   const on = (k: string) => k in JOBSPY
     ? cfg.jobspy?.enabled !== false && sites.includes(JOBSPY[k])
+    : BOARDS.includes(k) ? cfg.boards?.enabled !== false && !off.includes(k)
     : (cfg[k as "jsearch"] as { enabled?: boolean } | undefined)?.enabled !== false;
   function toggleSource(k: string) {
     if (k in JOBSPY) {
       const site = JOBSPY[k];
       const next = sites.includes(site) ? sites.filter((x) => x !== site) : [...sites, site];
       setPart("jobspy", { sites: next, enabled: next.length > 0 });
-    } else setPart(k as "jsearch", { enabled: !on(k) });
+    } else if (BOARDS.includes(k)) setPart("boards", { enabled: true, off: on(k) ? [...off, k] : off.filter((x) => x !== k) });
+    else setPart(k as "jsearch", { enabled: !on(k) });
   }
   const scale = Boolean(cfg.scale?.enabled);
   const setScale = (patch: Partial<NonNullable<SearchConfig["scale"]>>) => setCfg((c) => ({ ...c, scale: { ...c.scale, ...patch } }));
@@ -135,13 +138,14 @@ export function SettingsForm({ initial, status, suggest }: {
             <Cov name="LinkedIn · Indeed · Naukri (free)" c={cov.jobspy} off={!on("linkedin") && !on("indeed") && !on("naukri_free") && !on("glassdoor") && !on("bayt")} />
             <Cov name="Naukri (Apify)" c={cov.naukri} off={!on("naukri")} india />
             <Cov name="Adzuna" c={cov.adzuna} off={!on("adzuna")} india />
+            <Cov name="Foundit, Shine, Apna and the other boards" c={cov.boards} off={!BOARDS.some(on)} india />
           </ul>
           <p className="mt-4 rounded-2xl bg-[color-mix(in_srgb,var(--lagoon)_10%,transparent)] px-4 py-3 text-sm">
             ≈ <b className="tabular">{cov.estimate.toLocaleString("en-US")}</b> postings scanned a day before duplicates are removed.
           </p>
           <p className="mt-3 text-xs text-faint">
             Each role, skill or company is searched in each location. Sources with a limit search a fixed number a day and take turns,
-            so a long list is still fully covered in a few days. Adzuna and Naukri only cover India.
+            so a long list is still fully covered in a few days. Adzuna, Naukri, the other boards and the company career sites only cover India.
           </p>
         </Panel>
 

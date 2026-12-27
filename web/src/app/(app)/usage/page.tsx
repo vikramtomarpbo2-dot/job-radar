@@ -25,7 +25,17 @@ const DEFS: Def[] = [
     note: "Pauses itself at 90% of the monthly Apify credit." },
   { key: "naukri_free", name: "Naukri (free)", via: "Public search · free", icon: <BriefcaseBusiness size={18} />, kind: "free", planKey: "jobspy", unit: "searches",
     note: "India only. Searched alongside LinkedIn and Indeed." },
-  { key: "database", name: "Database storage", via: "Supabase free plan", icon: <Database size={18} />, kind: "quota", unit: "MB",
+  { key: "foundit", name: "Foundit", via: "Public search · free", icon: <Search size={18} />, kind: "free", unit: "pages", note: "Formerly Monster India." },
+  { key: "shine", name: "Shine", via: "Public search · free", icon: <Search size={18} />, kind: "free", unit: "pages" },
+  { key: "apna", name: "Apna", via: "Public search · free", icon: <Search size={18} />, kind: "free", unit: "pages" },
+  { key: "internshala", name: "Internshala", via: "Public search · free", icon: <Search size={18} />, kind: "free", unit: "pages" },
+  { key: "iimjobs", name: "iimjobs", via: "Public search · free", icon: <Search size={18} />, kind: "free", unit: "pages" },
+  { key: "hirist", name: "hirist", via: "Public search · free", icon: <Search size={18} />, kind: "free", unit: "pages" },
+  { key: "himalayas", name: "Himalayas", via: "Public API · free", icon: <Search size={18} />, kind: "free", unit: "pages" },
+  { key: "amazon", name: "Amazon", via: "Its own job site · free", icon: <Building2 size={18} />, kind: "free", unit: "pages" },
+  { key: "careers", name: "Company career sites", via: "About 700 employers · free", icon: <Building2 size={18} />, kind: "free", unit: "employers",
+    note: "Each employer's own job site is read once a day." },
+  { key: "database", name: "Database storage", via: "PostgreSQL on your AWS", icon: <Database size={18} />, kind: "quota", unit: "MB",
     note: "Weak old postings are trimmed after 14 days and removed after 120; saved, applied and 50%+ jobs are kept." },
   { key: "adzuna", name: "Adzuna", via: "Adzuna API · India", icon: <Coins size={18} />, kind: "daily", dailyLimit: 250, planKey: "adzuna", unit: "calls" },
   { key: "gmail_alerts", name: "Job-alert emails", via: "Your Gmail · free", icon: <Mail size={18} />, kind: "free", unit: "scans" },
@@ -103,7 +113,7 @@ export default async function UsagePage() {
         aside={<Link href="/settings" className={cn(btn.base, btn.soft, "py-2 text-sm")}><Settings2 size={15} /> Search settings</Link>} />
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat tone="tile-violet" label="Jobs fetched today" value={fmt(sum(todayRows.filter((r) => !["bedrock", "gemini", "groq", "company_site", "serper", "hunter", "gmail_send", "github_actions", "whatsapp"].includes(r.source)), "results"))} />
+        <Stat tone="tile-violet" label="Postings read today · target 75,000" value={fmt(sum(todayRows.filter((r) => !["bedrock", "gemini", "groq", "company_site", "serper", "hunter", "gmail_send", "github_actions", "whatsapp"].includes(r.source)), "results"))} />
         <Stat tone="tile-yellow" label="API calls today" value={fmt(sum(todayRows.filter((r) => r.source !== "github_actions"), "calls"))} />
         <Stat tone="tile-dark" label="Errors today" value={fmt(sum(todayRows, "errors"))} />
         <Stat tone="tile-dark" label="Last updated" value={last ? timeAgo(last) : "–"} small />

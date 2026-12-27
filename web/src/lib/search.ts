@@ -37,8 +37,20 @@ export const SOURCES = [
   { k: "naukri_free", l: "Naukri (free)", d: "India only, public search alongside LinkedIn and Indeed" },
   { k: "naukri", l: "Naukri (Apify)", d: "India only, paid from the $5 monthly Apify credit" },
   { k: "adzuna", l: "Adzuna", d: "India only" },
+  { k: "foundit", l: "Foundit", d: "Formerly Monster India; some postings show the recruiter's number" },
+  { k: "shine", l: "Shine", d: "India only" },
+  { k: "apna", l: "Apna", d: "Entry-level jobs in Indian cities" },
+  { k: "internshala", l: "Internshala", d: "Fresher jobs in India" },
+  { k: "iimjobs", l: "iimjobs", d: "Consulting, operations and analyst jobs in India" },
+  { k: "hirist", l: "hirist", d: "Technology and analyst jobs in India" },
+  { k: "himalayas", l: "Himalayas", d: "Remote jobs open to India" },
+  { k: "amazon", l: "Amazon", d: "Amazon's own openings in India" },
+  { k: "careers", l: "Company career sites", d: "About 700 employers' own sites with openings in India, read once a day" },
   { k: "gmail", l: "Job-alert emails", d: "Your Gmail JobAlerts label" },
 ] as const;
+
+/** Boards searched by radar/boards.py: every role once a day. Settings keeps the ones switched off in boards.off. */
+export const BOARDS = ["foundit", "shine", "apna", "internshala", "iimjobs", "hirist", "himalayas", "amazon"];
 
 const ROLE_WORD = /\b(engineer|analyst|manager|lead|specialist|executive|officer|consultant|coordinator|supervisor|trainee|associate|head|excellence)\b/i;
 const titleCase = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
@@ -83,13 +95,17 @@ export function coverage(s: UniversalSearch, cfg: SearchConfig, scale = false) {
     return { searches, perDay, days: searches ? Math.ceil(searches / Math.max(1, Math.min(searches, budget * runs))) : 0 };
   };
   const wide = scale && india.some((l) => !l.city) ? n : 0; // every term once a day across India, several hundred results deep
+  const asks = wide ? 48 : 0; // Indeed postings that say where to write (CONTACT in plan.py)
   const jobspy = row(all, b("jobspy"), 1, scale);
-  jobspy.perDay += wide;
+  jobspy.perDay += wide + asks;
+  const boardsOn = cfg.boards?.enabled !== false && india.length ? BOARDS.filter((k) => !(cfg.boards?.off ?? []).includes(k)) : [];
+  const onBoards = boardsOn.reduce((a, k) => a + (k === "amazon" ? Math.min(n, 12) : k === "hirist" ? Math.min(n, 25) : n), 0);
   const res = {
     jsearch: row(all, b("jsearch")),
     jobspy,
     naukri: row(nIndia, b("naukri")),
     adzuna: row(nIndia, b("adzuna"), scale ? 24 : 8),
+    boards: { searches: onBoards, perDay: onBoards, days: onBoards ? 1 : 0 },
   };
   // rough yield: postings a site search returns on average
   const sites = cfg.jobspy?.sites ?? ["indeed", "linkedin"];
@@ -100,7 +116,8 @@ export function coverage(s: UniversalSearch, cfg: SearchConfig, scale = false) {
   const gulfSites = sites.filter((x) => x !== "naukri").length;
   const jobspyOn = cfg.jobspy?.enabled !== false;
   const est = Math.round(
-    (jobspyOn ? (jobspy.perDay - wide) * (indiaShare * indiaSites + (1 - indiaShare) * gulfSites) * per + wide * 350 : 0)
+    (jobspyOn ? (jobspy.perDay - wide - asks) * (indiaShare * indiaSites + (1 - indiaShare) * gulfSites) * per + wide * 280 + asks * 200 : 0)
+    + onBoards * 30 + (cfg.careers?.enabled !== false && india.length ? 9000 : 0)
     + (cfg.adzuna?.enabled !== false ? res.adzuna.perDay * 6 : 0)
     + (cfg.naukri?.enabled !== false ? res.naukri.perDay * (cfg.naukri?.max_jobs ?? 25) : 0)
     + (cfg.jsearch?.enabled !== false ? res.jsearch.perDay * 10 : 0) + 200);
