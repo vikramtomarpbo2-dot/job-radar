@@ -43,6 +43,7 @@ NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|a
 MANGLED = re.compile(r"^[._-]|[._-]@|\.\.|^([^@]+)-\1@")  # also "name-name@", a doubled scrape
 MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
+DRAFTS_PER_SCAN = 12  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
 OPEN_SHARE = 0.3  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
 MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
 
@@ -275,7 +276,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
         seen.add(key)
         mailed.add(to)
         picks.append((j, to))
-        if len(picks) >= room:
+        if len(picks) >= min(room, DRAFTS_PER_SCAN):
             break
 
     auto, msgs = mode == "full_auto", []

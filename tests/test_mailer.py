@@ -43,6 +43,7 @@ class Prepare(unittest.TestCase):
         kinds = ["open" if "open" in r["to_email"] else "own" for r in out]
         self.assertEqual(kinds, ["own"] * 4 + ["open"] * 3)  # 30% of 10
         self.assertEqual(out[0]["to_email"], "jobs@own3-parts.co")  # best first, and only one for that company
+        self.assertLessEqual(len(out), mailer.DRAFTS_PER_SCAN)
         kits = [row for path, row in posted if path.startswith("apply_kits")]
         self.assertTrue(all(k["tailored_cv"]["experience"] for k in kits))
 
