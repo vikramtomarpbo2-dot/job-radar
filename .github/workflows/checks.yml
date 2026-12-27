@@ -86,3 +86,40 @@ jobs:
             for (const v of found) console.log(`${v.severity}: ${v.title} ${v.url}`);
             console.log(found.length ? "" : "nothing new");
             process.exit(found.length ? 1 : 0);' "$RUNNER_TEMP/audit.json"
+
+  live:
+    # after a merge (and every week): the site that visitors get really carries the protections the tests above saw
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Security headers on the live site
+        env:
+          SITE: https://job-radar.amplify.app
+        run: |
+          want() { grep -iqE "$1" "$RUNNER_TEMP/h" || { echo "missing: $1"; return 1; }; }
+          ok=
+          for i in $(seq 1 40); do   # a new version takes a few minutes to go live
+            curl -sS -o "$RUNNER_TEMP/page" -D "$RUNNER_TEMP/h" "$SITE/login" || true
+            if want "^content-security-policy: .*script-src 'self' 'nonce-[^']+' 'strict-dynamic'" && want "^content-security-policy: .*frame-ancestors 'none'" \
+              && want '^x-frame-options: deny' && want '^x-content-type-options: nosniff' && want '^strict-transport-security: max-age=[0-9]{8}' && want '^referrer-policy:'; then ok=1; break; fi
+            sleep 15
+          done
+          [ -n "$ok" ]
+          nonce=$(grep -ioE "'nonce-[^']+'" "$RUNNER_TEMP/h" | head -1 | sed "s/'nonce-//;s/'//")
+          grep -q "nonce=\"$nonce\"" "$RUNNER_TEMP/page" || { echo "the page's own scripts don't carry the nonce"; exit 1; }
+          echo "headers and nonce are live"
+      - name: A visitor gets nothing
+        env:
+          SITE: https://job-radar.amplify.app
+        run: |
+          code() { curl -sS -o /dev/null -w '%{http_code}' "$@"; }
+          is() { [ "$1" = "$2" ] || { echo "expected $1, got $2: $3"; exit 1; }; }
+          is 401 "$(code "$SITE/api/scan")" /api/scan
+          is 401 "$(code -X POST -H 'content-type: application/json' -d '{}' "$SITE/api/ai/kit")" /api/ai/kit
+          is 401 "$(code "$SITE/api/autofill/data")" /api/autofill/data
+          is 401 "$(code "$SITE/api/autofill/cv")" /api/autofill/cv
+          is 403 "$(code -X POST -H 'sec-fetch-site: cross-site' -d '{}' "$SITE/api/apply/email")" "another website"
+          curl -sS -o /dev/null -w '%{redirect_url}\n' "$SITE/profile" | grep -q '/login$'
+          curl -sS -o /dev/null -w '%{redirect_url}\n' -H 'x-middleware-subrequest: src/proxy:src/proxy:src/proxy:src/proxy:src/proxy' "$SITE/jobs" | grep -q '/login$'
+          echo "closed to visitors"
