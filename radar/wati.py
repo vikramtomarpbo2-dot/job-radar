@@ -182,34 +182,123 @@ def _hour(h: int) -> str:
 
 
 def summary(slot_utc: dt.datetime, app_url: str = "") -> str | None:
-    """The slot's message: jobs found since the previous slot, best first. None when there's nothing and
-    WATI_SEND_EMPTY is off."""
+    """The slot's message: jobs found since the previous slot, best match first. None when there's nothing and
+    WATI_SEND_EMPTY is off. WAHA gets the full WhatsApp layout (bold, emoji, lines, a link per job); WATI a short
+    text that fits one template value."""
     from . import whatsapp  # tidy titles and places the same way as the other WhatsApp messages
     since, until = window_start(slot_utc) + dt.timedelta(hours=1), slot_utc + dt.timedelta(hours=1)
     rng = f"found_at=gte.{db.iso(since)}&found_at=lt.{db.iso(until)}&status=neq.hidden"
     total = db.count(rng)
     strong = db.count(rng + "&ai_score=gte.80")
-    top = db.rows(f"jobs?select=id,title,company,location,ai_score&{rng}&order=ai_score.desc.nullslast&limit={10 if provider() == 'waha' else 5}")
+    top = db.rows(f"jobs?select=id,title,company,location,ai_score,url&{rng}&order=ai_score.desc.nullslast&limit={10 if provider() == 'waha' else 5}")
     try:
         replies = len(db.rows(f"outbox?select=job_id&replied_at=gte.{db.iso(since)}&limit=100"))
     except RuntimeError:
         replies = 0
     head_h = _hour((slot_utc + offset()).hour)
-    prev_h = _hour((window_start(slot_utc) + offset()).hour)
+    span = "in the last hour" if until - since <= dt.timedelta(hours=1) else f"since {'midnight' if (since + offset()).hour == 0 else _hour((since + offset()).hour)}"
     if not total and not replies:
         if _env("WATI_SEND_EMPTY", "0" if provider() == "waha" else "1") in ("0", "false", "no", "off"):
             return None
-        return f"{head_h} update: no new jobs since {prev_h}."
-    lines = [f"{head_h} update: {total} new job{'s' if total != 1 else ''} since {prev_h}"
-             + (f", {strong} strong match{'es' if strong != 1 else ''}" if strong else "")
-             + (f". {replies} recruiter repl{'ies' if replies != 1 else 'y'}" if replies else "") + "."]
-    for i, r in enumerate(top, 1):
+        return f"{head_h} update: no new jobs {span}."
+    if provider() != "waha":
+        lines = [f"{head_h} update: {total} new job{'s' if total != 1 else ''} {span}"
+                 + (f", {strong} strong match{'es' if strong != 1 else ''}" if strong else "")
+                 + (f". {replies} recruiter repl{'ies' if replies != 1 else 'y'}" if replies else "") + "."]
+        for i, r in enumerate(top, 1):
+            score = r.get("ai_score")
+            bits = [f"{i}) {whatsapp._title(r.get('title'), 45)}", whatsapp._clean(r.get("company"), 24),
+                    whatsapp._place(r.get("location"), 22), f"{score}%" if score is not None else ""]
+            lines.append(", ".join(b for b in bits if b))
+        if app_url:
+            lines.append(f"All jobs: {app_url.rstrip('/')}/jobs")
+        return "\n".join(lines)
+    app = (app_url or whatsapp.APP).rstrip("/")
+    sub = f"{total} new job{'s' if total != 1 else ''} {span}" + (f" · ⭐ {strong} strong match{'es' if strong != 1 else ''}" if strong else "")
+    lines = [f"🔔 *JOB ALERT · {head_h}*", f"_{sub}_", LINE]
+    for i, r in enumerate(top):
         score = r.get("ai_score")
-        bits = [f"{i}) {whatsapp._title(r.get('title'), 45)}", whatsapp._clean(r.get("company"), 24),
-                whatsapp._place(r.get("location"), 22), f"{score}%" if score is not None else ""]
-        lines.append(", ".join(b for b in bits if b))
-    if app_url:
-        lines.append(f"All jobs: {app_url.rstrip('/')}/jobs")
+        where = " · ".join(x for x in (f"🏢 {whatsapp._clean(r.get('company'), 30)}" if r.get("company") else "",
+                                       f"📍 {whatsapp._place(r.get('location'), 28)}" if r.get("location") else "") if x)
+        link = whatsapp.short(r.get("url") or f"{app}/jobs/{r['id']}", app)
+        if i:
+            lines.append("")
+        lines.append(f"{whatsapp._dot(score)} *{score}%*  *{whatsapp._title(r.get('title'), 60)}*" if score is not None
+                     else f"⏳ *{whatsapp._title(r.get('title'), 60)}*")
+        if where:
+            lines.append(where)
+        lines.append(f"🔗 {link}")
+    lines.append(LINE)
+    if replies:
+        lines.append(f"💬 *{replies} recruiter repl{'ies' if replies != 1 else 'y'}* · {app}/tracker")
+    if total > len(top):
+        lines.append(f"➕ {total - len(top)} more · {app}/jobs?status=new&sort=new")
+    lines.append("🟢 80%+  🟡 60-79%  🟠 below 60%")
+    return "\n".join(lines)
+
+
+LINE = "━━━━━━━━━━━━━━"
+
+
+def _ago_days(iso: str | None, now_utc: dt.datetime) -> int | None:
+    try:
+        then = dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).replace(tzinfo=None)
+    except ValueError:
+        return None
+    return max(0, (now_utc - then).days)
+
+
+def daily_summary(now_utc: dt.datetime, app_url: str = "") -> str:
+    """The 8 AM message: what was applied to in the last day, where every application stands, and who to talk to."""
+    from . import whatsapp
+    app = (app_url or whatsapp.APP).rstrip("/")
+    since = db.iso(now_utc - dt.timedelta(hours=24))
+    local = now_utc + offset()
+
+    def safe(fn, default):
+        try:
+            return fn()
+        except RuntimeError as ex:
+            log.warning("Daily summary: %s", ex)
+            return default
+
+    applied = safe(lambda: db.rows(f"jobs?select=title,company,status&applied_at=gte.{since}&order=applied_at.desc&limit=60"), [])
+    counts = {s: safe(lambda s=s: db.count(f"status=eq.{s}"), 0) for s in ("applied", "interview", "offer", "rejected")}
+    interviews = safe(lambda: db.interviews_between(db.iso(now_utc), db.iso(now_utc + dt.timedelta(hours=24))), [])
+    needs = safe(lambda: db.rows("replies?select=job_id,kind,summary,received_at&state=eq.needs_you&order=received_at.desc&limit=5"), [])
+    jobs = {}
+    if needs:
+        ids = ",".join(r["job_id"] for r in needs)
+        jobs = {j["id"]: j for j in safe(lambda: db.rows(f"jobs?select=id,title,company&id=in.({ids})"), [])}
+    follow = safe(lambda: db.due_followups(db.iso(now_utc - dt.timedelta(days=7))), [])
+
+    lines = [f"☀️ *GOOD MORNING · DAILY SUMMARY*", f"_{local:%A, %d %b}_", LINE,
+             f"📨 *Applied in the last 24 h: {len(applied)}*"]
+    for j in applied[:8]:
+        lines.append(f"• {whatsapp._title(j.get('title'), 45)} — {whatsapp._clean(j.get('company'), 28)}")
+    if len(applied) > 8:
+        lines.append(f"_…and {len(applied) - 8} more_")
+    if not applied:
+        lines.append("_None yesterday_")
+    lines += [LINE, "📊 *Where things stand*",
+              f"📤 Applied *{counts['applied']}*  ·  🗣️ Interview *{counts['interview']}*",
+              f"🎉 Offer *{counts['offer']}*  ·  ❌ Rejected *{counts['rejected']}*", LINE, "📞 *Talk to today*"]
+    talk = []
+    for iv in interviews[:3]:
+        try:
+            at = dt.datetime.fromisoformat(str(iv["interview_at"]).replace("Z", "+00:00")).replace(tzinfo=None) + offset()
+            when = f"{at:%I:%M %p}".lstrip("0")
+        except (ValueError, KeyError):
+            when = "today"
+        talk.append(f"📅 *Interview {when}* — {whatsapp._title(iv.get('title'), 40)} · {whatsapp._clean(iv.get('company'), 26)}")
+    for r in needs:
+        j = jobs.get(r["job_id"], {})
+        talk.append(f"✉️ *Reply needed* — {whatsapp._clean(j.get('company') or 'recruiter', 26)}: {whatsapp._clean(r.get('summary') or r.get('kind'), 70)}")
+    for j in follow[:3]:
+        d = _ago_days(j.get("applied_at"), now_utc)
+        talk.append(f"⏰ *Follow up* — {whatsapp._clean(j.get('company') or j.get('title'), 30)}" + (f" (applied {d} days ago)" if d else ""))
+    lines += talk or ["_Nobody waiting on you today_ ✅"]
+    lines += [LINE, f"📱 *Job Finder app:* {app}", f"🗂️ Tracker: {app}/tracker"]
     return "\n".join(lines)
 
 
@@ -223,6 +312,8 @@ def _send_waha(text: str) -> tuple[bool, str]:
     import random
     import time
     time.sleep(random.uniform(2, 8))  # not on the dot: WhatsApp Web watches for robot-like timing
+    from . import whatsapp
+    whatsapp._flush_links()  # save the message's short links before anyone can tap them
     base, session = _env("WAHA_URL").rstrip("/"), _env("WAHA_SESSION", "default")
     headers = {"X-Api-Key": _env("WAHA_API_KEY")}
     try:
@@ -231,6 +322,12 @@ def _send_waha(text: str) -> tuple[bool, str]:
     except requests.RequestException as ex:
         return False, f"couldn't reach WAHA ({type(ex).__name__}): is the WAHA server running?"
     if r.status_code in (200, 201):
+        global LAST_ID
+        try:
+            d = r.json()
+            LAST_ID = d.get("id") if isinstance(d.get("id"), str) else (d.get("id") or {}).get("_serialized") or (d.get("key") or {}).get("id")
+        except (ValueError, AttributeError):
+            LAST_ID = None
         return True, "WAHA sent it"
     if r.status_code == 401:
         return False, "HTTP 401: WAHA refused the API key (WAHA_API_KEY doesn't match the server's)."
@@ -241,6 +338,36 @@ def _send_waha(text: str) -> tuple[bool, str]:
     if st and st != "WORKING":
         return False, f"WAHA's WhatsApp isn't linked (session {st}): link the spare phone again (infra/aws/waha/README.md)."
     return False, _mask(f"HTTP {r.status_code}: {r.text[:200]}")
+
+
+LAST_ID: str | None = None  # WAHA's id for the last message sent, for pin()
+
+
+def pin(message_id: str | None, seconds: int = 86400) -> tuple[bool, str]:
+    """Pins a WAHA message in the chat for `seconds` (WhatsApp offers 24 h, 7 days or 30 days), so it unpins
+    itself and the next day's summary takes its place."""
+    if provider() != "waha" or not message_id:
+        return False, "nothing to pin"
+    if "_" not in message_id:  # NOWEB returns the bare key id; pinning needs the full one
+        message_id = f"true_{phone()}@c.us_{message_id}"
+    base, session = _env("WAHA_URL").rstrip("/"), _env("WAHA_SESSION", "default")
+    url = f"{base}/api/{session}/chats/{phone()}@c.us/messages/{requests.utils.quote(message_id, safe='')}/pin"
+    try:
+        r = requests.post(url, headers={"X-Api-Key": _env("WAHA_API_KEY")}, json={"duration": seconds}, timeout=30)
+    except requests.RequestException as ex:
+        return False, f"couldn't reach WAHA ({type(ex).__name__})"
+    return (True, "pinned") if r.status_code in (200, 201) else (False, _mask(f"pin: HTTP {r.status_code} {r.text[:150]}"))
+
+
+def daily_hour() -> int | None:
+    """Local hour of the daily summary (WAHA only), default 8; WATI_DAILY_HOUR=off turns it off."""
+    raw = _env("WATI_DAILY_HOUR", "8")
+    if provider() != "waha" or raw.lower() in ("off", "none", ""):
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return 8
 
 
 def _send_wati(text: str) -> tuple[bool, str]:
@@ -286,19 +413,33 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
     if cap is not None and month >= cap:
         log.warning("WhatsApp alerts: monthly cap reached (%d of %d), not sending", month, cap)
         return False
+    daily_ok = False
+    if daily_hour() is not None and (slot + offset()).hour == daily_hour():
+        try:
+            ok, detail = send(daily_summary(now_utc, app_url))
+        except RuntimeError as ex:
+            ok, detail = False, str(ex)
+        if ok:
+            daily_ok = True
+            pinned, pdetail = pin(LAST_ID)
+            log.info("Daily summary sent (%s)", pdetail)
+        else:
+            log.warning("Daily summary failed: %s", detail)
+        _record(now_utc, ok, error=not ok)
     try:
         text = summary(slot, app_url)
     except RuntimeError as ex:
-        log.warning("WATI: couldn't build the summary (%s)", ex)
-        return False
+        log.warning("WhatsApp alerts: couldn't build the summary (%s)", ex)
+        return daily_ok
     if text is None:
         _record(now_utc, False, slot)  # counts as this slot's turn, costs nothing
-        log.info("WATI: nothing new for the %s slot", _hour((slot + offset()).hour))
-        return False
+        log.info("WhatsApp alerts: nothing new for the %s slot", _hour((slot + offset()).hour))
+        return daily_ok
     ok, detail = send(text)
-    _record(now_utc, ok, slot if ok else None, error=not ok)
+    # after a daily summary went out, mark the slot handled even if the jobs message failed, so the summary isn't resent
+    _record(now_utc, ok, slot if (ok or daily_ok) else None, error=not ok)
     (log.info if ok else log.warning)(provider().upper() + " %s slot: %s", _hour((slot + offset()).hour), detail)
-    return ok
+    return ok or daily_ok
 
 
 def reply_alert(found: list[dict], app_url: str = "") -> str:
