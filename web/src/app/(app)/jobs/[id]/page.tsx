@@ -8,6 +8,7 @@ import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo, whatsapp
 import { aiConfigured } from "@/lib/gemini";
 import { companyKey } from "@/lib/autoapply";
 import { OPEN } from "@/lib/fields";
+import { wanted } from "@/lib/keywords";
 import { StatusControl, NotesBox, ScoreButton, CopyButton, InterviewBox } from "./job-actions";
 import { KitPanel } from "./kit-panel";
 
@@ -70,7 +71,7 @@ export default async function JobPage({ params, searchParams }: {
         <div className="flex min-w-0 flex-col gap-6">
           <KitPanel jobId={j.id} company={j.company} initialKit={kit as ApplyKit | null} initialOutbox={outbox as Outbox | null} initialTab={tab} recruiterEmail={j.emails[0] ?? ""}
             aiReady={aiConfigured()} mailReady={mailReady} hasCv={Boolean(profile?.cv_path)} hasCvText={Boolean(profile?.cv_text)}
-            appliedDays={appliedDays} />
+            appliedDays={appliedDays} ask={wanted(`${j.title}\n${(j.description ?? "").slice(0, 6000)}`)} />
 
           <Panel className="p-5 md:p-6">
             <details className="group" open={!kit}>

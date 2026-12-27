@@ -66,7 +66,11 @@ export type TailoredCv = {
   projects?: { name: string; bullets: string[] }[];
   education: { degree: string; school: string; year: string }[];
   certifications: string[];
+  ats?: { score: number; have: string[]; missing: string[] };
 };
+
+/** Your CV for one kind of role (radar/cv_versions.py). */
+export type CvVersion = { role: string; name: string; cv: TailoredCv; asked: { term: string; percent: number | null }[]; made_by: string; updated_at: string };
 
 /** A recruiter's answer to an application, and what went back (radar/replies.py). */
 export type Reply = {

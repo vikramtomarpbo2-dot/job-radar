@@ -36,7 +36,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, boards, bounces, careers, contacts, db, fields, hr_book, hr_numbers, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
+from radar import ai, boards, bounces, careers, contacts, cv_versions, db, fields, hr_book, hr_numbers, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -483,6 +483,10 @@ def main():
             hr_book.update(now, cfg, profile)
         except Exception as ex:  # noqa: BLE001 — never fail the scan
             log.warning("HR contacts failed: %s: %s", type(ex).__name__, str(ex)[:160])
+        try:
+            cv_versions.update(now, cfg, profile)  # one CV per kind of role, two per scan until all are there
+        except Exception as ex:  # noqa: BLE001 — never fail the scan
+            log.warning("CV versions failed: %s: %s", type(ex).__name__, str(ex)[:160])
 
     if use_db and args.mode == "run" and wati.enabled():  # WAHA/WATI: one summary at each slot (8, 10, 12, 16, 20 Oman time)
         try:

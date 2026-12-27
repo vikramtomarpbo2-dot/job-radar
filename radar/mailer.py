@@ -29,7 +29,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
 from . import ai, availability, bounces, db, fields, notify, outbound, usage
-from . import cv as cvs
+from . import cv as cvs, cv_versions
 from .company_site import GENERAL
 
 log = logging.getLogger("radar")
@@ -466,7 +466,9 @@ def send_followups(now, profile) -> int:
 
 # ------------------------------------------------------------------ delivery
 def _late_cv(job_id, prof, cfg):
-    """The CV for an application whose email was written on the website. None when it can't be made now."""
+    """The CV for an application whose email was written on the website. When the AI can't write it now: your version for that
+    kind of role."""
+    job = None
     try:
         job = (db.rows(f"jobs?id=eq.{job_id}&select=title,company,location,country,description") or [None])[0]
         cv = cvs.write(SimpleNamespace(**job), prof, {"apply": cfg or {}})["cv"] if job else None
@@ -475,6 +477,10 @@ def _late_cv(job_id, prof, cfg):
         return cv
     except (RuntimeError, ValueError) as ex:
         log.info("No CV made for job %s: %s", job_id, str(ex)[:120])
+    try:
+        return cv_versions.pick(SimpleNamespace(**job), prof) if job else None
+    except Exception as ex:  # noqa: BLE001 - the uploaded CV goes instead
+        log.warning("No role version for job %s: %s", job_id, type(ex).__name__)
         return None
 
 

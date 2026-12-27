@@ -3,15 +3,15 @@
 The AI picks and orders what your CV (Profile page) already says. check() then compares its answer with your CV line by line:
 an employer, title, date, number, tool or result that the CV doesn't show is taken out, a reworded line that says more than
 its original goes back to your own words, and when too little is left the CV you uploaded is attached instead. The opening of
-the email and the practical details are fixed sentences. The CV is drawn as a clean PDF with real text, which application
-systems can read.
+the email and the practical details are fixed sentences. The CV is drawn as a clean PDF with real text and the usual headings,
+which applicant tracking systems can read, and it shows the words of the posting that your CV can back (keywords.py).
 """
 import json
 import logging
 import pathlib
 import re
 
-from . import ai, availability
+from . import ai, availability, keywords
 
 log = logging.getLogger("radar")
 FONTS = pathlib.Path(__file__).parent / "fonts"
@@ -361,6 +361,38 @@ def subject_line(subject: str, name: str) -> str:
     return re.sub(r"[\s,:|–-]*\s" + re.escape(name) + r"\W*$", f" - {name}", s) if name and s.lower().rstrip(" .").endswith(name.lower()) else s
 
 
+def for_posting(cv: dict | None, profile: dict, ask: list[str]) -> dict | None:
+    """The checked CV with the asked-for words that your own CV can back, and how well it covers them (cv["ats"])."""
+    if not cv:
+        return cv
+    source = "\n".join([str(profile.get("cv_text") or ""), str(profile.get("summary") or ""), ", ".join(profile.get("skills") or [])])
+    cv = keywords.strengthen(cv, source, ask)
+    result = keywords.report(cv, ask)
+    return dict(cv, ats=result) if result else cv
+
+
+def from_your_lines(profile: dict, about: str, ask: list[str]) -> dict | None:
+    """A CV for a job or a kind of role without the AI: your own lines and skills, the ones it asks for first."""
+    text = profile.get("cv_text") or ""
+    held, words = jobs_held(text), _words(about)
+    rank = lambda x: (-sum(keywords.shows(x, a) for a in ask), -len(_words(x) & words))  # noqa: E731
+    exp = [{"company": h["company"], "bullets": sorted(_section(text, h, held), key=rank)[:5 if h is held[0] else 2]} for h in held]
+    return for_posting(check({"experience": exp}, profile, f"{about} {', '.join(ask)}"), profile, ask)
+
+
+def for_role(role: str, ask: list[str], profile: dict) -> dict | None:
+    """The CV for a kind of role, written for what its postings ask for most. RuntimeError when no AI answers."""
+    about = "Postings for this kind of role ask most for: " + ", ".join(ask)
+    raw = ai._generate(PROMPT.format(profile=ai._profile_text(profile, 8000), title=role, company="any company in India", location="India",
+                                     description=about, spec=CV_SPEC.replace("{{", "{").replace("}}", "}")), deadline_s=130, kind="write")
+    try:
+        d = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
+    except ValueError:
+        return None
+    d = d.get("cv") if isinstance(d, dict) else None
+    return for_posting(check(d, profile, f"{role} {about}"), profile, ask) if isinstance(d, dict) else None
+
+
 def write(job, profile: dict, cfg: dict | None = None, with_cv: bool = True) -> dict:
     """{'subject', 'body', 'cv': checked CV or None}. RuntimeError when no AI answers, ValueError when the answer is unusable."""
     with_cv = with_cv and bool(profile.get("cv_text"))
@@ -377,7 +409,8 @@ def write(job, profile: dict, cfg: dict | None = None, with_cv: bool = True) -> 
     subject = subject_line(d.get("subject"), profile.get("full_name") or "") if isinstance(d, dict) else ""
     if not subject:
         raise ValueError("empty draft")
-    cv = check(d["cv"] if isinstance(d.get("cv"), dict) else {}, profile, f"{job.title} {(job.description or '')[:4000]}") if with_cv else None
+    posting = f"{job.title}\n{(job.description or '')[:6000]}"
+    cv = for_posting(check(d["cv"] if isinstance(d.get("cv"), dict) else {}, profile, posting[:4000]), profile, keywords.wanted(posting)) if with_cv else None
     if with_cv and not cv:
         log.info("No CV made for %s: your CV text can't be read well enough, so the uploaded one goes", job.title)
     return {"subject": subject, "body": email_text(d.get("body"), job, profile, availability.settings(cfg)), "cv": cv}
@@ -445,13 +478,13 @@ def _draw(d: dict) -> bytes | None:
     contact = [re.sub(r"\s*\(.*?\)", "", c.get("location") or ""), c.get("phone"), c.get("email"), re.sub(r"^https?://(?:www\.)?", "", c.get("linkedin") or "")]
     line("   |   ".join(x for x in contact if x), 10, "", MUTED, 5)
     if d.get("summary"):
-        section("Profile")
+        section("Professional Summary")
         line(d["summary"])
     if d.get("skills"):
-        section("Key skills")
-        line("  •  ".join(d["skills"]))
+        section("Skills")
+        line(", ".join(d["skills"]))
     if d.get("experience"):
-        section("Experience")
+        section("Work Experience")
         for i, e in enumerate(d["experience"]):
             if i:
                 pdf.ln(1.2)
@@ -468,7 +501,7 @@ def _draw(d: dict) -> bytes | None:
             row(", ".join(x for x in (e.get("degree"), e.get("school")) if x), e.get("year") or "", bold=False)
     if d.get("certifications"):
         section("Certifications")
-        line("  •  ".join(d["certifications"]))
+        line(", ".join(d["certifications"]))
     return bytes(pdf.output()) if pdf.page_no() == 1 else None
 
 
