@@ -567,6 +567,13 @@ def _tell(m: dict, info: dict, state: str, answer: str, open_: list[str]) -> Non
                   "snippet": re.sub(r"\s+", " ", m["body"])[:400], "body": m["body"][:2000], "what": what, "state": state, "answer": answer, "open": open_, "when": None})
 
 
+def news() -> list[dict]:
+    """What to tell you about right away, most important first. Rejections only show on the Tracker page."""
+    order = {"interview": 0, "reply": 1}
+    return sorted((r for r in FOUND if r["kind"] != "reject"),
+                  key=lambda r: (r["state"] == "noted", r["state"] != "needs_you", order.get(r["kind"], 2)))
+
+
 def run(now: dt.datetime, profile: dict, cfg: dict, send: bool = True) -> int:
     """Reads new recruiter messages and answers them. send=False only logs what it would do. Returns how many were new."""
     from . import mailer

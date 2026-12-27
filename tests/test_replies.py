@@ -282,6 +282,12 @@ class Hours(unittest.TestCase):
         self.assertIn("Sunday, 3 January, at any time from 8:00 AM to 4:30 PM Saudi time", availability.slot(thursday, "Saudi Arabia", S))
         self.assertIn("Monday, 28 December", availability.slot(dt.datetime(2026, 12, 26, 21, 0), "India", S))  # already Sunday in Oman
 
+    def test_what_to_tell_first(self):
+        found = [{"kind": k, "state": st} for k, st in (("reject", "noted"), ("reply", "noted"), ("reply", "answered"), ("interview", "answered"), ("reply", "needs_you"))]
+        with mock.patch.object(replies, "FOUND", found):
+            self.assertEqual([(r["kind"], r["state"]) for r in replies.news()],
+                             [("reply", "needs_you"), ("interview", "answered"), ("reply", "answered"), ("reply", "noted")])
+
     def test_whatsapp_line(self):
         from radar import wati
         w = World([(message("hr@fabrikam.example", "Come to our office tomorrow."), "77")], [app()], read_as("in_person"))

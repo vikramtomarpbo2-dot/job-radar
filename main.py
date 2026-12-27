@@ -380,7 +380,7 @@ def main():
             replies.run(now, profile, cfg)
         except Exception as ex:  # noqa: BLE001 — a strange email must never stop the scan
             log.exception("Recruiter replies failed: %s", type(ex).__name__)
-        msgs += telegram.replies(replies.FOUND)
+        msgs += telegram.replies(replies.news())
     if use_db and big and sources.ERRORS:
         notify.add("system", "source_error", f"{len(sources.ERRORS)} source problem{'s' if len(sources.ERRORS) != 1 else ''} in today's scan",
                    "; ".join(sources.ERRORS)[:500], "/usage")
@@ -404,10 +404,11 @@ def main():
             telegram.send(msgs, silent=silent)
         except RuntimeError as ex:  # Telegram down: the scan's work is saved, so don't fail the run over it
             log.warning("Telegram: %s", ex)
-    if replies.FOUND and wati.enabled():  # recruiter replies matter even at night
-        wati.alert(now, wati.reply_alert(replies.FOUND, telegram.app_url()))
-    elif replies.FOUND and whatsapp.enabled():
-        whatsapp.send(whatsapp.replies_update(replies.FOUND))
+    news = replies.news()
+    if news and wati.enabled():  # recruiter replies matter even at night
+        wati.alert(now, wati.reply_alert(news, telegram.app_url()))
+    elif news and whatsapp.enabled():
+        whatsapp.send(whatsapp.replies_update(news))
     if whatsapp.enabled() and not silent and (cfg.get("whatsapp") or {}).get("when", "morning") != "off":
         update = whatsapp.apply_update(mailer.EVENTS, telegram.app_url())
         if update:
@@ -486,7 +487,7 @@ def main():
             items.append({"title": f"☀️ Good morning{', ' + ((profile or {}).get('full_name') or '').split()[0] if (profile or {}).get('full_name') else ''}!",
                           "body": f"{len(new)} new jobs this morning. Your top picks are ready.", "url": "/", "tag": "morning", "category": "jobs",
                           "actions": [{"action": "open", "title": "☀️ See today’s picks"}]})
-        for r in replies.FOUND[:2]:
+        for r in news[:2]:
             items.append({"title": ("🎉 Interview invite from " if r.get("kind") == "interview" else "📬 Reply from ") + (r.get("company") or r.get("addr") or ""),
                           "body": f"{whatsapp._title(r.get('title'), 50)}\n{whatsapp._clean(r.get('what'), 120)}"
                                   + ("\nAnswered for you" if r.get("state") == "answered" else "\nNeeds your answer" if r.get("state") == "needs_you" else ""), "url": f"/jobs/{r['job_id']}",
