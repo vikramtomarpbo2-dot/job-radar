@@ -9,7 +9,7 @@ from radar import ai, cv, cv_versions, db, keywords, mailer
 
 from .sample import PROFILE, job
 
-NOW = dt.datetime(2026, 12, 28, 4, 5, tzinfo=dt.timezone.utc)
+NOW = dt.datetime(2026, 12, 28, 4, 5)  # like main.py: UTC without a zone
 POSTING = ("Business Analyst\nPrepare dashboards in Power BI and advanced Excel, gather requirements from stakeholders, write SQL queries, "
            "map processes and run Kaizen events. Excel is a must.")
 

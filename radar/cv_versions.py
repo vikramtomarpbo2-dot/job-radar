@@ -87,7 +87,7 @@ def update(now, cfg, profile):
     mark, due = _hash(profile), []
     for key in NAMES:
         r = have.get(key)
-        age = now - dt.datetime.fromisoformat(str(r["updated_at"]).replace("Z", "+00:00")) if r else None
+        age = now - dt.datetime.fromisoformat(str(r["updated_at"])[:19]) if r else None  # both are UTC, without a zone
         if not r or r["cv_hash"] != mark or age > FRESH or (r["made_by"] != "ai" and age > RETRY):
             due.append(key)
     if not due:
