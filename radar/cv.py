@@ -64,7 +64,8 @@ RESULT = re.compile(r"\b(reduc|cut|lower|minimi[sz]|improv|increas|boost|enhanc|
 
 # what a recruiter shouldn't read in an application: that a tool finds and sends them
 SENT_BY_TOOL = re.compile(r"auto[- ]?appl|\bappl(?:y|ies|ying) to\b.{0,20}\b(?:jobs|roles|matches|openings)|job[- ]?(?:search|hunt|application|posting|listing|alert|portal)|recruiter repl|"
-                          r"application (?:submission|status)|track\w* applications|cover[- ]?letter|form[- ]?fill|auto[- ]?fill", re.I)
+                          r"application (?:submission|status)|track\w* (?:every |all |each |my )?applications?|"
+                          r"\bCV per job|tailored .{0,20}\bCV|found to interview|cover[- ]?letter|form[- ]?fill|auto[- ]?fill", re.I)
 
 
 def _neutral(s: str) -> str:
@@ -221,8 +222,23 @@ def _sums_up(bullet: str, section: list[str]) -> str | None:
     return as_written(bullet, section)
 
 
-def check(cv: dict, profile: dict) -> dict | None:
-    """The AI's CV with everything your real CV doesn't support taken out; None when too little is left."""
+def _own_skills(cv_text: str) -> list[str]:
+    """The skills your CV lists under its skills heading: "Tools: Excel, AutoCAD" gives Excel, AutoCAD."""
+    out, on = [], False
+    for row in cv_text.split("\n"):
+        head = row.strip()
+        if re.match(r"^(?:key |core |technical )?skills\b.{0,20}$", head, re.I):
+            on = True
+        elif on and re.match(r"^[A-Z][A-Z &/]{5,}$", head):
+            break
+        elif on and head:
+            out += [x.strip(" .-•") for x in re.split(r",(?![^(]*\))", re.sub(r"^[^:,]{3,50}:\s*", "", head))]
+    return [x for x in dict.fromkeys(out) if 1 < len(x) <= 45]
+
+
+def check(cv: dict, profile: dict, about: str = "") -> dict | None:
+    """The AI's CV with everything your real CV doesn't support taken out, and what it left out put back from your own CV:
+    your skills this job (about) mentions, your lines, your degree. None only when your CV can't be read."""
     source = "\n".join(str(profile.get(k) or "") for k in ("cv_text", "headline", "summary")) + "\n" + ", ".join(profile.get("skills") or [])
     held = jobs_held(profile.get("cv_text") or "")
     rows = lambda k: [x for x in (cv.get(k) or []) if isinstance(x, dict)] if isinstance(cv.get(k), list) else []  # noqa: E731
@@ -254,7 +270,8 @@ def check(cv: dict, profile: dict) -> dict | None:
         bullets += [x for x in mine if x not in bullets and fine(x) and len(x) <= 230 and mine is not lines][:max(0, least - len(bullets))]
         exp.append({"role": role if role and _norm(role) in _norm(real["role"]) else real["role"], "company": real["company"],
                     "period": real["period"], "bullets": bullets})
-    exp += [dict(h, bullets=[]) for h in held if not any(x["company"] == h["company"] for x in exp)]  # no gaps in the history
+    exp += [dict(h, bullets=[x for x in _section(profile.get("cv_text") or "", h, held) if fine(x) and len(x) <= 230][:4 if h == held[0] else 1])
+            for h in held if not any(x["company"] == h["company"] for x in exp)]  # no gaps in the history
     order = {h["company"]: i for i, h in enumerate(held)}
     out["experience"] = sorted(exp, key=lambda x: order.get(x["company"], 99))
     out["projects"] = [{"name": _clean(re.sub(r"\bjob[- ]?(?:search|hunt\w*|application)\s*", "", _clean(p.get("name")), flags=re.I), 90),
@@ -265,6 +282,15 @@ def check(cv: dict, profile: dict) -> dict | None:
     out["education"] = [{k: _clean(e.get(k), 120) for k in ("degree", "school", "year")} for e in rows("education")
                         if _known(_clean(e.get("degree")), source) and not _nums(_clean(e.get("year"))) - _nums(source)][:3]
     out["certifications"] = [c for c in texts(cv.get("certifications")) if _known(c, source)][:5]
+    if len(out["skills"]) < 9:
+        have, wanted = {_norm(s) for s in out["skills"]}, _words(about)
+        mine = [s for s in _own_skills(profile.get("cv_text") or "") + list(profile.get("skills") or []) if _norm(s) not in have and fine(s)]
+        mine.sort(key=lambda s: -len(_words(s) & wanted))  # the ones this job mentions first, else in your CV's order
+        out["skills"] += list(dict.fromkeys(mine))[:10 - len(out["skills"])]
+    a = profile.get("autofill") or {}
+    if not out["education"] and a.get("degree"):
+        out["education"] = [{"degree": ", ".join(x for x in (re.split(r"\s*/\s*", str(a["degree"]))[0], a.get("branch")) if x),
+                             "school": str(a.get("college") or ""), "year": str(a.get("grad_year") or "")}]
     if len(out["skills"]) < 5 or sum(len(e["bullets"]) for e in out["experience"]) < 3 or not out["education"]:
         return None
     return out
@@ -345,9 +371,9 @@ def write(job, profile: dict, cfg: dict | None = None, with_cv: bool = True) -> 
     subject = subject_line(d.get("subject"), profile.get("full_name") or "") if isinstance(d, dict) else ""
     if not subject:
         raise ValueError("empty draft")
-    cv = check(d["cv"], profile) if with_cv and isinstance(d.get("cv"), dict) else None
+    cv = check(d["cv"] if isinstance(d.get("cv"), dict) else {}, profile, f"{job.title} {(job.description or '')[:4000]}") if with_cv else None
     if with_cv and not cv:
-        log.info("CV for %s didn't pass the check against your real CV: the uploaded one goes instead", job.title)
+        log.info("No CV made for %s: your CV text can't be read well enough, so the uploaded one goes", job.title)
     return {"subject": subject, "body": email_text(d.get("body"), job, profile, availability.settings(cfg)), "cv": cv}
 
 
@@ -463,6 +489,8 @@ def render(d: dict) -> bytes | None:
 def tailored_pdf(cv: dict | None) -> bytes | None:
     if not cv:
         return None
+    projects = [dict(p, bullets=[b for b in p.get("bullets") or [] if not SENT_BY_TOOL.search(str(b))]) for p in cv.get("projects") or [] if isinstance(p, dict)]
+    cv = dict(cv, projects=[p for p in projects if p["bullets"]])  # also for CVs written on the website
     try:
         return render(cv)
     except Exception as ex:  # noqa: BLE001 - never block an application: the uploaded CV goes instead

@@ -20,7 +20,7 @@ from .models import norm
 log = logging.getLogger("radar")
 API = "https://api.hunter.io/v2/domain-search"
 RECHECK_DAYS = 60
-SITE_LOOKUPS = 12      # company websites read in one scan
+SITE_LOOKUPS = 24      # company websites read in one scan
 SITE_SEARCHES = 40     # Google searches a day for websites that can't be guessed (Serper's free credit is limited)
 GENERIC_OK = re.compile(r"^(careers?|jobs?|hr|hiring|recruit\w*|talent\w*|people|resumes?|cv|apply|vacanc\w*|employment|humanresources)[._-]?\w*@", re.I)
 HR_ROLE = re.compile(r"\b(hr|human resources?|recruit\w*|talent|hiring|people (?:partner|operations)|staffing)\b", re.I)

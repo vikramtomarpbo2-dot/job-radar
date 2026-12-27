@@ -55,8 +55,16 @@ class Cv(unittest.TestCase):
                             ("Production Engineer · hiring post", "Production Engineer")):
             self.assertEqual(cv.role_name({"title": title}), role)
 
-    def test_too_little_left_means_the_uploaded_cv(self):
-        self.assertIsNone(cv.check({"skills": ["SAP"], "experience": [], "education": []}, PROFILE))
+    def test_what_the_ai_left_out_comes_from_the_real_cv(self):
+        c = cv.check({"skills": ["SAP"], "experience": [], "education": []}, PROFILE, "Kaizen and material flow")
+        self.assertEqual(c["skills"][0], "Kaizen")  # the job asks for it
+        self.assertNotIn("SAP", c["skills"])
+        self.assertGreaterEqual(len(c["skills"]), 5)
+        self.assertEqual(c["education"], [{"degree": "B.Tech, Mechanical Engineering", "school": "", "year": "2024"}])
+        self.assertEqual(len(c["experience"][0]["bullets"]), 4)
+        self.assertTrue(cv.tailored_pdf(c).startswith(b"%PDF"))
+        self.assertIsNone(cv.check({}, {"cv_text": "scan", "full_name": "A"}))  # nothing to go by: the uploaded CV goes
+        self.assertEqual(cv._own_skills("KEY SKILLS\nTools: MS Excel, AutoCAD (2D, 3D)\nLean: 5S, Kaizen\n\nEXPERIENCE\nX, Y"), ["MS Excel", "AutoCAD (2D, 3D)", "5S", "Kaizen"])
 
     def test_one_page_pdf(self):
         c = cv.check(json.loads(json.dumps(GOOD)), PROFILE)
@@ -90,6 +98,17 @@ class Cv(unittest.TestCase):
         out = cv.check(c, source)
         self.assertEqual(out["projects"], [{"name": "Inventory dashboard", "bullets": ["Excel dashboard for a steel yard."]}])
         self.assertEqual(out["summary"], PROFILE["summary"])
+
+    def test_lines_that_give_the_tool_away(self):
+        for line in ("Generates an AI-tailored one-page CV per job; tracks every application from found to interview.", "Auto-applies to top matches with a daily cap.",
+                     "Drafts cover letters and emails.", "Autofills any job application form."):
+            self.assertTrue(cv.SENT_BY_TOOL.search(line), line)
+        for line in ("Track and report production data in daily and monthly MIS.", "Led 5S implementation on site.", "Built an own WBS tracker app to plan and track project work packages."):
+            self.assertFalse(cv.SENT_BY_TOOL.search(line), line)
+        c = cv.check(json.loads(json.dumps(GOOD)), PROFILE)
+        with mock.patch.object(cv, "render", lambda d: d):
+            out = cv.tailored_pdf(dict(c, projects=[{"name": "App", "bullets": ["Auto-applies to jobs."]}, {"name": "Dashboard", "bullets": ["Excel dashboard."]}]))
+        self.assertEqual([p["name"] for p in out["projects"]], ["Dashboard"])
 
     def test_subject(self):
         self.assertEqual(cv.subject_line("Application for Quality Engineer (QA) Asha Example", "Asha Example"), "Application for Quality Engineer (QA) - Asha Example")
