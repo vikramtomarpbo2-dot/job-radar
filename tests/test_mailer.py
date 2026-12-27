@@ -48,6 +48,48 @@ class Prepare(unittest.TestCase):
         self.assertTrue(all(k["tailored_cv"]["experience"] for k in kits))
 
 
+class Address(unittest.TestCase):
+    def test_a_recruiter_before_info(self):
+        with mock.patch.object(mailer, "_BLOCKED", {"gone@parts.co"}):
+            self.assertEqual(mailer.recruiter_email(["info@parts.co", " Priya.N@parts.co, ", "hr@parts.co"]), "priya.n@parts.co")
+            self.assertEqual(mailer.recruiter_email(["gone@parts.co", "info@parts.co"]), "info@parts.co")
+            self.assertIsNone(mailer.recruiter_email(["noreply@parts.co"]))
+            self.assertIsNone(mailer.recruiter_email(None))
+
+    def test_info_waits_for_nearly_equal_jobs(self):
+        jobs = [job("Mechanical Engineer 1", score=80, company="A", emails=["info@a-parts.co"]), job("Mechanical Engineer 2", score=70, company="B", emails=["hr@b-parts.co"]),
+                job("Mechanical Engineer 3", score=60, company="C", emails=["hr@c-parts.co"])]
+        posted = []
+        with mock.patch.object(db, "rows", lambda path: []), mock.patch.object(db, "post", lambda path, row, prefer=None: posted.append((path, row))), \
+                mock.patch.object(mailer, "_BLOCKED", set()), mock.patch.object(ai, "enabled", lambda: True), \
+                mock.patch.object(ai, "_generate", lambda *a, **k: ANSWER), mock.patch.object(notify, "add"):
+            mailer.prepare(jobs, "full_auto", CFG, PROFILE, NOW, full_cfg={"apply": CFG})
+        self.assertEqual([r["to_email"] for p, r in posted if p.startswith("outbox")], ["hr@b-parts.co", "info@a-parts.co", "hr@c-parts.co"])
+
+
+class Volume(unittest.TestCase):
+    def sent(self, n, days_ago):
+        at = (NOW - dt.timedelta(days=days_ago)).isoformat() + "+00:00"
+        return [{"job_id": f"{days_ago}-{i}", "sent_at": at} for i in range(n)]
+
+    def test_grows_by_twenty_a_day(self):
+        self.assertEqual(mailer.ramp([], NOW), 60)
+        self.assertEqual(mailer.ramp(self.sent(12, 1) + self.sent(35, 3), NOW), 60)
+        self.assertEqual(mailer.ramp(self.sent(60, 1), NOW), 80)
+        self.assertEqual(mailer.ramp(self.sent(80, 2), NOW), 100)  # a day off doesn't start it over
+        self.assertEqual(mailer.ramp(self.sent(90, 9) + self.sent(70, 0), NOW), 60)  # too long ago, and today doesn't count
+
+    def test_every_page_is_read(self):
+        table = [{"i": i} for i in range(2300)]
+
+        def rows(q):
+            limit, offset = (int(q.split(f"{k}=")[1].split("&")[0]) for k in ("limit", "offset"))
+            return table[offset:offset + min(limit, 1000)]
+        with mock.patch.object(db, "rows", rows):
+            self.assertEqual(len(db.all_rows("x?select=i&order=i")), 2300)
+            self.assertEqual(len(db.all_rows("x?select=i&order=i", page=5000)), 2300)  # the API gives fewer than asked
+
+
 class Deliver(unittest.TestCase):
     def send(self, cv_mode="tailored", kit=None, answer=ANSWER):
         mails = []
@@ -104,13 +146,17 @@ class Contacts(unittest.TestCase):
     def test_company_websites(self):
         rows = [{"id": "a", "title": "Mechanical Engineer", "company": "Own Parts Pvt Ltd", "ai_score": 80, "flags": [], "nationality_restricted": False},
                 {"id": "b", "title": "Quality Engineer", "company": "Known Co", "ai_score": 75, "flags": [], "nationality_restricted": False},
-                {"id": "c", "title": "Dentist", "company": "Clinic", "ai_score": 99, "flags": [], "nationality_restricted": False}]
+                {"id": "c", "title": "Dentist", "company": "Clinic", "ai_score": 99, "flags": [], "nationality_restricted": False},
+                {"id": "d", "title": "Production Engineer", "company": "Low Pay Works", "ai_score": 90, "flags": [], "nationality_restricted": False,
+                 "salary": "INR 15,000 / month", "min_experience": 1}]  # wouldn't get an application, so its website isn't read
         saved, filled = [], []
 
         def get(path):
+            if not path.endswith("offset=0"):
+                return []
             if path.startswith("jobs"):
                 return rows
-            if "company_key=in." in path:
+            if path.startswith("contacts?select=company_key,email"):
                 return [{"company_key": contacts.norm("Known Co"), "email": "hr@known.co", "checked_at": "2026-12-20T00:00:00+00:00"}]
             return []
         with mock.patch.object(db, "rows", get), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.append(r)), \

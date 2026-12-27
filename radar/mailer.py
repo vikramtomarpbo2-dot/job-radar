@@ -30,6 +30,7 @@ from email.utils import formataddr, make_msgid
 
 from . import ai, availability, bounces, db, fields, notify, usage
 from . import cv as cvs
+from .company_site import GENERAL
 
 log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
@@ -43,6 +44,7 @@ NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|a
 MANGLED = re.compile(r"^[._-]|[._-]@|\.\.|^([^@]+)-\1@")  # also "name-name@", a doubled scrape
 MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
+FIRST_DAY, MORE_A_DAY = 60, 20  # see ramp()
 DRAFTS_PER_SCAN = 12  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
 OPEN_SHARE = 0.3  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
 MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
@@ -92,11 +94,9 @@ def usable(e) -> bool:
 
 
 def recruiter_email(emails):
-    for e in emails or []:
-        e = str(e).strip().strip(".,;:<>()").lower()
-        if usable(e):
-            return e
-    return None
+    """Where to apply: a person or a hiring inbox if the posting names one, else info@ and the like."""
+    ok = [e for e in (str(x).strip().strip(".,;:<>()").lower() for x in emails or []) if usable(e)]
+    return min(ok, key=lambda e: bool(GENERAL.search(e)), default=None)
 
 
 def _norm(s):
@@ -208,7 +208,7 @@ def pending(cfg, now, limit=60):
     order = f"&ai_score=gte.{min(fields.MIN_OWN, fields.MIN_OPEN) if mine else min_score}&order=ai_score.desc"
     rows = db.rows(f"jobs?select={JOB_COLS}&status=in.(new,saved)&nationality_restricted=eq.false&emails=neq.{{}}"
                    f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}{order}"
-                   f"&limit={limit * 5 if mine else limit}")
+                   f"&limit={limit * 10 if mine else limit}")
     if not rows:
         return []
     done = {r["job_id"] for r in db.rows(f"outbox?select=job_id&job_id=in.({','.join(r['id'] for r in rows)})")}
@@ -230,6 +230,18 @@ def pending(cfg, now, limit=60):
 EVENTS: dict = {"drafted": [], "sent": [], "failed": [], "followed": []}  # this run's activity, for the WhatsApp update
 
 
+def ramp(recent, now) -> int:
+    """How many automatic applications today at most, whatever the daily cap: 60 to start with, then 20 more than your best
+    of the last five days. A mailbox that suddenly sends far more than usual is taken for spam."""
+    today, days = (now + dt.timedelta(hours=4)).date(), {}
+    for r in recent:
+        if r.get("sent_at"):
+            d = (dt.datetime.fromisoformat(r["sent_at"][:19]) + dt.timedelta(hours=4)).date()
+            if 1 <= (today - d).days <= 5:
+                days[d] = days.get(d, 0) + 1
+    return max(FIRST_DAY, max(days.values(), default=0) + MORE_A_DAY)
+
+
 def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, full_cfg=None):
     """Drafts applications for the jobs that fit (this scan's and earlier ones). Returns Telegram messages for review mode."""
     if mode not in ("auto_score", "full_auto") or not ai.enabled():
@@ -239,11 +251,12 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
     try:
         today = db.rows("outbox?select=job_id,jobs(title,description,flags,ai_score,nationality_restricted)&mode=neq.manual"
                         f"&created_at=gte.{db.iso(day_start)}")
-        recent = db.rows(f"outbox?select=job_id,to_email,jobs(company)&state=neq.skipped"
-                         f"&created_at=gte.{db.iso(now - dt.timedelta(days=COMPANY_GAP_DAYS))}")
+        recent = db.all_rows(f"outbox?select=job_id,to_email,sent_at,jobs(company)&state=neq.skipped"
+                             f"&created_at=gte.{db.iso(now - dt.timedelta(days=COMPANY_GAP_DAYS))}&order=job_id")
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
         return []
+    cap = min(cap, ramp(recent, now))
     room = cap - len(today)
     if room <= 0:
         log.info("Auto-apply: daily cap of %d reached", cap)
@@ -261,7 +274,10 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
     mine = cfg.get("rule") in MY_FIELDS
     kind = {uid: fields.verdict(j)[0] for uid, j in candidates.items()}
     open_room = max(1, round(cap * OPEN_SHARE)) - sum(fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0] == "open" for r in today)
-    for j in sorted(candidates.values(), key=lambda j: (kind[j.uid] == "own", j.ai_score or 0), reverse=True):  # yours first, best first
+
+    def rank(j):  # yours first, best first; info@ and the like answer least (0 of the first 16), so they count for less
+        return kind[j.uid] == "own", (j.ai_score or 0) - (15 if GENERAL.search(recruiter_email(j.emails) or "") else 0)
+    for j in sorted(candidates.values(), key=rank, reverse=True):
         to = recruiter_email(j.emails)
         if not fits(j, cfg) or not to or j.nationality_restricted or \
                 any("scam" in f for f in (getattr(j, "flags", None) or [])):
@@ -362,7 +378,7 @@ def prepare_requested(profile, now, cfg=None) -> int:
 
 
 FOLLOW_UP_AFTER = 6   # days after sending with no reply
-FOLLOW_UP_MAX = 10    # per run
+FOLLOW_UP_MAX = 5     # per run: about 45 a day, so new applications get most of what the mailbox may send
 
 
 def send_followups(now, profile) -> int:

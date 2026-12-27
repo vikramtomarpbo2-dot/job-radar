@@ -20,8 +20,8 @@ from .models import norm
 log = logging.getLogger("radar")
 API = "https://api.hunter.io/v2/domain-search"
 RECHECK_DAYS = 60
-SITE_LOOKUPS = 24      # company websites read in one scan
-SITE_SEARCHES = 40     # Google searches a day for websites that can't be guessed (Serper's free credit is limited)
+SITE_LOOKUPS = 40      # company websites read in one scan: about one in four shows an address
+SITE_SEARCHES = 100    # companies a day whose website is looked up on Google when it can't be guessed (about half; Serper's free credit is limited)
 GENERIC_OK = re.compile(r"^(careers?|jobs?|hr|hiring|recruit\w*|talent\w*|people|resumes?|cv|apply|vacanc\w*|employment|humanresources)[._-]?\w*@", re.I)
 HR_ROLE = re.compile(r"\b(hr|human resources?|recruit\w*|talent|hiring|people (?:partner|operations)|staffing)\b", re.I)
 
@@ -88,7 +88,7 @@ def account():
 def find(cfg: dict, now: dt.datetime) -> list:
     """Looks up recruiter emails for the best email-less matches and fills them into the jobs.
     Returns Telegram lines describing what was found."""
-    from .mailer import MY_FIELDS
+    from .mailer import MY_FIELDS, fits
     mine = cfg.get("rule") in MY_FIELDS
     min_score = 50 if mine else int(cfg.get("min_score", 80))
     per_day = int(cfg.get("lookups_per_day", 1)) if enabled() else 0
@@ -96,27 +96,23 @@ def find(cfg: dict, now: dt.datetime) -> list:
         account()
     max_age = min(int(cfg.get("max_age_days", 21)), 14)
     try:
-        jobs = db.rows(f"jobs?select=id,title,company,ai_score,flags,nationality_restricted&status=in.(new,saved)&ai_score=gte.{min_score}"
-                       f"&nationality_restricted=eq.false&emails=eq.{{}}&company=neq.&company=not.is.null"
-                       f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}&order=ai_score.desc&limit=400")
+        jobs = db.all_rows(f"jobs?select=id,title,company,ai_score,flags,nationality_restricted,salary,min_experience&status=in.(new,saved)&ai_score=gte.{min_score}"
+                           f"&nationality_restricted=eq.false&emails=eq.{{}}&company=neq.&company=not.is.null"
+                           f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}&order=ai_score.desc,id")
     except RuntimeError as ex:
         log.warning("Email finder: jobs unavailable: %s", ex)
         return []
     groups = {}
     for j in jobs:
-        key = norm(j.get("company"))
-        if key and (not mine or fields.verdict(SimpleNamespace(**j))[0] == "own"):
+        key, about = norm(j.get("company")), SimpleNamespace(**j)
+        if key and (not mine or (fields.verdict(about)[0] == "own" and fits(about, cfg))):  # not for jobs you wouldn't apply to
             groups.setdefault(key, {"company": j["company"], "ids": [], "best": j.get("ai_score") or 0})["ids"].append(j["id"])
     if not groups:
         return []
 
     day_start = (now + dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0) - dt.timedelta(hours=4)
     try:
-        known = {}
-        keys = list(groups)
-        for i in range(0, len(keys), 100):
-            for c in db.rows(f"contacts?select=company_key,email,checked_at&company_key=in.({','.join(keys[i:i + 100])})"):
-                known[c["company_key"]] = c
+        known = {c["company_key"]: c for c in db.all_rows("contacts?select=company_key,email,checked_at&order=company_key") if c["company_key"] in groups}
         used = len(db.rows(f"contacts?select=company_key&source=eq.hunter&checked_at=gte.{db.iso(day_start)}"))
         read_today = len(db.rows(f"contacts?select=company_key&source=eq.website&checked_at=gte.{db.iso(day_start)}"))
     except RuntimeError as ex:

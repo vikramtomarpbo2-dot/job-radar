@@ -263,9 +263,9 @@ export function SettingsForm({ initial, status, suggest }: {
               <label className="block">
                 <span className="text-sm text-muted">
                   At most {ap.daily_cap ?? 5} application{(ap.daily_cap ?? 5) === 1 ? "" : "s"} a day
-                  {(ap.daily_cap ?? 5) > 40 && <span className="text-amber-600"> · over 40 a day risks Gmail marking you as spam</span>}
+                  {(ap.daily_cap ?? 5) > 60 && <span className="text-faint"> · starts at 60 and grows by 20 a day, so Gmail doesn&apos;t take it for spam</span>}
                 </span>
-                <input type="range" min={1} max={60} value={ap.daily_cap ?? 5} className="mt-2 w-full"
+                <input type="range" min={1} max={100} value={ap.daily_cap ?? 5} className="mt-2 w-full"
                   onChange={(e) => setAp({ daily_cap: Number(e.target.value) })} />
               </label>
               <label className="block">

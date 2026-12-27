@@ -53,12 +53,13 @@ const DAY = 86400e3;
 
 export const companyKey = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 
+const GENERAL = /^(?:info|contact(?:us)?|office|admin|enquir(?:y|ies)|inquir(?:y|ies)|mail|hello|corporate)@/i;
+
+/** Where to apply: a person or a hiring inbox if the posting names one, else info@ and the like. */
 export function recruiterEmail(emails: string[] | null | undefined): string | null {
-  for (const raw of emails ?? []) {
-    const e = String(raw).trim().replace(/^[.,;:<>()]+|[.,;:<>()]+$/g, "").toLowerCase();
-    if (EMAIL_RE.test(e) && !NO_REPLY.test(e)) return e;
-  }
-  return null;
+  const ok = (emails ?? []).map((raw) => String(raw).trim().replace(/^[.,;:<>()]+|[.,;:<>()]+$/g, "").toLowerCase())
+    .filter((e) => EMAIL_RE.test(e) && !NO_REPLY.test(e));
+  return ok.find((e) => !GENERAL.test(e)) ?? ok[0] ?? null;
 }
 
 /** Start of today in Oman time, as an ISO string. */
