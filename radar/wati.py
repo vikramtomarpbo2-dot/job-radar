@@ -348,6 +348,8 @@ def pin(message_id: str | None, seconds: int = 86400) -> tuple[bool, str]:
     itself and the next day's summary takes its place."""
     if provider() != "waha" or not message_id:
         return False, "nothing to pin"
+    if "_" not in message_id:  # NOWEB returns the bare key id; pinning needs the full one
+        message_id = f"true_{phone()}@c.us_{message_id}"
     base, session = _env("WAHA_URL").rstrip("/"), _env("WAHA_SESSION", "default")
     url = f"{base}/api/{session}/chats/{phone()}@c.us/messages/{requests.utils.quote(message_id, safe='')}/pin"
     try:
