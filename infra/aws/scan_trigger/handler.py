@@ -10,6 +10,7 @@ import boto3
 
 ecs = boto3.client("ecs")
 TIERS = {"full", "morning", "regular", "quick"}
+MODES = {"run", "dry-run", "test-wati", "test-replies", "test-apply", "test-contacts"}
 
 
 def net():
@@ -37,23 +38,28 @@ def start(scan, mode="run"):
     return {"started": False, "reason": str(r.get("failures"))[:300]}
 
 
+def allowed(headers):
+    """The caller sent the right key. No key set here means nobody gets in, not everybody."""
+    want = os.environ.get("SCAN_KEY", "")
+    got = str(headers.get("x-scan-key") or "")
+    return len(want) >= 16 and hmac.compare_digest(got.encode("utf-8", "replace"), want.encode())
+
+
+def pick(value, choices, default):
+    return value if isinstance(value, str) and value in choices else default
+
+
 def handler(event, context):
     if "requestContext" in event:  # function URL: only callers with the key
-        headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
-        if not hmac.compare_digest(headers.get("x-scan-key", ""), os.environ["SCAN_KEY"]):
+        if not allowed({str(k).lower(): v for k, v in (event.get("headers") or {}).items()}):
             return {"statusCode": 401, "body": "unauthorized"}
-        raw = event.get("body") or "{}"
-        if event.get("isBase64Encoded"):
-            raw = base64.b64decode(raw).decode()
         try:
-            body = json.loads(raw or "{}")
-        except ValueError:
+            raw = event.get("body") or "{}"
+            body = json.loads(base64.b64decode(raw).decode() if event.get("isBase64Encoded") else raw)
+        except ValueError:  # not JSON, not base64, not text
             body = {}
-        scan = body.get("scan") if body.get("scan") in TIERS else "full"
-        res = start(scan)
+        res = start(pick(body.get("scan") if isinstance(body, dict) else None, TIERS, "full"))
         return {"statusCode": 200 if res["started"] else 409, "headers": {"content-type": "application/json"}, "body": json.dumps(res)}
-    scan = event.get("scan") if event.get("scan") in TIERS else tier_now()
-    mode = event.get("mode") if event.get("mode") in ("run", "dry-run", "test-wati", "test-replies", "test-apply", "test-contacts") else "run"
-    res = start(scan, mode)
+    res = start(pick(event.get("scan"), TIERS, None) or tier_now(), pick(event.get("mode"), MODES, "run"))
     print(json.dumps(res))
     return res

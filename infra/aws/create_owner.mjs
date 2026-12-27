@@ -1,4 +1,4 @@
-// Creates the owner's sign-in account on an Amplify backend branch (run by .github/workflows/aws-data.yml).
+// Creates the owner's sign-in account on an Amplify backend branch (used once, on 24 December 2026).
 // No password is set here: the owner sets one with "Forgot password?" on the login page.
 // Env: BACKEND_URL (the branch's backend URL), OWNER_EMAIL, AWS_REGION; signs as the workflow's AWS role.
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";

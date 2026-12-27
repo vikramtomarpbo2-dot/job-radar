@@ -2,9 +2,22 @@
 const DEFAULT_API = "https://job-radar.amplify.app";
 let cache = null; // { at, data, cv }
 
+// Tabs you asked to fill (the ⚡ button or the popup), for ten minutes. A page that never got a press from you gets no details.
+const ASKED = 10 * 60 * 1000;
+async function askedFor(tabId) {
+  await chrome.storage.session.set({ [`tab${tabId}`]: Date.now() });
+}
+async function mayFill(sender) {
+  if (!sender.tab) return true; // the extension's own popup
+  const key = `tab${sender.tab.id}`;
+  return Date.now() - ((await chrome.storage.session.get(key))[key] || 0) < ASKED;
+}
+chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(`tab${id}`));
+
 async function settings() {
   const s = await chrome.storage.local.get(["token", "api"]);
-  return { token: s.token || "", api: (s.api || DEFAULT_API).replace(/\/$/, "") };
+  const api = String(s.api || DEFAULT_API).replace(/\/$/, "");
+  return { token: s.token || "", api: /^https:\/\//.test(api) ? api : DEFAULT_API }; // your code only travels encrypted
 }
 
 function toB64(buf) {
@@ -27,7 +40,7 @@ async function getData(force) {
   let cv = null;
   if (data.cv_url) {
     try {
-      const c = await fetch(data.cv_url);
+      const c = await fetch(`${api}/api/autofill/cv`, { headers: { Authorization: `Bearer ${token}` } });
       if (c.ok) cv = { b64: toB64(await c.arrayBuffer()), name: data.cv_name || "CV.pdf" };
     } catch { /* fill without the CV */ }
   }
@@ -43,12 +56,22 @@ async function post(path, body) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
+    const fromPage = Boolean(sender.tab);
+    if (/^(data|answer)$/.test(msg.type) && !(await mayFill(sender))) return reply({ error: "Press ⚡ Autofill on the page first." });
+    if (/^(connect|status|refresh|disconnect|ask)$/.test(msg.type) && fromPage) return reply({ error: "Only the extension’s own window can do that." });
     if (msg.type === "data") return reply(await getData(msg.force));
     if (msg.type === "answer") return reply(await post("/api/autofill/answer", { question: msg.question, max: msg.max, page: msg.page }));
     if (msg.type === "applied") return reply(await post("/api/autofill/applied", msg.page || {}));
     if (msg.type === "fillTab") {
-      const tabId = msg.tabId || sender.tab?.id;
-      if (tabId) chrome.tabs.sendMessage(tabId, { type: "fill" }).catch(() => {});
+      if (!fromPage) return reply({ ok: false });
+      await askedFor(sender.tab.id);
+      // pressed inside a frame: only that frame; pressed on the page: the page and its form frames
+      const to = sender.frameId ? [{ type: "fill", frame: true }, { frameId: sender.frameId }] : [{ type: "fill" }];
+      chrome.tabs.sendMessage(sender.tab.id, ...to).catch(() => {});
+      return reply({ ok: true });
+    }
+    if (msg.type === "ask") { // the popup's Fill button
+      if (Number.isInteger(msg.tabId)) await askedFor(msg.tabId);
       return reply({ ok: true });
     }
     if (msg.type === "connect") {

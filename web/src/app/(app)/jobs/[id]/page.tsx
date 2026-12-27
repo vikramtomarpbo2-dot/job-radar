@@ -5,6 +5,7 @@ import { createClient } from "@/lib/db/server";
 import type { ApplyKit, Job, Outbox } from "@/lib/types";
 import { Panel, PanelTitle, ScoreOrb, Chip, btn } from "@/components/ui";
 import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo, whatsappUrl } from "@/lib/format";
+import { safeUrl } from "@/lib/safe";
 import { aiConfigured } from "@/lib/gemini";
 import { companyKey } from "@/lib/autoapply";
 import { OPEN } from "@/lib/fields";
@@ -57,8 +58,8 @@ export default async function JobPage({ params, searchParams }: {
             {j.ai_summary && <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-muted">{j.ai_summary}</p>}
           </div>
           <div className="flex flex-wrap gap-2 md:w-52 md:flex-col">
-            {j.url && (
-              <a href={j.url} target="_blank" rel="noreferrer" className={cn(btn.base, btn.primary)}>
+            {safeUrl(j.url) && (
+              <a href={safeUrl(j.url)} target="_blank" rel="noreferrer" className={cn(btn.base, btn.primary)}>
                 Open job posting <ArrowUpRight size={16} />
               </a>
             )}

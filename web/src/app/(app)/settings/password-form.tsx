@@ -15,11 +15,11 @@ export function PasswordForm() {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
-    if (pw.length < 8) return setErr("Use at least 8 characters.");
+    if (pw.length < 12) return setErr("Use at least 12 characters.");
     if (pw !== pw2) return setErr("The two passwords don't match.");
     setState("busy");
-    const { error } = await createClient().auth.changePassword({ currentPassword: cur, newPassword: pw });
-    if (error) { setState("idle"); setErr(error.code === "INVALID_PASSWORD" || /password/i.test(error.message ?? "") ? "Your current password is wrong." : error.message ?? "Couldn't change it."); return; }
+    const { error } = await createClient().auth.changePassword({ currentPassword: cur, newPassword: pw, revokeOtherSessions: true });
+    if (error) { setState("idle"); setErr(error.code === "INVALID_PASSWORD" || /current|incorrect|invalid/i.test(error.message ?? "") ? "Your current password is wrong." : error.message ?? "Couldn't change it."); return; }
     setCur(""); setPw(""); setPw2(""); setState("done");
     setTimeout(() => setState("idle"), 2500);
   }
@@ -41,7 +41,7 @@ export function PasswordForm() {
           <button type="submit" disabled={state === "busy" || !pw || !cur} className={cn(btn.base, btn.ghost)}>
             {state === "busy" && <LoaderCircle size={16} className="animate-spin" />} Change password
           </button>
-          {state === "done" && <span className="flex items-center gap-1.5 text-sm text-lagoon"><CircleCheck size={16} /> Password changed</span>}
+          {state === "done" && <span className="flex items-center gap-1.5 text-sm text-lagoon"><CircleCheck size={16} /> Password changed, other devices signed out</span>}
         </div>
       </form>
     </Panel>

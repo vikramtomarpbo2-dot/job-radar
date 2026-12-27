@@ -8,6 +8,7 @@ import type { JobListItem, JobStatus } from "@/lib/types";
 import { STATUS_LABEL } from "@/lib/types";
 import { ScoreOrb, Chip } from "@/components/ui";
 import { cn, flagOf, timeAgo } from "@/lib/format";
+import { safeUrl } from "@/lib/safe";
 
 export function JobRow({ job }: { job: JobListItem }) {
   const router = useRouter();
@@ -49,8 +50,8 @@ export function JobRow({ job }: { job: JobListItem }) {
           {saved ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}
         </IconBtn>
         <IconBtn label="Hide" onClick={() => update("hidden")} className="hidden sm:inline-flex"><EyeOff size={18} /></IconBtn>
-        {job.url && (
-          <a href={job.url} target="_blank" rel="noreferrer" aria-label="Open job posting"
+        {safeUrl(job.url) && (
+          <a href={safeUrl(job.url)} target="_blank" rel="noreferrer" aria-label="Open job posting"
             className="hidden h-9 w-9 items-center justify-center rounded-full bg-[var(--c-yellow)] text-[var(--c-ink)] transition-transform duration-200 hover:rotate-45 sm:inline-flex">
             <ArrowUpRight size={18} />
           </a>

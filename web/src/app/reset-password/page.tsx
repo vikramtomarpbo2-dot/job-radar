@@ -14,7 +14,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
         <span className="font-display text-[17px] leading-none">{APP_NAME}</span>
       </span>
       <h1 className="reveal font-display text-[2rem] leading-tight">Set a <span className="text-pop">new password</span></h1>
-      <p className="reveal mt-2 text-muted" style={{ "--d": 1 } as React.CSSProperties}>Choose a password with at least 8 characters.</p>
+      <p className="reveal mt-2 text-muted" style={{ "--d": 1 } as React.CSSProperties}>Choose a password with at least 12 characters.</p>
       <ResetForm token={token ?? ""} linkError={Boolean(error) || !token} />
     </main>
   );

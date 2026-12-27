@@ -6,9 +6,9 @@ import { ATS_LABEL, atsApi, countJobs, detectAts, type Ats } from "@/lib/ats";
 export async function POST(req: Request) {
   const auth = await requireOwnerApi();
   if ("error" in auth) return auth.error;
-  const { company, url, ats: givenAts, slug: givenSlug } = await req.json().catch(() => ({}));
+  const { company, url, ats: givenAts, slug: givenSlug } = (await req.json().catch(() => null)) ?? {};
   const found = givenAts && givenSlug ? { ats: givenAts as Ats, slug: String(givenSlug).trim() } : detectAts(String(url ?? ""));
-  if (!found || !(found.ats in ATS_LABEL)) {
+  if (!found || !Object.hasOwn(ATS_LABEL, found.ats) || !/^[\w.%-]{1,100}$/.test(found.slug) || /^\.+$/.test(found.slug)) {
     return NextResponse.json({ error: "Couldn't recognise that link. Paste the company's Greenhouse, Lever, Ashby, Workable or SmartRecruiters jobs page." }, { status: 400 });
   }
   let open = 0;

@@ -1,100 +1,65 @@
 name: Seeker’s Rest scan
 
+# A dry run by hand: Actions → Seeker's Rest scan → Run workflow. It searches and prints the digest; it sends and saves nothing.
+# Real scans run on AWS (ECS Fargate, started hourly by EventBridge Scheduler; see infra/aws/README.md). They can't run from here
+# any more: this workflow only knew the old Supabase database, which stopped on 24 December, so it would apply to the same jobs again.
+# This repo is public and so is this log: no database, mailbox or WhatsApp key is given to it, and addresses are blanked.
 on:
-  # Scans now run on AWS (ECS Fargate, started hourly by EventBridge Scheduler; see infra/aws/README.md).
-  # This workflow stays as a manual fallback: Actions → Seeker's Rest scan → Run workflow.
   workflow_dispatch:
     inputs:
       mode:
         description: "What to run"
         type: choice
-        default: run
-        options: [run, dry-run, test-telegram, debug-gmail]
+        default: dry-run
+        options: [dry-run, test-telegram]
       scan:
         description: "How much to scan"
         type: choice
-        default: full
+        default: quick
         options: [full, morning, regular, quick]
       only:
         description: "Only one source (testing)"
         type: choice
         default: all
-        options: [all, jsearch, adzuna, naukri, jobspy, gmail, watchlist, posts]
+        options: [all, jsearch, adzuna, naukri, jobspy, watchlist, posts]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: job-radar
 
 jobs:
   radar:
-    # Free max: set the repository variable RUNNER to "self-hosted" to scan on your own computer (docs/RUNNER.md)
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    # Always GitHub's own machine: a public repo must never use a self-hosted runner (docs/RUNNER.md)
+    runs-on: ubuntu-latest
     timeout-minutes: 35
-    defaults:
-      run:
-        shell: bash
-    env:
-      SCAN: ${{ inputs.scan || 'full' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
           cache: pip
 
-      - run: pip install -r requirements.txt
-
-      - name: Install Indeed/LinkedIn/Naukri scraper (hourly scans need it only in Free max)
-        if: env.SCAN != 'quick' || runner.environment == 'self-hosted' || vars.FREE_MAX == 'true'
-        run: pip install -r requirements-jobspy.txt
+      - run: pip install --require-hashes -r requirements.txt -r requirements-jobspy.txt
 
       - name: Run
         env:
-          MODE: ${{ inputs.mode || 'run' }}
+          MODE: ${{ inputs.mode }}
+          ONLY: ${{ inputs.only }}
+          SCAN: ${{ inputs.scan }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
-          HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
-          SUPABASE_URL: https://tlqfqhfvmphunrtdldfe.supabase.co
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          APP_URL: https://job-finder-phi-murex.vercel.app
-          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
-          WHATSAPP_APIKEY: ${{ secrets.WHATSAPP_APIKEY }}
-          WA_TOKEN: ${{ secrets.WA_TOKEN }}
-          WA_PHONE_ID: ${{ secrets.WA_PHONE_ID }}
-          WA_TEMPLATE: ${{ secrets.WA_TEMPLATE }}
-          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
-          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
-          TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
-          TWILIO_CONTENT_SID: ${{ secrets.TWILIO_CONTENT_SID }}
-          WATI_API_ENDPOINT: ${{ secrets.WATI_API_ENDPOINT }}
-          WATI_ACCESS_TOKEN: ${{ secrets.WATI_ACCESS_TOKEN }}
-          WATI_TEMPLATE: ${{ secrets.WATI_TEMPLATE }}
-          WATI_TEMPLATE_PARAM: ${{ secrets.WATI_TEMPLATE_PARAM }}
-          WATI_PHONE: ${{ secrets.WATI_PHONE }}
-          WATI_SLOTS: ${{ secrets.WATI_SLOTS }}
-          WATI_MONTHLY_CAP: ${{ secrets.WATI_MONTHLY_CAP }}
-          WATI_SEND_EMPTY: ${{ secrets.WATI_SEND_EMPTY }}
-        run: python main.py --mode "$MODE" ${{ inputs.only && inputs.only != 'all' && format('--only {0}', inputs.only) || '' }}
-
-      - name: Save sent-job history
+          APP_URL: https://job-radar.amplify.app
         run: |
-          git config user.name "job-radar-bot"
-          git config user.email "job-radar-bot@users.noreply.github.com"
-          for f in seen.json jobs.csv; do if [ -f "$f" ]; then git add "$f"; fi; done
-          if ! git diff --cached --quiet; then
-            git commit -m "radar: update seen jobs [skip ci]"
-            git pull --rebase
-            git push
-          fi
+          args=(--mode "$MODE")
+          if [ -n "$ONLY" ] && [ "$ONLY" != all ]; then args+=(--only "$ONLY"); fi
+          python main.py "${args[@]}"

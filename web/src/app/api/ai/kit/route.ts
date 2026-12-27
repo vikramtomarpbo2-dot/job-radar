@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/db/server";
+import { isUuid } from "@/lib/safe";
 import { AiError, generateJson, profileText } from "@/lib/gemini";
 
 export const maxDuration = 120;
@@ -17,8 +18,8 @@ export async function POST(req: Request) {
   const auth = await requireOwnerApi();
   if ("error" in auth) return auth.error;
   const { supabase } = auth;
-  const { jobId } = await req.json().catch(() => ({}));
-  if (!jobId) return NextResponse.json({ error: "Missing job." }, { status: 400 });
+  const { jobId } = (await req.json().catch(() => null)) ?? {};
+  if (!isUuid(jobId)) return NextResponse.json({ error: "Missing job." }, { status: 400 });
 
   const [{ data: job }, { data: profile }] = await Promise.all([
     supabase.from("jobs").select("title,company,location,description,ai_reason,matched_skills,missing_skills").eq("id", jobId).maybeSingle(),

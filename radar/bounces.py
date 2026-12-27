@@ -1,7 +1,8 @@
 """Reads bounce emails ("Delivery Status Notification", "Undeliverable") in your Gmail inbox and blocklists the
 addresses that rejected an application, so the app never writes to them again (no retries, no follow-ups).
 
-Only addresses the app actually emailed (in the outbox) are blocklisted, so a stray bounce can't block anyone else.
+Only addresses the app actually emailed (in the outbox) are blocklisted, so a stray bounce can't block anyone else. And
+only a real bounce counts (proven): anyone can write a mail that looks like one, to stop you from reaching a recruiter.
 Read-only on Gmail: nothing is marked as read or moved.
 """
 import datetime as dt
@@ -10,7 +11,7 @@ import imaplib
 import logging
 import re
 
-from . import db
+from . import db, mail_auth
 
 log = logging.getLogger("radar")
 _MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
@@ -49,6 +50,18 @@ def failed_recipients(msg) -> set:
     return found
 
 
+def proven(raw: bytes, addr: str, ids: set) -> bool:
+    """This bounce is real: Gmail itself wrote it, the address's own mail server did, or it quotes the Message-ID of your
+    mail to that address, which only the servers that carried it know."""
+    msg = email.message_from_bytes(raw)
+    who = mail_auth.senders(msg)
+    if len(who) == 1 and re.match(r"(?:mailer-daemon|postmaster)@", who[0], re.I) and mail_auth.verified(msg):
+        d = mail_auth.domain(who[0])
+        if d in ("google.com", "googlemail.com") or (d not in mail_auth.FREE and mail_auth.aligned(d, mail_auth.domain(addr))):
+            return True
+    return any(i.encode() in raw for i in ids)
+
+
 def blocklist() -> set:
     try:
         return {r["email"].lower() for r in db.all_rows("email_blocklist?select=email&order=email")}
@@ -61,7 +74,7 @@ def block(addr: str, reason: str, now: dt.datetime, source: str = "bounce") -> N
     db.post("email_blocklist?on_conflict=email", {"email": addr.lower(), "reason": reason[:300], "source": source,
                                                  "created_at": db.iso(now)}, "return=minimal,resolution=ignore-duplicates")
     # the application didn't arrive: mark it failed so it gets no follow-up and shows as not sent in the app
-    db.patch(f"outbox?to_email=eq.{addr.lower()}&state=in.(sent,approved,draft)",
+    db.patch(f"outbox?to_email=eq.{db.lit(addr.lower())}&state=in.(sent,approved,draft)",
              {"state": "failed", "error": f"Bounced: {reason}"[:300]})
 
 
@@ -79,8 +92,9 @@ def check(now: dt.datetime, days: int = 30) -> list:
     if not (user and pw):
         return []
     try:
-        sent = {(r.get("to_email") or "").lower() for r in db.all_rows(
-            f"outbox?select=to_email&created_at=gte.{db.iso(now - dt.timedelta(days=days + 30))}&order=job_id")}
+        sent = {}  # address -> the Message-IDs of your mails to it
+        for r in db.all_rows(f"outbox?select=to_email,message_id&created_at=gte.{db.iso(now - dt.timedelta(days=days + 30))}&order=job_id"):
+            sent.setdefault((r.get("to_email") or "").lower(), set()).update({r["message_id"].strip()} if r.get("message_id") else ())
     except RuntimeError as ex:
         log.warning("Bounce check unavailable: %s", ex)
         return []
@@ -108,7 +122,7 @@ def check(now: dt.datetime, days: int = 30) -> list:
             msg = email.message_from_bytes(msg_data[0][1])
             blocked = "blocked" in (msg.get("Subject", "") + str(msg.get_payload(0) if msg.is_multipart() else "")).lower()
             for addr in failed_recipients(msg):
-                if addr in known or addr not in sent:
+                if addr in known or addr not in sent or not proven(msg_data[0][1], addr, sent[addr]):
                     continue
                 reason = "message blocked by the receiving server" if blocked else "address not found"
                 try:

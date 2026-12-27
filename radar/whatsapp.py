@@ -398,7 +398,7 @@ def short(url: str, app_url: str = "") -> str:
         return url
     import secrets
     import string
-    code = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(6))
+    code = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(8))  # too many to try them all
     _LINKS.append({"code": code, "url": url})
     return f"{(app_url or APP).rstrip('/')}/s/{code}"
 

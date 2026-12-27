@@ -17,6 +17,7 @@ $("go").onclick = async () => {
 };
 $("fill").onclick = async () => {
   const t = await tab();
+  await chrome.runtime.sendMessage({ type: "ask", tabId: t.id });
   chrome.tabs.sendMessage(t.id, { type: "fill" }).then(() => window.close()).catch(() => say("This page can’t be filled (open the job’s application form)."));
 };
 $("applied").onclick = async () => {

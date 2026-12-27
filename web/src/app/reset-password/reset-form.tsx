@@ -16,7 +16,7 @@ export function ResetForm({ token, linkError }: { token: string; linkError: bool
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (pw.length < 8) return setError("Use at least 8 characters.");
+    if (pw.length < 12) return setError("Use at least 12 characters.");
     if (pw !== pw2) return setError("The two passwords don't match.");
     setBusy(true);
     const { error } = await createClient().auth.resetPassword({ token, newPassword: pw });

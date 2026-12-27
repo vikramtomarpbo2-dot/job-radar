@@ -1,6 +1,7 @@
 import { shows, wanted } from "@/lib/keywords";
 import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/db/server";
+import { isUuid } from "@/lib/safe";
 import { generateJson, profileText } from "@/lib/gemini";
 import type { TailoredCv } from "@/lib/types";
 
@@ -40,8 +41,8 @@ export async function POST(req: Request) {
   const auth = await requireOwnerApi();
   if ("error" in auth) return auth.error;
   const { supabase } = auth;
-  const { jobId, kind, questions } = await req.json().catch(() => ({}));
-  if (!jobId || !(kind in PROMPTS)) return NextResponse.json({ error: "Bad request." }, { status: 400 });
+  const { jobId, kind, questions } = (await req.json().catch(() => null)) ?? {};
+  if (!isUuid(jobId) || !Object.hasOwn(PROMPTS, String(kind))) return NextResponse.json({ error: "Bad request." }, { status: 400 });
 
   const [{ data: job }, { data: profile }] = await Promise.all([
     supabase.from("jobs").select("title,company,location,description,matched_skills,missing_skills,applied_at").eq("id", jobId).maybeSingle(),

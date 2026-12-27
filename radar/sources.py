@@ -10,6 +10,7 @@ from contextlib import nullcontext
 import time
 from email.header import decode_header, make_header
 from email.utils import parseaddr
+from urllib.parse import quote
 
 import requests
 from bs4 import BeautifulSoup
@@ -546,6 +547,7 @@ def debug_gmail(cfg):
 
 # ---------------------------------------------------------------- Company watchlist (public ATS job boards)
 def _ats_jobs(ats: str, slug: str, company: str) -> list[Job]:
+    slug = quote(slug, safe="")  # one path segment, whatever was typed
     src = f"{company} careers"
     if ats == "greenhouse":
         data = _get_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs", params={"content": "true"})

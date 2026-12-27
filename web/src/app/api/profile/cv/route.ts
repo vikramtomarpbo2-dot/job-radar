@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/db/server";
 import { generateJson } from "@/lib/gemini";
 import { deleteFile, putFile } from "@/lib/storage";
+import { isPdf, pdfName } from "@/lib/safe";
 
 export const maxDuration = 120;
 
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
   if ("error" in auth) return auth.error;
   const { supabase } = auth;
 
+  if (Number(req.headers.get("content-length") ?? 0) > 5 * 1024 * 1024) return NextResponse.json({ error: "The PDF must be under 4 MB." }, { status: 413 });
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) return NextResponse.json({ error: "Choose a PDF file." }, { status: 400 });
@@ -22,6 +24,8 @@ export async function POST(req: Request) {
   if (file.size > 4 * 1024 * 1024) return NextResponse.json({ error: "The PDF must be under 4 MB." }, { status: 400 });
 
   const bytes = Buffer.from(await file.arrayBuffer());
+  if (!isPdf(bytes)) return NextResponse.json({ error: "That file isn’t a real PDF. Save your CV as a PDF and upload it again." }, { status: 400 });
+  const name = pdfName(file.name);
   const path = `cv-${Date.now()}.pdf`;
   try {
     await putFile(path, bytes, "application/pdf");
@@ -32,7 +36,7 @@ export async function POST(req: Request) {
   // Link the file to the profile straight away, so it's attached to applications even if AI reading fails.
   const { data: old } = await supabase.from("profile").select("cv_path").eq("id", 1).maybeSingle();
   const { error: linkErr } = await supabase.from("profile")
-    .update({ cv_path: path, cv_file_name: file.name, updated_at: new Date().toISOString() }).eq("id", 1);
+    .update({ cv_path: path, cv_file_name: name, updated_at: new Date().toISOString() }).eq("id", 1);
   if (linkErr) return NextResponse.json({ error: `Couldn't save the CV to your profile: ${linkErr.message}` }, { status: 500 });
   if (old?.cv_path && old.cv_path !== path) await deleteFile(old.cv_path as string);
 
@@ -52,7 +56,7 @@ export async function POST(req: Request) {
   }
 
   // Only fill in what the CV actually contains; keep anything you've already typed for the rest.
-  const update: Record<string, unknown> = { cv_path: path, cv_file_name: file.name, updated_at: new Date().toISOString() };
+  const update: Record<string, unknown> = { cv_path: path, cv_file_name: name, updated_at: new Date().toISOString() };
   for (const k of ["full_name", "headline", "email", "phone", "location", "linkedin", "summary", "cv_text"] as const) {
     if (typeof parsed[k] === "string" && parsed[k]!.trim()) update[k] = parsed[k]!.trim();
   }

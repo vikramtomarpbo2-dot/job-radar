@@ -3,7 +3,7 @@
 python main.py                      # normal run (saves + sends)
 python main.py --mode dry-run       # print digest, send nothing, save nothing
 python main.py --mode test-telegram # send one test message
-python main.py --mode debug-gmail   # list links found in your alert emails
+python main.py --mode debug-gmail   # list links found in your alert emails (not on GitHub: its logs are public)
 python main.py --mode test-replies  # read recruiter replies and print the answers it would send; sends and saves nothing
 python main.py --mode test-apply    # write 3 applications with their CVs and print them; sends and saves nothing
 python main.py --mode test-contacts # read 12 company websites for a hiring address and print them; saves nothing
@@ -36,7 +36,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, boards, bounces, careers, contacts, cv_versions, db, fields, hr_book, hr_numbers, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
+from radar import ai, boards, bounces, careers, contacts, cv_versions, db, fields, hr_book, hr_numbers, mailer, notify, plan, privacy, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -73,7 +73,7 @@ def save_local(new, seen, today, retention_days):
             w.writerow(["date", "score", "title", "company", "location", "source", "url", "emails", "phones", "flags"])
         for j in new:
             w.writerow([today, j.rank, j.title, j.company, j.location, j.source, j.url,
-                        " ".join(j.emails), " ".join(j.phones), " | ".join(j.flags)])
+                        *(("", "") if privacy.public_log() else (" ".join(j.emails), " ".join(j.phones))), " | ".join(j.flags)])
 
 
 def morning_extras(now: dt.datetime):
@@ -209,7 +209,9 @@ def main():
     args = ap.parse_args()
 
     load_dotenv(ROOT / ".env")
-    logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
+    privacy.setup()
+    if privacy.public_log():
+        sys.excepthook = privacy.excepthook
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0, tzinfo=None)
     today = dt.date.today().isoformat()
     scan = os.getenv("SCAN", "morning").lower()
@@ -262,8 +264,8 @@ def main():
         (log.info if ok else log.error)("WhatsApp test: %s", detail)
         sys.exit(0 if ok else 1)
 
-    if args.mode in ("test-replies", "test-apply", "test-contacts") and os.getenv("GITHUB_ACTIONS"):
-        sys.exit("This mode prints recruiters' emails and your details, and this repo's GitHub logs are public. Run it on AWS.")
+    if args.mode in ("test-replies", "test-apply", "test-contacts", "debug-gmail") and privacy.public_log():
+        sys.exit("This mode prints recruiters' emails or your own mail, and this repo's GitHub logs are public. Run it on AWS.")
     if args.mode == "test-replies":
         n = replies.run(now, profile, cfg, send=False)
         log.info("%d new recruiter message(s); nothing was sent or saved", n)
@@ -342,7 +344,7 @@ def main():
 
     if args.mode == "dry-run":
         for m in telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS, date_str, interactive):
-            print("\n" + "-" * 60 + "\n" + (m[0] if isinstance(m, tuple) else m))
+            print(privacy.hide("\n" + "-" * 60 + "\n" + (m[0] if isinstance(m, tuple) else m)))
         return
 
     if use_db:
@@ -548,9 +550,8 @@ def main():
         if scan == "morning":
             daily_notifications(now, min_alert)
             if scale_blocked:
-                notify.add("system", "scale_blocked", "Free max is waiting for your own scanning computer",
-                           "Scans still run on GitHub's free minutes with normal limits. Set up a runner (docs/RUNNER.md) "
-                           "or tick “My repository is public” in Settings.", "/settings")
+                notify.add("system", "scale_blocked", "Free max needs the scans on AWS",
+                           "This scan ran on GitHub's free minutes with normal limits. The hourly scans belong on AWS (infra/aws/README.md).", "/settings")
             for r in usage.rows(now):
                 lim, left = r.get("quota_limit"), r.get("quota_remaining")
                 if lim and left is not None and left < lim * 0.2:
