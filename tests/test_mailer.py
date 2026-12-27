@@ -48,6 +48,25 @@ class Prepare(unittest.TestCase):
         self.assertTrue(all(k["tailored_cv"]["experience"] for k in kits))
 
 
+class Address(unittest.TestCase):
+    def test_a_recruiter_before_info(self):
+        with mock.patch.object(mailer, "_BLOCKED", {"gone@parts.co"}):
+            self.assertEqual(mailer.recruiter_email(["info@parts.co", " Priya.N@parts.co, ", "hr@parts.co"]), "priya.n@parts.co")
+            self.assertEqual(mailer.recruiter_email(["gone@parts.co", "info@parts.co"]), "info@parts.co")
+            self.assertIsNone(mailer.recruiter_email(["noreply@parts.co"]))
+            self.assertIsNone(mailer.recruiter_email(None))
+
+    def test_info_waits_for_nearly_equal_jobs(self):
+        jobs = [job("Mechanical Engineer 1", score=80, company="A", emails=["info@a-parts.co"]), job("Mechanical Engineer 2", score=70, company="B", emails=["hr@b-parts.co"]),
+                job("Mechanical Engineer 3", score=60, company="C", emails=["hr@c-parts.co"])]
+        posted = []
+        with mock.patch.object(db, "rows", lambda path: []), mock.patch.object(db, "post", lambda path, row, prefer=None: posted.append((path, row))), \
+                mock.patch.object(mailer, "_BLOCKED", set()), mock.patch.object(ai, "enabled", lambda: True), \
+                mock.patch.object(ai, "_generate", lambda *a, **k: ANSWER), mock.patch.object(notify, "add"):
+            mailer.prepare(jobs, "full_auto", CFG, PROFILE, NOW, full_cfg={"apply": CFG})
+        self.assertEqual([r["to_email"] for p, r in posted if p.startswith("outbox")], ["hr@b-parts.co", "info@a-parts.co", "hr@c-parts.co"])
+
+
 class Volume(unittest.TestCase):
     def sent(self, n, days_ago):
         at = (NOW - dt.timedelta(days=days_ago)).isoformat() + "+00:00"
@@ -127,7 +146,9 @@ class Contacts(unittest.TestCase):
     def test_company_websites(self):
         rows = [{"id": "a", "title": "Mechanical Engineer", "company": "Own Parts Pvt Ltd", "ai_score": 80, "flags": [], "nationality_restricted": False},
                 {"id": "b", "title": "Quality Engineer", "company": "Known Co", "ai_score": 75, "flags": [], "nationality_restricted": False},
-                {"id": "c", "title": "Dentist", "company": "Clinic", "ai_score": 99, "flags": [], "nationality_restricted": False}]
+                {"id": "c", "title": "Dentist", "company": "Clinic", "ai_score": 99, "flags": [], "nationality_restricted": False},
+                {"id": "d", "title": "Production Engineer", "company": "Low Pay Works", "ai_score": 90, "flags": [], "nationality_restricted": False,
+                 "salary": "INR 15,000 / month", "min_experience": 1}]  # wouldn't get an application, so its website isn't read
         saved, filled = [], []
 
         def get(path):

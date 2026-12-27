@@ -30,6 +30,7 @@ from email.utils import formataddr, make_msgid
 
 from . import ai, availability, bounces, db, fields, notify, usage
 from . import cv as cvs
+from .company_site import GENERAL
 
 log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
@@ -93,11 +94,9 @@ def usable(e) -> bool:
 
 
 def recruiter_email(emails):
-    for e in emails or []:
-        e = str(e).strip().strip(".,;:<>()").lower()
-        if usable(e):
-            return e
-    return None
+    """Where to apply: a person or a hiring inbox if the posting names one, else info@ and the like."""
+    ok = [e for e in (str(x).strip().strip(".,;:<>()").lower() for x in emails or []) if usable(e)]
+    return min(ok, key=lambda e: bool(GENERAL.search(e)), default=None)
 
 
 def _norm(s):
@@ -275,7 +274,10 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
     mine = cfg.get("rule") in MY_FIELDS
     kind = {uid: fields.verdict(j)[0] for uid, j in candidates.items()}
     open_room = max(1, round(cap * OPEN_SHARE)) - sum(fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0] == "open" for r in today)
-    for j in sorted(candidates.values(), key=lambda j: (kind[j.uid] == "own", j.ai_score or 0), reverse=True):  # yours first, best first
+
+    def rank(j):  # yours first, best first; info@ and the like answer least (0 of the first 16), so they count for less
+        return kind[j.uid] == "own", (j.ai_score or 0) - (15 if GENERAL.search(recruiter_email(j.emails) or "") else 0)
+    for j in sorted(candidates.values(), key=rank, reverse=True):
         to = recruiter_email(j.emails)
         if not fits(j, cfg) or not to or j.nationality_restricted or \
                 any("scam" in f for f in (getattr(j, "flags", None) or [])):
