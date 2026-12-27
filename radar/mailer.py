@@ -562,14 +562,28 @@ def deliver(now, cfg=None):
 
 
 def preview(cfg, profile, now, n=3):
-    """Prints the next n applications, CV included, without sending or saving anything (python main.py --mode test-apply)."""
+    """Prints new scores for 20 recent jobs and the next n applications, CV included, without sending or saving anything
+    (python main.py --mode test-apply)."""
+    from .models import Job
+    recent = []
+    for r in db.rows(f"jobs?select={JOB_COLS}&status=eq.new&found_at=gte.{db.iso(now - dt.timedelta(days=3))}&order=found_at.desc&limit=20"):
+        j = Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "", description=r.get("description") or "")
+        j.was = r.get("ai_score")
+        recent.append(j)
+    t0 = time.monotonic()
+    ai.score(recent, profile, limit=20)
+    log.info("Scored %d jobs in %.0fs with %s", len(recent), time.monotonic() - t0, ai.LAST.get("model"))
+    for j in recent:
+        log.info("SCORE %s -> %s %s %s | %s | %s", j.was, j.ai_score, fields.verdict(j)[0] or "-", j.flags or "", j.title[:60], j.ai_reason[:110])
+
     acfg = cfg.get("apply") or {}
     jobs = pending(acfg, now)
     kinds = [fields.verdict(j)[0] for j in jobs]
     log.info("Waiting: %d in your fields, %d open to any graduate", kinds.count("own"), kinds.count("open"))
-    for j in sorted(jobs, key=lambda j: (fields.verdict(j)[0] == "own", j.ai_score or 0), reverse=True)[:12]:
-        log.info("  %s %s%% %s | %s", fields.verdict(j)[0], j.ai_score, j.title[:70], j.company[:40])
-    for j in sorted(jobs, key=lambda j: (fields.verdict(j)[0] == "own", j.ai_score or 0), reverse=True)[:n]:
+    best = sorted(jobs, key=lambda j: (fields.verdict(j)[0] == "own", j.ai_score or 0), reverse=True)
+    for j in best[:40]:
+        log.info("  %s %s%% %s | %s | %s", fields.verdict(j)[0], j.ai_score, j.title[:70], j.company[:40], recruiter_email(j.emails))
+    for j in best[:n]:
         t0 = time.monotonic()
         try:
             subject, body, cv = draft(j, profile, cfg)
@@ -579,4 +593,3 @@ def preview(cfg, profile, now, n=3):
         pdf = cvs.tailored_pdf(cv)
         log.info("APPLICATION %s | %s | %s (%.0fs, %s, PDF %s bytes)\n%s\n\n%s\n\nCV-JSON %s", j.title, j.company, j.location, time.monotonic() - t0,
                  ai.LAST.get("model"), len(pdf) if pdf else 0, subject, body, json.dumps(cv, ensure_ascii=False))
-

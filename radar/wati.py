@@ -259,7 +259,7 @@ def alert(now_utc: dt.datetime, text: str) -> bool:
         log.warning("WATI: monthly cap reached (%d of %d), reply alert not sent", month, monthly_cap())
         return False
     ok, detail = send(text)
-    _record(now_utc, ok, False, "recruiter reply" if ok else detail)
+    _record(now_utc, ok, False, "" if ok else detail)  # not a slot, so it never uses up a slot's turn
     (log.info if ok else log.warning)("WATI reply alert: %s", detail)
     return ok
 

@@ -14,7 +14,7 @@ Account `080201949367`. Everything is tagged `app=seekers-rest`.
 
 Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with `{"scan": "quick", "mode": "dry-run"}`
 (prints, sends nothing) or `{"scan": "full"}`. Three more modes print to the log and send and save nothing: `test-replies`
-(recruiter messages and the answers they would get), `test-apply` (three applications with their CVs) and `test-contacts`
+(recruiter messages and the answers they would get), `test-apply` (fresh scores for 20 jobs and three applications with their CVs) and `test-contacts`
 (hiring addresses on company websites). To try a branch, run the task with `CODE_REF` set to its name.
 
 ## AI on Amazon Bedrock
