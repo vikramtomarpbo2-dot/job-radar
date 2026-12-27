@@ -1,164 +1,297 @@
-"""A one-page CV tailored to a job (Settings → Auto-apply → "AI-tailored CV for each job").
+"""One application for one job: the email and a one-page CV, both written for that job in a single AI call.
 
-Gemini reorganises the CV text from your Profile for the job: a matched summary, the most relevant skills first,
-and the experience/project bullets that fit. It may only reword facts already in the CV; nothing is invented.
-The result is drawn as a clean PDF with fpdf2. Any failure returns None, and your uploaded CV is attached instead.
+The AI may only reorder, shorten and reword what your CV (Profile page) already says. check() then compares its answer with
+your CV: a job title, employer, date, number, tool or certificate that isn't in the CV is taken out, and when too little is
+left the CV you uploaded is attached instead. The CV is drawn as a clean PDF with real text, which application systems can read.
 """
 import json
 import logging
-import os
+import pathlib
 import re
 
-from . import ai
+from . import ai, availability
 
 log = logging.getLogger("radar")
-FONT_DIRS = ["/usr/share/fonts/truetype/dejavu", "/data/data/com.termux/files/usr/share/fonts/TTF"]
+FONTS = pathlib.Path(__file__).parent / "fonts"
 
-PROMPT = """Rewrite this candidate's CV as a one-page CV tailored to the job below.
-STRICT RULES: use only facts that appear in the CV text (names, employers, dates, numbers, degrees, tools). Never invent
-experience, employers, numbers or certificates. You may reorder, shorten and reword, and choose which bullets to keep.
-Put the skills and bullets most relevant to the job first. Keep it to what fits on one A4 page.
+EMAIL_SPEC = '''"subject": "<max 12 words: 'Application for <job title>' and the candidate's name>",
+ "body": "<80-120 words, 2 short paragraphs, first person, plain and confident. Open with the role and the strongest match.
+ Give 2 concrete strengths from the CV that this job asks for. No greeting, no sign-off, no phone number, no notice period,
+ no location: those are added later. Avoid stock phrases such as 'I am writing to express my interest'>"'''
+CV_SPEC = '''"cv": {{"headline": "<max 10 words: fields of work and strengths that fit this job; not a job title the candidate hasn't held>",
+  "summary": "<2-3 sentences aimed at this job>",
+  "skills": ["<10-14 skills from the CV, the ones this job wants first>"],
+  "experience": [{{"role": "<exactly as in the CV>", "company": "<exactly as in the CV>", "period": "<exactly as in the CV>",
+    "bullets": ["<3-5 for the current job, 1-3 for older ones; the most relevant first; max 24 words each>"]}}],
+  "projects": [{{"name": "", "bullets": ["<max 2>"]}}],
+  "education": [{{"degree": "", "school": "", "year": ""}}],
+  "certifications": ["<from the CV only>"]}}'''
+PROMPT = """You write job applications for one candidate. Everything must be true to the CV below.
+Never add an employer, job title, date, number, tool, certificate or experience the CV doesn't show, even when the job asks for
+it. You may reorder, shorten and reword, choose what to leave out, and use the job's own words where they are honest.
+
+CANDIDATE
+{profile}
+
+JOB
+Title: {title}
+Company: {company}
+Location: {location}
+Description:
+{description}
 
 Return JSON:
-{{"name": "", "headline": "<6-10 words matched to the job>", "contact": ["phone", "email", "city", "linkedin"],
- "summary": "<2-3 sentences matched to the job>",
- "skills": ["<up to 14, most relevant first>"],
- "experience": [{{"role": "", "org": "", "dates": "", "bullets": ["<max 4, max 22 words each>"]}}],
- "projects": [{{"name": "", "bullets": ["<max 2>"]}}],
- "education": [{{"degree": "", "school": "", "dates": "", "detail": ""}}],
- "certifications": [""]}}
+{{{spec}}}"""
 
-JOB: {title} at {company}
-WHAT THEY WANT: {description}
-
-CANDIDATE PROFILE
-{profile}"""
+# names that must be in your CV before they may appear in an application
+CLAIMS = re.compile(
+    r"\b(?:sap(?: \w{2})?|power ?bi|tableau|oracle|primavera|ms project|solidworks|creo|ansys|nx|jira|sql|vba|macros?|minitab|"
+    r"iso ?\d{4,5}|iatf|pmp|prince2|black belt|yellow belt|mba|m\.?tech|crm|erp|qlik\w*|looker|salesforce|matlab|plc|scada|cnc|"
+    r"haccp|gmp|fmea|ppap|apqp|spc|msa|tally|quickbooks|zoho|hubspot|google analytics|seo|figma|autocad|catia|python|java|"
+    r"tensorflow|machine learning|gd&t|osha|nebosh|agile|scrum|kanban|value stream|vsm|smed|8d|jidoka|hoshin)\b", re.I)
 
 
-def content(job: dict, profile: dict) -> dict:
-    raw = ai._generate(PROMPT.format(title=job.get("title", ""), company=job.get("company") or "the company",
-                                     description=(job.get("description") or "")[:2500] or job.get("title", ""),
-                                     profile=ai._profile_text(profile)), deadline_s=90, kind="write")
-    data = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
-    if not isinstance(data, dict) or not (data.get("experience") or data.get("education")):
-        raise ValueError("incomplete CV")
-    data["name"] = profile.get("full_name") or data.get("name") or ""
-    contact = [profile.get(k) for k in ("phone", "email", "location", "linkedin") if profile.get(k)]
-    data["contact"] = contact or [c for c in (data.get("contact") or []) if c]
-    return data
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
-def _txt(s, unicode_ok: bool) -> str:
-    s = re.sub(r"\s+", " ", str(s or "")).strip()
-    if unicode_ok:
-        return s
-    for a, b in (("–", "-"), ("—", "-"), ("’", "'"), ("‘", "'"), ("“", '"'), ("”", '"'), ("•", "-"), ("₹", "Rs."), ("…", "...")):
-        s = s.replace(a, b)
-    return s.encode("latin-1", "replace").decode("latin-1")
+def _nums(s: str) -> set:
+    return set(re.findall(r"\d+(?:\.\d+)?", s or ""))
 
 
-def render(d: dict) -> bytes:
+def _clean(s, n: int = 400) -> str:
+    return re.sub(r"\s+", " ", str(s or "")).strip()[:n]
+
+
+def jobs_held(cv_text: str) -> list[dict]:
+    """The "Role – Company | Period" lines of the CV."""
+    out = []
+    for line in (cv_text or "").split("\n"):
+        m = re.match(r"^\s*(.{4,80}?)\s+[–-]\s+(.{3,80}?)\s*\|\s*([^|]*\d{4}[^|]*)$", line)
+        if m:
+            out.append({"role": m.group(1).strip(), "company": m.group(2).strip(), "period": m.group(3).strip()})
+    return out
+
+
+def honest(text: str, source: str, extra: str = "") -> bool:
+    """No number, tool or certificate that the CV doesn't show (numbers may also come from the job itself: extra)."""
+    if _nums(text) - _nums(source) - _nums(extra):
+        return False
+    src = " " + _norm(source) + " "
+    return all(" " + _norm(c) + " " in src for c in CLAIMS.findall(text or ""))
+
+
+def _known(skill: str, source: str) -> bool:
+    """Every real word of the skill is in the CV (by its first letters, so "reporting" covers "reports")."""
+    src = _norm(source)
+    words = [w for w in _norm(skill).split() if len(w) > 2 and w not in ("and", "the", "for", "with", "advanced")]
+    return bool(words or _norm(skill)) and all(re.search(r"\b" + re.escape(w[:6]), src) for w in words or _norm(skill).split())
+
+
+def check(cv: dict, profile: dict) -> dict | None:
+    """The AI's CV with everything your real CV doesn't support taken out; None when too little is left."""
+    source = "\n".join(str(profile.get(k) or "") for k in ("cv_text", "headline", "summary")) + "\n" + ", ".join(profile.get("skills") or [])
+    held = jobs_held(profile.get("cv_text") or "")
+    rows = lambda k: [x for x in (cv.get(k) or []) if isinstance(x, dict)] if isinstance(cv.get(k), list) else []  # noqa: E731
+    texts = lambda v: [_clean(x) for x in v if _clean(x)] if isinstance(v, list) else []  # noqa: E731
+    out = {"name": profile.get("full_name") or "", "contact": {k: profile.get(k) or "" for k in ("email", "phone", "location", "linkedin")}}
+    head, summary = _clean(cv.get("headline"), 110), _clean(cv.get("summary"), 700)
+    out["headline"] = head if head and honest(head, source) else _clean(profile.get("headline"), 110)
+    out["summary"] = summary if len(summary) > 60 and honest(summary, source) else _clean(profile.get("summary"), 420)
+    out["skills"] = [s for s in dict.fromkeys(texts(cv.get("skills"))) if _known(s, source) and honest(s, source)][:14]
+    exp = []
+    for e in rows("experience"):
+        company = _norm(e.get("company") or e.get("org") or "")
+        real = next((h for h in held if company and (company in _norm(h["company"]) or _norm(h["company"]) in company)), None)
+        if held and not real:
+            continue  # an employer the CV doesn't have, or a client shown as one
+        real = real or {"role": _clean(e.get("role")), "company": _clean(e.get("company")), "period": _clean(e.get("period"))}
+        if any(x["company"] == real["company"] for x in exp):
+            continue
+        role = _clean(e.get("role"))
+        bullets = [b for b in texts(e.get("bullets")) if honest(b, source)][:5]
+        exp.append({"role": role if role and _norm(role) in _norm(real["role"]) else real["role"], "company": real["company"],
+                    "period": real["period"], "bullets": bullets})
+    exp += [dict(h, bullets=[]) for h in held if not any(x["company"] == h["company"] for x in exp)]  # no gaps in the history
+    order = {h["company"]: i for i, h in enumerate(held)}
+    out["experience"] = sorted(exp, key=lambda x: order.get(x["company"], 99))
+    out["projects"] = [{"name": _clean(p.get("name"), 90), "bullets": [b for b in texts(p.get("bullets")) if honest(b, source)][:2]}
+                       for p in rows("projects") if _known(_clean(p.get("name")), source)][:2]
+    out["education"] = [{k: _clean(e.get(k), 120) for k in ("degree", "school", "year")} for e in rows("education")
+                        if _known(_clean(e.get("degree")), source) and not _nums(_clean(e.get("year"))) - _nums(source)][:3]
+    out["certifications"] = [c for c in texts(cv.get("certifications")) if _known(c, source)][:5]
+    if len(out["skills"]) < 5 or sum(len(e["bullets"]) for e in out["experience"]) < 3 or not out["education"]:
+        return None
+    return out
+
+
+def closing(job, profile: dict, s: dict) -> str:
+    """Where you are, how soon you can start and how to interview you: from your saved details, never from the AI."""
+    country = getattr(job, "country", "") or "India"
+    notice = next((v for _, label, v in availability.facts(profile, {"country": country}, s) if label == "Notice period"), "")
+    join = " and can join immediately" if notice.startswith("Can") else f" and can join within {notice}" if notice else ""
+    if not availability.away(country, s):
+        return f"I am based in {re.sub(r' *[(].*?[)]', '', profile.get('location') or s['based_in'])}{join}. My CV is attached."
+    import datetime as dt
+    a, b = availability.window(dt.date.today(), country, s)
+    return (f"I am currently working in {s['based_in']}{join}. I am free for an online interview on any working day from "
+            f"{availability.clock(a)} to {availability.clock(b)} {availability.zone(country)[1]}. My CV is attached.")
+
+
+def email_text(body: str, job, profile: dict, s: dict) -> str:
+    """Greeting, the AI's paragraphs without claims the CV doesn't support, your practical details, sign-off."""
+    source = ai._profile_text(profile, 9000)
+    about = f"{getattr(job, 'title', '')} {getattr(job, 'company', '')} {(getattr(job, 'description', '') or '')[:5000]}"
+    paras = []
+    for p in re.split(r"\n\s*\n", str(body or "").strip()):
+        p = _clean(p, 1500)
+        if not p or re.match(r"^(?:dear|hi|hello|sincerely|best regards|kind regards|regards|warm regards|yours|thank you[.,]?$)\b", p, re.I):
+            continue
+        keep = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", p) if honest(x, source, about) or not re.search(r"\b(?:I|my|me)\b", x)]
+        if keep:
+            paras.append(" ".join(keep))
+    text = "\n\n".join(paras)
+    if len(text) < 60:
+        raise ValueError("empty draft")
+    name, phone = profile.get("full_name") or "", profile.get("phone") or ""
+    return f"Dear Hiring Team,\n\n{text}\n\n{closing(job, profile, s)}\n\nBest regards,\n{name}{chr(10) + phone if phone else ''}"
+
+
+def write(job, profile: dict, cfg: dict | None = None, with_cv: bool = True) -> dict:
+    """{'subject', 'body', 'cv': checked CV or None}. RuntimeError when no AI answers, ValueError when the answer is unusable."""
+    with_cv = with_cv and bool(profile.get("cv_text"))
+    raw = ai._generate(PROMPT.format(profile=ai._profile_text(profile, 8000), title=job.title, company=job.company or "the company",
+                                     location=job.location, description=(job.description or "")[:3500] or "(none: go by the title)",
+                                     spec=(EMAIL_SPEC + (",\n " + CV_SPEC if with_cv else "")).replace("{{", "{").replace("}}", "}")),
+                       deadline_s=130, kind="write")
+    try:
+        d = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
+    except ValueError:
+        raise ValueError("draft wasn't valid JSON") from None
+    if isinstance(d, list):
+        d = next((x for x in d if isinstance(x, dict)), {})
+    subject = _clean(d.get("subject"), 200) if isinstance(d, dict) else ""
+    if not subject:
+        raise ValueError("empty draft")
+    cv = check(d["cv"], profile) if with_cv and isinstance(d.get("cv"), dict) else None
+    if with_cv and not cv:
+        log.info("CV for %s didn't pass the check against your real CV: the uploaded one goes instead", job.title)
+    return {"subject": subject, "body": email_text(d.get("body"), job, profile, availability.settings(cfg)), "cv": cv}
+
+
+# ------------------------------------------------------------------ the PDF
+ACCENT, INK, MUTED = (14, 86, 140), (28, 32, 40), (88, 96, 110)
+
+
+def _draw(d: dict) -> bytes | None:
+    """The CV as an A4 PDF, or None when it doesn't fit on one page."""
     from fpdf import FPDF
     pdf = FPDF(format="A4", unit="mm")
     pdf.set_auto_page_break(True, margin=12)
-    pdf.set_margins(15, 13, 15)
+    pdf.set_margins(16, 14, 16)
+    pdf.add_font("CV", "", str(FONTS / "Carlito-Regular.ttf"))
+    pdf.add_font("CV", "B", str(FONTS / "Carlito-Bold.ttf"))
     pdf.add_page()
-    font, uni = "helvetica", False
-    for folder in FONT_DIRS:
-        reg, bold = os.path.join(folder, "DejaVuSans.ttf"), os.path.join(folder, "DejaVuSans-Bold.ttf")
-        if os.path.exists(reg) and os.path.exists(bold):
-            pdf.add_font("DejaVu", "", reg)
-            pdf.add_font("DejaVu", "B", bold)
-            font, uni = "DejaVu", True
-            break
-    t = lambda s: _txt(s, uni)  # noqa: E731
-    accent, ink, muted = (14, 116, 196), (25, 32, 48), (90, 100, 118)
     w = pdf.w - pdf.l_margin - pdf.r_margin
+    pdf.set_title(f"{d.get('name') or 'CV'} - CV")
 
-    pdf.set_text_color(*ink)
-    pdf.set_font(font, "B", 19)
-    pdf.cell(w, 9, t(d.get("name")), new_x="LMARGIN", new_y="NEXT")
-    if d.get("headline"):
-        pdf.set_font(font, "", 10.5)
-        pdf.set_text_color(*accent)
-        pdf.cell(w, 5.5, t(d["headline"]), new_x="LMARGIN", new_y="NEXT")
-    if d.get("contact"):
-        pdf.set_font(font, "", 8.8)
-        pdf.set_text_color(*muted)
-        pdf.multi_cell(w, 4.6, t("  |  ".join(d["contact"])), new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(1.5)
+    def line(text, size=10.5, style="", color=INK, h=4.9):
+        pdf.set_font("CV", style, size)
+        pdf.set_text_color(*color)
+        pdf.multi_cell(w, h, text, align="L", new_x="LMARGIN", new_y="NEXT")
 
     def section(title):
-        pdf.ln(2)
-        pdf.set_font(font, "B", 10.5)
-        pdf.set_text_color(*accent)
-        pdf.cell(w, 6, t(title.upper()), new_x="LMARGIN", new_y="NEXT")
-        pdf.set_draw_color(*accent)
-        pdf.set_line_width(0.3)
+        pdf.ln(2.2)
+        pdf.set_font("CV", "B", 11)
+        pdf.set_text_color(*ACCENT)
+        pdf.cell(w, 5.6, title, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_draw_color(*ACCENT)
+        pdf.set_line_width(0.25)
         pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + w, pdf.get_y())
-        pdf.ln(1.6)
-        pdf.set_text_color(*ink)
+        pdf.ln(1.3)
 
-    def bullets(items, size=9.3):
-        pdf.set_font(font, "", size)
+    def row(left, right, bold=True):
+        pdf.set_font("CV", "", 10)
+        rw = pdf.get_string_width(right) + 3 if right else 0
+        y = pdf.get_y()
+        pdf.set_font("CV", "B" if bold else "", 10.5)
+        pdf.set_text_color(*INK)
+        pdf.multi_cell(w - rw, 5, left, align="L", new_x="LMARGIN", new_y="NEXT")
+        end = pdf.get_y()
+        if right:
+            pdf.set_xy(pdf.l_margin + w - rw, y)
+            pdf.set_font("CV", "", 10)
+            pdf.set_text_color(*MUTED)
+            pdf.cell(rw, 5, right, align="R")
+            pdf.set_xy(pdf.l_margin, end)
+
+    def bullets(items):
+        pdf.set_font("CV", "", 10.5)
+        pdf.set_text_color(*INK)
         for b in items:
-            if not b:
-                continue
-            pdf.set_x(pdf.l_margin + 2)
-            pdf.multi_cell(w - 2, 4.5, t(("• " if uni else "- ") + b), align="L", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_x(pdf.l_margin + 1.5)
+            pdf.cell(3.5, 4.8, "•")
+            pdf.multi_cell(w - 5, 4.8, b, align="L", new_x="LMARGIN", new_y="NEXT")
 
+    line(d.get("name") or "", 21, "B", INK, 8.6)
+    if d.get("headline"):
+        line(d["headline"], 11.5, "", ACCENT, 5.4)
+    c = d.get("contact") or {}
+    contact = [re.sub(r"\s*\(.*?\)", "", c.get("location") or ""), c.get("phone"), c.get("email"), re.sub(r"^https?://(?:www\.)?", "", c.get("linkedin") or "")]
+    line("   |   ".join(x for x in contact if x), 10, "", MUTED, 5)
     if d.get("summary"):
         section("Profile")
-        pdf.set_font(font, "", 9.5)
-        pdf.multi_cell(w, 4.8, t(d["summary"]), align="L", new_x="LMARGIN", new_y="NEXT")
+        line(d["summary"])
     if d.get("skills"):
         section("Key skills")
-        pdf.set_font(font, "", 9.3)
-        pdf.multi_cell(w, 4.8, t("  ·  ".join(d["skills"][:14]) if uni else "  |  ".join(d["skills"][:14])), new_x="LMARGIN", new_y="NEXT")
+        line("  •  ".join(d["skills"]))
     if d.get("experience"):
         section("Experience")
-        for e in d["experience"][:4]:
-            pdf.set_font(font, "B", 9.8)
-            head = " · ".join(x for x in (e.get("role"), e.get("org")) if x) if uni else " - ".join(x for x in (e.get("role"), e.get("org")) if x)
-            dates = t(e.get("dates"))
-            pdf.cell(w - 40, 5.2, t(head))
-            pdf.set_font(font, "", 8.8)
-            pdf.set_text_color(*muted)
-            pdf.cell(40, 5.2, dates, align="R", new_x="LMARGIN", new_y="NEXT")
-            pdf.set_text_color(*ink)
-            bullets((e.get("bullets") or [])[:4])
-            pdf.ln(1)
+        for i, e in enumerate(d["experience"]):
+            if i:
+                pdf.ln(1.2)
+            row(", ".join(x for x in (e.get("role"), e.get("company")) if x), e.get("period") or "")
+            bullets(e.get("bullets") or [])
     if d.get("projects"):
         section("Projects")
-        for pj in d["projects"][:3]:
-            pdf.set_font(font, "B", 9.6)
-            pdf.cell(w, 5, t(pj.get("name")), new_x="LMARGIN", new_y="NEXT")
-            bullets((pj.get("bullets") or [])[:2])
+        for p in d["projects"]:
+            row(p.get("name") or "", "")
+            bullets(p.get("bullets") or [])
     if d.get("education"):
         section("Education")
-        for ed in d["education"][:3]:
-            pdf.set_font(font, "B", 9.6)
-            pdf.cell(w - 40, 5, t(" · ".join(x for x in (ed.get("degree"), ed.get("school")) if x) if uni else
-                               " - ".join(x for x in (ed.get("degree"), ed.get("school")) if x)))
-            pdf.set_font(font, "", 8.8)
-            pdf.set_text_color(*muted)
-            pdf.cell(40, 5, t(ed.get("dates")), align="R", new_x="LMARGIN", new_y="NEXT")
-            pdf.set_text_color(*ink)
-            if ed.get("detail"):
-                pdf.set_font(font, "", 9)
-                pdf.multi_cell(w, 4.5, t(ed["detail"]), new_x="LMARGIN", new_y="NEXT")
-    certs = [c for c in (d.get("certifications") or []) if c]
-    if certs:
+        for e in d["education"]:
+            row(", ".join(x for x in (e.get("degree"), e.get("school")) if x), e.get("year") or "", bold=False)
+    if d.get("certifications"):
         section("Certifications")
-        bullets(certs[:5], 9)
-    return bytes(pdf.output())
+        line("  •  ".join(d["certifications"]))
+    return bytes(pdf.output()) if pdf.page_no() == 1 else None
 
 
-def tailored_pdf(job: dict, profile: dict) -> bytes | None:
-    if not ai.enabled() or not (profile or {}).get("cv_text"):
+def render(d: dict) -> bytes | None:
+    """One page: the least relevant lines (the AI put the best first) go until it fits; the type never shrinks."""
+    d = json.loads(json.dumps(d))
+    for _ in range(14):
+        pdf = _draw(d)
+        if pdf:
+            return pdf
+        exp, projects = d.get("experience") or [], d.get("projects") or []
+        longest = max(exp, key=lambda e: len(e["bullets"]), default=None)
+        if projects:
+            projects.pop() if not projects[-1]["bullets"] or len(projects[-1]["bullets"]) == 1 else projects[-1]["bullets"].pop()
+        elif len(d.get("skills") or []) > 11:
+            d["skills"] = d["skills"][:11]
+        elif longest and len(longest["bullets"]) > 2:
+            longest["bullets"].pop()
+        else:
+            return None
+    return None
+
+
+def tailored_pdf(cv: dict | None) -> bytes | None:
+    if not cv:
         return None
     try:
-        return render(content(job, profile))
-    except Exception as ex:  # never block an application: the uploaded CV goes instead
-        log.warning("Tailored CV not made for %s: %s", job.get("title"), type(ex).__name__ + ": " + str(ex)[:120])
+        return render(cv)
+    except Exception as ex:  # noqa: BLE001 - never block an application: the uploaded CV goes instead
+        log.warning("Tailored CV not drawn: %s", type(ex).__name__ + ": " + str(ex)[:120])
         return None

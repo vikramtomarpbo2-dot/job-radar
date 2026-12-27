@@ -1,4 +1,13 @@
-"""Gemini match scoring: rates each job 0-100 against your profile/CV."""
+"""AI for the scanner: scores each job 0-100 against your profile/CV, and writes applications and replies.
+
+Three services, tried in order until one answers. Each gets its own share of the time, so a slow one can't use it all:
+  bedrock  gpt-oss-120b (open source) on your own AWS account, paid from its credit. While AWS hasn't opened Bedrock for
+           the account (or the scanner's role may not call it), its first refusal skips it for the rest of the run.
+           BEDROCK_MODEL and BEDROCK_REGION pick another model or region.
+  groq     the same open-source model on Groq's free plan (GROQ_API_KEY): about 100 answers a day for each model.
+  gemini   Google's free tier (GEMINI_API_KEY): about 500 answers a day on Flash-Lite, 20 on each full Flash model.
+After AWS, scoring goes to Gemini (many small jobs) and writing to Groq (few, but they matter).
+"""
 import json
 import logging
 import os
@@ -7,21 +16,105 @@ import time
 
 import requests
 
-from . import usage
+from . import fields, usage
 
 log = logging.getLogger("radar")
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 API = BASE + "/models/{model}:generateContent"
 _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|computer")
-BATCH = 20  # jobs per Gemini call: fewer calls, stays inside free daily limits
+BATCH = 10  # jobs per scoring call: 20 made answers so long that they were cut off and lost
 FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash"]
-_ALL: list | None = None      # models this key can call (listed once per run)
+ORDER = {"score": ("bedrock", "gemini", "groq"), "write": ("bedrock", "groq", "gemini")}
+_ALL: list | None = None      # Gemini models this key can call (listed once per run)
 EXHAUSTED: set = set()        # models whose free daily quota is used up (this run)
-WORKING: dict = {}            # kind -> model that answered last
+DOWN: set = set()             # services that refused us in a way that won't change this run
+WORKING: dict = {}            # kind or service -> model that answered last
 LAST: dict = {}               # finish reason of the last answer (for logs when a batch comes back empty)
 
 
+class TryNext(RuntimeError):
+    """This service has no answer right now: ask the next one."""
+
+
 def enabled() -> bool:
+    return any(_on(name) for name in ORDER["score"])
+
+
+def _on(name: str) -> bool:
+    if name in DOWN:
+        return False
+    return {"bedrock": bedrock_enabled, "groq": groq_enabled, "gemini": gemini_enabled}[name]()
+
+
+def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", schema: dict | None = None) -> str:
+    """The answer as JSON text, from the first service that gives one. RuntimeError when none does in time."""
+    t0, why = time.monotonic(), []
+    names = [n for n in ORDER.get(kind, ORDER["score"]) if _on(n)]
+    ask = {"bedrock": _bedrock, "groq": _groq, "gemini": _gemini}
+    for i, name in enumerate(names):
+        left = deadline_s - (time.monotonic() - t0)
+        if left < 8:
+            why.append("out of time")
+            break
+        share = left if i == len(names) - 1 else max(25.0, left / (len(names) - i))
+        try:
+            text = ask[name](prompt, min(share, left), kind, schema)
+        except TryNext as ex:
+            why.append(f"{name}: {ex}")
+            continue
+        if text.strip():
+            if WORKING.get(kind) != name:
+                WORKING[kind] = name
+                log.info("AI for %s: %s (%s)", kind, name, LAST.get("model") or "?")
+            return text
+        why.append(f"{name}: empty answer ({LAST.get('finish') or '?'})")
+    raise RuntimeError("AI failed: " + ("; ".join(why) or "no AI service is set up"))
+
+
+# ------------------------------------------------------------------ gpt-oss on your AWS account (Amazon Bedrock)
+_bedrock_client = None
+_REFUSED = ("AccessDeniedException", "ValidationException", "ResourceNotFoundException", "UnrecognizedClientException")
+
+
+def bedrock_enabled() -> bool:
+    """On where the scanner runs with an AWS role (ECS). AWS_AI=off turns it off."""
+    on_aws = os.getenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") or os.getenv("AWS_AI", "").lower() == "on"
+    return bool(on_aws) and os.getenv("AWS_AI", "").lower() != "off"
+
+
+def _bedrock(prompt: str, deadline_s: float, kind: str, schema: dict | None = None) -> str:
+    global _bedrock_client
+    import boto3
+    from botocore.config import Config
+    from botocore.exceptions import BotoCoreError, ClientError
+    model = os.getenv("BEDROCK_MODEL") or "openai.gpt-oss-120b-1:0"
+    if _bedrock_client is None:
+        _bedrock_client = boto3.client("bedrock-runtime", region_name=os.getenv("BEDROCK_REGION") or os.getenv("AWS_REGION") or "ap-south-1",
+                                       config=Config(read_timeout=60, connect_timeout=8, retries={"max_attempts": 3, "mode": "standard"}))
+    try:
+        r = _bedrock_client.converse(modelId=model, inferenceConfig={"maxTokens": 8000, "temperature": 0.2},
+                                     system=[{"text": "Answer with JSON only: no other text before or after it."}],
+                                     messages=[{"role": "user", "content": [{"text": prompt}]}])
+    except ClientError as ex:
+        err = ex.response.get("Error", {})
+        why = f"{err.get('Code', '')}: {str(err.get('Message', ''))[:140]}"
+        if err.get("Code") in _REFUSED:  # not opened for this account, or not allowed: the same for every call this run
+            DOWN.add("bedrock")
+            log.info("AI on AWS isn't available yet (%s)", why)
+        else:
+            usage.hit("bedrock", error=True)
+        raise TryNext(why) from None
+    except BotoCoreError as ex:
+        usage.hit("bedrock", error=True)
+        raise TryNext(type(ex).__name__) from None
+    usage.hit("bedrock")
+    LAST.update(model=model, finish=r.get("stopReason", ""), blocked="")
+    parts = ((r.get("output") or {}).get("message") or {}).get("content") or []
+    return "".join(p.get("text", "") for p in parts)
+
+
+# ------------------------------------------------------------------ Gemini
+def gemini_enabled() -> bool:
     return bool(os.getenv("GEMINI_API_KEY"))
 
 
@@ -50,7 +143,7 @@ def _pool(kind: str = "score") -> list:
     flash = [n for n in _ALL if "flash" in n and not _SKIP.search(n)]
     lite = sorted((n for n in flash if "lite" in n), key=_rank, reverse=True)[:3]
     full = sorted((n for n in flash if "lite" not in n), key=_rank, reverse=True)[:3]
-    order = [os.getenv("GEMINI_MODEL") or "", WORKING.get(kind, "")]
+    order = [os.getenv("GEMINI_MODEL") or "", WORKING.get(f"gemini-{kind}", "")]
     order += (lite + full if kind == "score" else full + lite) if flash else FALLBACK
     return [m for m in dict.fromkeys(order) if m and m not in EXHAUSTED]
 
@@ -83,36 +176,35 @@ _think_choice: dict = {}
 _no_schema: set = set()
 
 
-def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", schema: dict | None = None) -> str:
+def _gemini(prompt: str, deadline_s: float, kind: str, schema: dict | None = None) -> str:
     last, t0 = "", time.monotonic()
     for model in _pool(kind):
         options = [_think_choice[model]] if model in _think_choice else list(_THINKING)
         attempt = 0
         while options and attempt < 3:
-            if time.monotonic() - t0 > deadline_s:
-                raise RuntimeError(f"Gemini failed: too slow right now ({last or 'no answer'})")
+            left = deadline_s - (time.monotonic() - t0)
+            if left < 5:
+                raise TryNext(f"too slow right now ({last or 'no answer'})")
             think = options[0]
-            cfg = {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 8192}
+            cfg = {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 16384}
             if think:
                 cfg["thinkingConfig"] = think
             if schema and model not in _no_schema:
                 cfg["responseSchema"] = schema
             body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}
             try:
-                r = requests.post(API.format(model=model), json=body, timeout=75,
+                r = requests.post(API.format(model=model), json=body, timeout=min(50, max(10, left)),
                                   headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
             except requests.RequestException as ex:
                 usage.hit("gemini", error=True)
                 last = f"network error ({type(ex).__name__})"
-                attempt += 2  # one retry is enough for a timeout; then try another model
-                time.sleep(3)
-                continue
+                break  # it hung once: another model is more likely to answer than the same one again
             usage.hit("gemini", error=r.status_code != 200)
             if r.status_code == 200:
                 if model not in _think_choice:
                     _think_choice[model] = think
                     log.info("Gemini model %s for %s (thinking: %s)", model, kind, think or "default")
-                WORKING[kind] = model
+                WORKING[f"gemini-{kind}"] = model
                 cand = (r.json().get("candidates") or [{}])[0]
                 parts = (cand.get("content") or {}).get("parts") or []
                 LAST.update(model=model, finish=cand.get("finishReason", ""),
@@ -132,27 +224,26 @@ def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", schema:
                     log.info("Gemini %s: free daily quota used up, switching model", model)
                     break
                 attempt += 1
-                time.sleep(min(max(wait, 5), 40))
+                time.sleep(min(max(wait, 5), 40, max(0.0, left - 5)))
                 continue
             if r.status_code in (500, 503):
                 attempt += 1
-                time.sleep(8 * attempt)
+                time.sleep(min(8 * attempt, max(0.0, left - 5)))
                 continue
+            if r.status_code in (401, 403) or (r.status_code == 400 and "api key" in r.text.lower()):
+                DOWN.add("gemini")
+                raise TryNext(last)
             break  # 404 retired model, other 400s: try the next model
-    if groq_enabled() and time.monotonic() - t0 < deadline_s:
-        try:
-            return _groq(prompt, deadline_s - (time.monotonic() - t0))
-        except RuntimeError as ex:
-            last = f"{last}; backup: {ex}"
     if not _pool(kind):
-        raise RuntimeError("Gemini failed: free daily quota used up on every model (resets at midnight Pacific)")
-    raise RuntimeError(f"Gemini failed: {last or 'no model available'}")
+        DOWN.add("gemini")
+        raise TryNext("free daily quota used up on every model (resets at midnight Pacific)")
+    raise TryNext(last or "no model available")
 
 
-# ------------------------------------------------------------------ backup AI (Groq, free tier, OpenAI-compatible)
+# ------------------------------------------------------------------ Groq (free plan, open-source models)
 GROQ = "https://api.groq.com/openai/v1"
 _groq_model: dict = {}
-_GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed", re.I)
+_GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed|orpheus", re.I)
 
 
 def groq_enabled() -> bool:
@@ -173,41 +264,54 @@ def _groq_models() -> list:
             m = re.search(r"(\d+)b\b", n)
             return (bool(re.search(r"versatile|instruct|oss|llama|qwen|kimi|deepseek", n)), int(m.group(1)) if m else 0)
         _groq_model["list"] = [m for m in dict.fromkeys([os.getenv("GROQ_MODEL") or ""] + sorted(names, key=size, reverse=True)) if m][:4] \
-            or ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant"]
+            or ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
     return [m for m in _groq_model["list"] if m not in EXHAUSTED]
 
 
-def _groq(prompt: str, deadline_s: float) -> str:
+def _groq(prompt: str, deadline_s: float, kind: str, schema: dict | None = None) -> str:
     t0, last = time.monotonic(), ""
     text = prompt + "\n\nAnswer with JSON only. If the answer is a list, return it as {\"items\": [...]}."
     for model in _groq_models():
         for attempt in range(2):
-            if time.monotonic() - t0 > deadline_s:
-                raise RuntimeError("too slow")
+            left = deadline_s - (time.monotonic() - t0)
+            if left < 5:
+                raise TryNext(f"too slow right now ({last or 'no answer'})")
+            # the free plan allows 8,000 tokens a minute, question and answer together
+            body = {"model": model, "messages": [{"role": "user", "content": text}], "temperature": 0.2, "max_tokens": 3800,
+                    "response_format": {"type": "json_object"}}
+            if "gpt-oss" in model:
+                body["reasoning_effort"] = "low"
             try:
-                r = requests.post(GROQ + "/chat/completions", timeout=60, headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}"},
-                                  json={"model": model, "messages": [{"role": "user", "content": text}], "temperature": 0.2,
-                                        "max_tokens": 8000, "response_format": {"type": "json_object"}})
+                r = requests.post(GROQ + "/chat/completions", timeout=min(50, max(10, left)), json=body,
+                                  headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}"})
             except requests.RequestException as ex:
                 usage.hit("groq", error=True)
                 last = f"network error ({type(ex).__name__})"
                 break
             usage.hit("groq", error=r.status_code != 200)
             if r.status_code == 200:
-                if WORKING.get("groq") != model:
-                    WORKING["groq"] = model
-                    log.info("Backup AI: Groq %s", model)
-                return ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-            last = f"Groq {model} HTTP {r.status_code}: {r.text[:120]}"
+                choice = (r.json().get("choices") or [{}])[0]
+                LAST.update(model=model, finish=choice.get("finish_reason", ""), blocked="")
+                return (choice.get("message") or {}).get("content") or ""
+            last = f"{model} HTTP {r.status_code}: {r.text[:140]}"
+            if r.status_code == 401:
+                DOWN.add("groq")
+                raise TryNext(last)
             if r.status_code == 429:
-                wait = float(r.headers.get("retry-after") or 0)
-                if wait and wait <= 20 and attempt == 0:
-                    time.sleep(wait)
-                    continue
-                if "per day" in r.text.lower() or "tokens per day" in r.text.lower() or not wait or wait > 20:
+                try:
+                    wait = float(r.headers.get("retry-after") or 0)
+                except ValueError:
+                    wait = 0
+                if re.search(r"per day|\((?:TPD|RPD)\)", r.text, re.I) or wait > 90:
                     EXHAUSTED.add(model)
-            break
-    raise RuntimeError(last or "no Groq model available")
+                    log.info("Groq %s: free daily quota used up, switching model", model)
+                elif 0 < wait <= 45 and wait < left - 10 and attempt == 0:
+                    time.sleep(wait + 0.5)
+                    continue
+            break  # too big for the free plan (413), a retired model, a per-minute limit: try the next model
+    if not _groq_models():
+        DOWN.add("groq")
+    raise TryNext(last or "free daily quota used up on every model")
 
 
 def parse_json_array(raw: str) -> list:
@@ -243,7 +347,7 @@ def parse_json_array(raw: str) -> list:
     return out
 
 
-def _profile_text(p: dict) -> str:
+def _profile_text(p: dict, cv_chars: int = 3500) -> str:
     parts = []
     for k, label in (("headline", "Headline"), ("location", "Based in"), ("experience_years", "Years of experience"),
                      ("summary", "Summary")):
@@ -252,25 +356,36 @@ def _profile_text(p: dict) -> str:
     if p.get("skills"):
         parts.append("Skills: " + ", ".join(p["skills"]))
     if p.get("cv_text"):
-        parts.append("CV:\n" + p["cv_text"][:3500])
+        parts.append("CV:\n" + p["cv_text"][:cv_chars])
     return "\n".join(parts) or "No profile yet. Score on general fit for an early-career operations/lean engineer."
 
 
-PROMPT = """You screen job postings for one candidate. Be strict and realistic, like a senior recruiter.
+PROMPT = """You screen job postings for one candidate who wants to start a new job as soon as possible.
 
 CANDIDATE
 {profile}
 
+WHAT THE CANDIDATE WANTS
+First choice, at any level including trainee and fresher roles: mechanical / production / quality / maintenance / supply
+chain work; business analyst, consultant, operations or project coordination work; data, MIS, Excel or PowerPoint work.
+Second choice: entry-level jobs in any other field that take a graduate of any discipline.
+
 For each job below, return a JSON array with one object per job, same order:
-{{"i": <job number>, "score": <0-100 fit for this candidate>, "reason": "<max 25 words: why it fits or not>",
+{{"i": <job number>, "score": <0-100, see the guide>, "reason": "<max 25 words: why it fits or not>",
  "summary": "<max 20 words: what the role actually is>", "matched": [<up to 5 candidate skills the job wants>],
  "missing": [<up to 5 requirements the candidate lacks>], "nationality_restricted": <true if only nationals of a
  specific country may apply, e.g. Omani/Emirati/Saudi nationals only>, "min_experience": <minimum years required or null>,
+ "eligible": <false when the posting demands a degree, licence, trade certificate or gender the candidate does not have
+ (dentist, nurse, teacher, CA, lawyer, civil or software engineer, women only...); otherwise true>,
+ "any_graduate": <true when freshers or graduates of any discipline may apply and no field-specific training is needed>,
  "salary": "<pay in the posting if stated; otherwise a realistic estimate for this role, seniority and city in local
  currency, prefixed with ~, e.g. '~OMR 700-1,000/month' or '~INR 6-9 LPA'>"}}
 
-Scoring guide: 85+ excellent fit and likely shortlist; 70-84 good; 50-69 partial; below 50 weak.
-Lower the score heavily when experience required is far above the candidate's, or the field is unrelated.
+Scoring guide: how likely the candidate is to be shortlisted, and able to do the job.
+85+ excellent; 70-84 good; 50-69 first-choice work the candidate could do with some gaps; 30-49 second-choice work open to
+any graduate; below 30 for jobs the candidate is not eligible for or could not do.
+A junior title, a trainee role or being overqualified never lowers the score. Asking for far more experience than the
+candidate has lowers it heavily.
 
 JOBS
 {jobs}"""
@@ -280,7 +395,8 @@ _STR, _INT = {"type": "STRING"}, {"type": "INTEGER"}
 SCHEMA = {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["i", "score"], "properties": {
     "i": _INT, "score": _INT, "reason": _STR, "summary": _STR,
     "matched": {"type": "ARRAY", "items": _STR}, "missing": {"type": "ARRAY", "items": _STR},
-    "nationality_restricted": {"type": "BOOLEAN"}, "min_experience": {"type": "INTEGER", "nullable": True}, "salary": _STR}}}
+    "nationality_restricted": {"type": "BOOLEAN"}, "min_experience": {"type": "INTEGER", "nullable": True}, "salary": _STR,
+    "eligible": {"type": "BOOLEAN"}, "any_graduate": {"type": "BOOLEAN"}}}}
 
 
 def _score_batch(batch, ptext: str) -> list:
@@ -299,7 +415,7 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
     (so a big batch never pushes the run past its time limit; leftovers are scored by later runs). Returns number scored."""
     todo = jobs[:limit]
     ptext = _profile_text(profile)
-    done, start = 0, time.monotonic()
+    done, failed, start = 0, 0, time.monotonic()
     for b in range(0, len(todo), BATCH):
         if budget_s is not None and time.monotonic() - start > budget_s:
             log.info("AI scoring paused after %.0fs; %d left for the next run", time.monotonic() - start, len(todo) - b)
@@ -313,10 +429,12 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
                                                             if str(x.get("i", "")).lstrip("-").isdigit()]
         except RuntimeError as ex:
             log.error("AI scoring batch failed: %s", ex)
-            if any(x in str(ex) for x in ("HTTP 400", "HTTP 401", "HTTP 403", "network error", "too slow", "every model")):
+            failed += 1
+            if failed >= 2 or not enabled():
                 log.info("AI scoring stopped for this run; unscored jobs are retried by the next scan")
-                break  # bad key, or Gemini not answering: don't burn the run's time
+                break  # no service is answering: don't burn the run's time
             continue
+        failed = 0
         if not data:
             log.warning("AI scoring batch returned nothing usable (%s, finish: %s%s); retrying these jobs next run",
                         LAST.get("model"), LAST.get("finish") or "?", f", blocked: {LAST['blocked']}" if LAST.get("blocked") else "")
@@ -334,6 +452,11 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
             me = item.get("min_experience")
             j.min_experience = int(me) if isinstance(me, (int, float)) else None
             j.ai_salary = str(item.get("salary") or "")[:60]
+            j.flags = [f for f in (j.flags or []) if f not in (fields.NOT_YOURS, fields.OPEN)]
+            if item.get("eligible") is False:
+                j.flags.append(fields.NOT_YOURS)
+            elif item.get("any_graduate") is True:
+                j.flags.append(fields.OPEN)
             done += 1
         if b + BATCH < len(todo):
             time.sleep(4)  # stay inside free-tier rate limits
@@ -345,7 +468,7 @@ def score_backlog(profile: dict, db, budget_s: float = 240, limit: int = 48) -> 
     """Scores jobs saved earlier without a score (e.g. a big scan that ran out of time). Returns number scored."""
     from .models import Job
     try:
-        rows = db.rows(f"jobs?select=id,title,company,location,description&ai_score=is.null&status=neq.hidden"
+        rows = db.rows(f"jobs?select=id,title,company,location,description,flags&ai_score=is.null&status=neq.hidden"
                        f"&order=found_at.desc&limit={limit}")
     except RuntimeError as ex:
         log.warning("Backlog unavailable: %s", ex)
@@ -355,7 +478,7 @@ def score_backlog(profile: dict, db, budget_s: float = 240, limit: int = 48) -> 
     jobs = []
     for r in rows:
         j = Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "",
-                description=r.get("description") or "")
+                description=r.get("description") or "", flags=r.get("flags") or [])
         j.uid = r["id"]
         jobs.append(j)
     score(jobs, profile, limit=limit, budget_s=budget_s)
@@ -368,7 +491,7 @@ def score_backlog(profile: dict, db, budget_s: float = 240, limit: int = 48) -> 
                 "ai_score": j.ai_score, "ai_reason": j.ai_reason, "ai_summary": j.ai_summary,
                 "matched_skills": j.matched_skills, "missing_skills": j.missing_skills,
                 "nationality_restricted": j.nationality_restricted, "min_experience": j.min_experience,
-                "ai_salary": j.ai_salary or None})
+                "ai_salary": j.ai_salary or None, "flags": j.flags})
             n += 1
         except RuntimeError as ex:
             log.warning("Could not save score: %s", ex)

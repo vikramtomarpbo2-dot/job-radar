@@ -1,0 +1,111 @@
+"""Who gets an application, and what is attached to it. Pretend database, AI and mail server."""
+import datetime as dt
+import json
+import unittest
+from unittest import mock
+
+from radar import ai, contacts, cv, db, fields, mailer, notify, usage
+
+from .sample import PROFILE, job
+from .test_cv import GOOD
+
+NOW = dt.datetime(2026, 12, 27, 6, 5)
+CFG = {"rule": "my_fields", "daily_cap": 10, "min_monthly_inr": 35000, "include_unlisted_salary": True, "max_experience_years": 3, "cv_mode": "tailored"}
+ANSWER = json.dumps({"subject": "Application for the role", "body": "I build Excel dashboards for 3 plants and ran Kaizen workshops for 25 staff there.", "cv": GOOD})
+
+
+class Fits(unittest.TestCase):
+    def test_rule(self):
+        ok = lambda *a, **k: mailer.fits(job(*a, **k), CFG)  # noqa: E731
+        self.assertTrue(ok("Mechanical Engineer"))
+        self.assertTrue(ok("Customer Support Executive", "Freshers can apply, any graduate.", 30))
+        self.assertFalse(ok("Dentist", "Freshers can apply, any graduate.", 90))
+        self.assertFalse(ok("Mechanical Engineer", min_experience=6))
+        self.assertFalse(ok("Mechanical Engineer", salary="INR 15,000 / month"))
+        self.assertTrue(ok("Mechanical Engineer", salary="INR 4.8L–7.2L / year"))
+        self.assertTrue(mailer.fits(job("Mechanical Engineer"), dict(CFG, rule="fresher_pay")))  # the rule's old name
+        self.assertFalse(mailer.fits(job("Dentist", score=95), {"rule": "score", "min_score": 80}))
+
+
+class Prepare(unittest.TestCase):
+    def test_your_fields_first_and_one_per_company(self):
+        jobs = [job(f"Customer Support Executive {i}", "Freshers can apply, any graduate.", 45, company=f"Open {i}", emails=[f"hr@open{i}.example.org"]) for i in range(8)]
+        jobs += [job(f"Mechanical Engineer {i}", score=50 + i, company=f"Own {i}", emails=[f"hr@own{i}.example.org"]) for i in range(4)]
+        jobs += [job("Production Engineer", score=99, company="Own 3", emails=["jobs@own3.example.org"]), job("Dentist", "Any graduate", 99, company="Clinic")]
+        for j in jobs:  # example.* is refused as an address on purpose, so use an invented domain
+            j.emails = [e.replace(".example.org", "-parts.co") for e in j.emails]
+        posted = []
+        with mock.patch.object(db, "rows", lambda path: []), mock.patch.object(db, "post", lambda path, row, prefer=None: posted.append((path, row))), \
+                mock.patch.object(mailer, "_BLOCKED", set()), mock.patch.object(ai, "enabled", lambda: True), \
+                mock.patch.object(ai, "_generate", lambda *a, **k: ANSWER), mock.patch.object(notify, "add"):
+            mailer.prepare(jobs, "full_auto", CFG, PROFILE, NOW, full_cfg={"apply": CFG})
+        out = [row for path, row in posted if path.startswith("outbox")]
+        kinds = ["open" if "open" in r["to_email"] else "own" for r in out]
+        self.assertEqual(kinds, ["own"] * 4 + ["open"] * 3)  # 30% of 10
+        self.assertEqual(out[0]["to_email"], "jobs@own3-parts.co")  # best first, and only one for that company
+        kits = [row for path, row in posted if path.startswith("apply_kits")]
+        self.assertTrue(all(k["tailored_cv"]["experience"] for k in kits))
+
+
+class Deliver(unittest.TestCase):
+    def send(self, cv_mode="tailored", kit=None, answer=ANSWER):
+        mails = []
+        smtp = mock.Mock()
+        smtp.send_message.side_effect = mails.append
+
+        def rows(path):
+            if path.startswith("outbox"):
+                return [{"job_id": "j1", "to_email": "hr@own-parts.co", "subject": "S", "body": "B", "mode": "auto", "attempts": 0,
+                         "jobs": {"title": "Mechanical Engineer", "company": "Own Parts & Co", "status": "new"}}]
+            if path.startswith("profile"):
+                return [dict(PROFILE, cv_path="cv.pdf", cv_file_name="Asha.pdf")]
+            if path.startswith("apply_kits"):
+                return [{"job_id": "j1", "tailored_cv": kit}] if kit else []
+            return [{"title": "Mechanical Engineer", "company": "Own Parts", "location": "Pune", "country": "India", "description": ""}]
+
+        def generate(*a, **k):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with mock.patch.object(db, "rows", rows), mock.patch.object(db, "post"), mock.patch.object(db, "patch"), mock.patch.object(db, "download", lambda *a: b"%PDF-uploaded"), \
+                mock.patch.object(mailer, "creds", lambda: ("asha@example.org", "x" * 16)), mock.patch.object(mailer, "_login", lambda now: (smtp, "")), \
+                mock.patch.object(mailer, "_BLOCKED", set()), mock.patch.object(ai, "_generate", generate), mock.patch.object(notify, "add"), mock.patch.object(usage, "hit"):
+            mailer.deliver(NOW, {"cv_mode": cv_mode})
+        return next(mails[0].iter_attachments())
+
+    def test_the_cv_made_for_the_job(self):
+        a = self.send(kit=cv.check(json.loads(json.dumps(GOOD)), PROFILE))
+        self.assertEqual(a.get_filename(), "Asha_Example_CV_Own_Parts_Co.pdf")
+        self.assertTrue(a.get_payload(decode=True).startswith(b"%PDF-1"))
+        self.assertEqual(self.send().get_filename(), "Asha_Example_CV_Own_Parts_Co.pdf")  # written now when the website queued the mail
+
+    def test_the_uploaded_cv_when_there_is_no_other(self):
+        self.assertEqual(self.send(answer=RuntimeError("no AI")).get_payload(decode=True), b"%PDF-uploaded")
+        self.assertEqual(self.send(cv_mode="uploaded").get_payload(decode=True), b"%PDF-uploaded")
+
+
+class Contacts(unittest.TestCase):
+    def test_company_websites(self):
+        rows = [{"id": "a", "title": "Mechanical Engineer", "company": "Own Parts Pvt Ltd", "ai_score": 80, "flags": [], "nationality_restricted": False},
+                {"id": "b", "title": "Quality Engineer", "company": "Known Co", "ai_score": 75, "flags": [], "nationality_restricted": False},
+                {"id": "c", "title": "Dentist", "company": "Clinic", "ai_score": 99, "flags": [], "nationality_restricted": False}]
+        saved, filled = [], []
+
+        def get(path):
+            if path.startswith("jobs"):
+                return rows
+            if "company_key=in." in path:
+                return [{"company_key": contacts.norm("Known Co"), "email": "hr@known.co", "checked_at": "2026-12-20T00:00:00+00:00"}]
+            return []
+        with mock.patch.object(db, "rows", get), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.append(r)), \
+                mock.patch.object(db, "patch", lambda p, d: filled.append((p, d))), mock.patch.object(contacts, "enabled", lambda: False), \
+                mock.patch.object(contacts.web_search, "enabled", lambda: False), mock.patch.object(contacts.company_site, "find_many",
+                lambda names, search=None: {n: ("ownparts.co", {"email": "careers@ownparts.co", "name": None, "position": None, "confidence": 80}) for n in names}):
+            lines = contacts.find(CFG, NOW)
+        self.assertEqual([(s["company"], s["email"], s["source"]) for s in saved], [("Own Parts Pvt Ltd", "careers@ownparts.co", "website")])
+        self.assertEqual([d["emails"] for _, d in filled], [["hr@known.co"], ["careers@ownparts.co"]])
+        self.assertIn("careers@ownparts.co", lines[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

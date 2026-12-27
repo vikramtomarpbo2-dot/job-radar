@@ -13,7 +13,16 @@ Account `080201949367`. Everything is tagged `app=seekers-rest`.
 | Artifacts | S3 `seekers-rest-artifacts-080201949367` (private) | Lambda code. |
 
 Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with `{"scan": "quick", "mode": "dry-run"}`
-(prints, sends nothing) or `{"scan": "full"}`.
+(prints, sends nothing) or `{"scan": "full"}`. Three more modes print to the log and send and save nothing: `test-replies`
+(recruiter messages and the answers they would get), `test-apply` (three applications with their CVs) and `test-contacts`
+(hiring addresses on company websites). To try a branch, run the task with `CODE_REF` set to its name.
+
+## AI on Amazon Bedrock
+
+The scanner asks `openai.gpt-oss-120b-1:0` in its own region first (`BEDROCK_MODEL` and `BEDROCK_REGION` change that, `AWS_AI=off`
+turns it off). It needs two things: the role `seekers-rest-scanner-task` must allow `bedrock:InvokeModel`, and AWS must have
+opened Bedrock for the account (a new account's calls fail with "Operation not allowed" until support lifts it). Until then
+the first refusal skips it for the rest of the scan, and Groq and Gemini do the work.
 
 Still on Supabase (moves last): database, sign-in, CV files, push/WhatsApp queues, database-side jobs.
 
@@ -22,7 +31,8 @@ Still on Supabase (moves last): database, sign-in, CV files, push/WhatsApp queue
 `radar/wati.py`. Turned on by GitHub secrets `WATI_API_ENDPOINT`, `WATI_ACCESS_TOKEN`, `WATI_TEMPLATE` and `WATI_PHONE`
 (see the top of that file for the optional ones). `aws-setup.yml` copies them to `/seekers-rest/scanner`; re-run it
 after changing one. While WATI is on it is the only WhatsApp sender: the hourly scan at 8, 10, 12, 16 and 20 Oman time
-sends one template message with the jobs found since the previous slot, capped at 200 a month by default (never over
-950). Sends are counted in `api_usage` (source `wati`).
+sends one template message with the jobs found since the previous slot. A recruiter's reply doesn't wait for a slot: the scan
+that finds it sends a message right away. Both count toward one cap, 300 a month by default (never over 950). Sends are
+counted in `api_usage` (source `wati`).
 
 Test one message: Lambda `seekers-rest-scan-trigger` → Test with `{"scan": "quick", "mode": "test-wati"}`.

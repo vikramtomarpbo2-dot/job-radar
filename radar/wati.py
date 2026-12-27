@@ -9,11 +9,12 @@ Optional:
   WATI_TEMPLATE_PARAM name of the template's one variable (default 1, i.e. the template body holds {{1}})
   WATI_SLOTS          local hours to send at (default 8,10,12,16,20)
   WATI_UTC_OFFSET     hours ahead of UTC for those slots (default 4, Oman)
-  WATI_MONTHLY_CAP    most messages a month (default 200; never more than 950)
+  WATI_MONTHLY_CAP    most messages a month (default 300: 155 for the slots, the rest for recruiter replies; never over 950)
   WATI_SEND_EMPTY     1 = still send a short "no new jobs" note in a slot with nothing new (default 1)
 
 While WATI is on, it is the only WhatsApp sender: every other WhatsApp message the scanner would send is held back,
-and each slot sends ONE template message summarising the jobs found since the previous slot. Business-started
+and each slot sends ONE template message summarising the jobs found since the previous slot. Recruiter replies don't wait
+for a slot: alert() sends one message in the scan that finds them. Business-started
 WhatsApp messages must use a Meta-approved template, and a template value can't hold line breaks, so the summary is
 flattened to one line. Sends are counted in the api_usage table (source "wati") straight away, which is how a slot
 is never sent twice and the monthly cap holds even if a scan crashes later.
@@ -62,9 +63,9 @@ def offset() -> dt.timedelta:
 
 def monthly_cap() -> int:
     try:
-        cap = int(_env("WATI_MONTHLY_CAP", "200"))
+        cap = int(_env("WATI_MONTHLY_CAP", "300"))
     except ValueError:
-        cap = 200
+        cap = 300
     return max(0, min(cap, HARD_CAP))
 
 
@@ -228,6 +229,38 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
     ok, detail = send(text)
     _record(now_utc, ok, ok, "" if ok else detail)
     (log.info if ok else log.warning)("WATI %s slot: %s", _hour((slot + offset()).hour), detail)
+    return ok
+
+
+def reply_alert(found: list[dict], app_url: str = "") -> str:
+    """One line for this scan's recruiter replies: who, what they want, what was answered."""
+    from . import whatsapp
+    parts = []
+    for r in found[:4]:
+        done = ("Answered for you." if r["state"] == "answered" else "NEEDS YOUR ANSWER in Gmail." if r["state"] == "needs_you" else "")
+        if r.get("open"):
+            done += f" Please answer: {'; '.join(r['open'][:2])}."
+        parts.append(f"{whatsapp._clean(r['company'], 32)} ({whatsapp._title(r['title'], 40)}): {whatsapp._clean(r['what'], 130)}. {done}".replace("..", ".").strip())
+    more = f" +{len(found) - 4} more." if len(found) > 4 else ""
+    head = "Recruiter reply: " if len(found) == 1 else f"{len(found)} recruiter replies: "
+    return head + "\n".join(parts) + more + (f"\n{app_url.rstrip('/')}/tracker" if app_url else "")
+
+
+def alert(now_utc: dt.datetime, text: str) -> bool:
+    """One message right away, outside the slots. Counts toward the monthly cap."""
+    if not enabled() or not db.enabled() or not text:
+        return False
+    try:
+        _, month = sent_counts(now_utc)
+    except RuntimeError as ex:
+        log.warning("WATI: can't read the send count, so not sending (%s)", ex)
+        return False
+    if month >= monthly_cap():
+        log.warning("WATI: monthly cap reached (%d of %d), reply alert not sent", month, monthly_cap())
+        return False
+    ok, detail = send(text)
+    _record(now_utc, ok, False, "recruiter reply" if ok else detail)
+    (log.info if ok else log.warning)("WATI reply alert: %s", detail)
     return ok
 
 

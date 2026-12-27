@@ -13,6 +13,9 @@ const MODES = [
   { v: "full_auto", t: "Send automatically", d: "Strong matches with a recruiter email get the application straight away, no questions asked. Telegram tells you what was sent." },
 ] as const;
 
+const REPLY_DEFAULTS = { auto: true, based_in: "Oman", utc_offset: 4, from: "09:00", to: "17:30" };
+const COUNTRIES: [string, number][] = [["Oman", 4], ["India", 5.5], ["UAE", 4], ["Saudi Arabia", 3], ["Qatar", 3], ["Kuwait", 3], ["Bahrain", 3]];
+
 export function SettingsForm({ initial, status, suggest }: {
   initial: Settings; status: { ai: boolean; mail: boolean }; suggest: { skills: string[]; companies: string[] };
 }) {
@@ -26,6 +29,9 @@ export function SettingsForm({ initial, status, suggest }: {
 
   const ap = cfg.apply ?? {};
   const setAp = (patch: Partial<NonNullable<SearchConfig["apply"]>>) => setCfg((c) => ({ ...c, apply: { ...c.apply, ...patch } }));
+  const mine = ap.rule === "my_fields" || ap.rule === "fresher_pay";
+  const rep = { ...REPLY_DEFAULTS, ...cfg.replies };
+  const setRep = (patch: Partial<NonNullable<SearchConfig["replies"]>>) => setCfg((c) => ({ ...c, replies: { ...REPLY_DEFAULTS, ...c.replies, ...patch } }));
   const f = cfg.filters ?? {};
   const setF = (patch: Partial<NonNullable<SearchConfig["filters"]>>) => setCfg((c) => ({ ...c, filters: { ...c.filters, ...patch } }));
   const setPart = <K extends "jsearch" | "naukri" | "jobspy" | "adzuna" | "gmail">(k: K, patch: Partial<NonNullable<SearchConfig[K]>>) =>
@@ -213,8 +219,8 @@ export function SettingsForm({ initial, status, suggest }: {
               <div>
                 <span className="text-sm text-muted">Who to apply to</span>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {([["fresher_pay", "Every fresher job that pays enough"], ["score", "Strong matches only"]] as const).map(([v, l]) => {
-                    const cur = (ap.rule ?? "score") === v;
+                  {([["my_fields", "My fields, then any-graduate jobs"], ["score", "Strong matches only"]] as const).map(([v, l]) => {
+                    const cur = (mine ? "my_fields" : "score") === v;
                     return (
                       <button key={v} type="button" onClick={() => setAp({ rule: v })}
                         className={cn("rounded-full px-3.5 py-1.5 text-sm transition-colors", cur ? "bg-[var(--lagoon)] text-white" : "bg-[var(--glass)] text-muted hover:text-ink")}>
@@ -224,12 +230,20 @@ export function SettingsForm({ initial, status, suggest }: {
                   })}
                 </div>
               </div>
-              {(ap.rule ?? "score") === "fresher_pay" ? (
+              {mine ? (
                 <>
+                  <p className="rounded-2xl bg-[var(--glass)] px-4 py-3 text-sm text-muted">
+                    First mechanical / production, business analysis and consulting, and data / MIS / Excel jobs, best match first. Then
+                    entry-level jobs open to any graduate, at most 30% of the day. Never jobs that need another degree or a licence, or that
+                    are only for women or nationals.
+                  </p>
                   <label className="block">
-                    <span className="text-sm text-muted">
-                      Any field, no match score: fresher jobs (up to {ap.max_experience_years ?? 1} year asked) paying ₹{((ap.min_monthly_inr ?? 35000) / 1000).toFixed(0)}k+ a month
-                    </span>
+                    <span className="text-sm text-muted">Asking for up to {ap.max_experience_years ?? 3} year{(ap.max_experience_years ?? 3) === 1 ? "" : "s"} of experience</span>
+                    <input type="range" min={0} max={8} value={ap.max_experience_years ?? 3} className="mt-2 w-full"
+                      onChange={(e) => setAp({ max_experience_years: Number(e.target.value) })} />
+                  </label>
+                  <label className="block">
+                    <span className="text-sm text-muted">Paying ₹{((ap.min_monthly_inr ?? 35000) / 1000).toFixed(0)}k+ a month, when the job shows its pay</span>
                     <input type="range" min={15000} max={100000} step={5000} value={ap.min_monthly_inr ?? 35000} className="mt-2 w-full"
                       onChange={(e) => setAp({ min_monthly_inr: Number(e.target.value) })} />
                   </label>
@@ -266,7 +280,7 @@ export function SettingsForm({ initial, status, suggest }: {
                 <span className="text-sm text-muted">CV attached to each application</span>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {([["uploaded", "My uploaded CV"], ["tailored", "AI-tailored CV for each job"]] as const).map(([v, l]) => {
-                    const cur = (ap.cv_mode ?? "uploaded") === v;
+                    const cur = (ap.cv_mode ?? "tailored") === v;
                     return (
                       <button key={v} type="button" aria-pressed={cur} onClick={() => setAp({ cv_mode: v })}
                         className={cn("rounded-full px-3.5 py-1.5 text-sm font-medium", cur ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted hover:text-ink")}>
@@ -275,7 +289,7 @@ export function SettingsForm({ initial, status, suggest }: {
                     );
                   })}
                 </div>
-                <p className="mt-1 text-xs text-faint">Tailored: a clean one-page PDF built from your CV text, with the summary and skill order matched to the job. Only facts from your CV are used. If it can&apos;t be made, your uploaded CV is attached.</p>
+                <p className="mt-1 text-xs text-faint">Tailored: a clean one-page PDF written for the job from your CV text. Anything your CV doesn&apos;t show (a tool, a number, an employer) is taken out. If it can&apos;t be made, your uploaded CV is attached.</p>
               </div>
               <p className="text-xs text-faint">
                 Always skipped: postings without a recruiter email, nationals-only roles, and any company you emailed in the last 30 days.
@@ -283,6 +297,36 @@ export function SettingsForm({ initial, status, suggest }: {
               </p>
             </div>
           )}
+        </Panel>
+
+        <Panel className="p-5 md:p-6">
+          <PanelTitle aside={<button type="button" role="switch" aria-checked={rep.auto} aria-label="Answer recruiters automatically" onClick={() => setRep({ auto: !rep.auto })}
+            className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", rep.auto ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
+            <span className={cn("absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all", rep.auto ? "left-[22px]" : "left-0.5")} /></button>}>
+            Automatic replies
+          </PanelTitle>
+          <p className="-mt-2 text-sm text-muted">
+            Reads every recruiter&apos;s email each hour. Asked to come in? It offers an online interview on the next working day, in the hours
+            below. Asked for salary, notice period or location? It answers from <a href="/profile" className="underline">Profile → Autofill</a>.
+            Offers, documents and anything about money are left to you.
+          </p>
+          {rep.auto && (
+            <div className="mt-4 grid grid-cols-3 gap-3 text-sm">
+              <label className="text-muted">I&apos;m in
+                <select className="field mt-1.5" value={rep.based_in}
+                  onChange={(e) => setRep({ based_in: e.target.value, utc_offset: COUNTRIES.find(([c]) => c === e.target.value)?.[1] ?? 4 })}>
+                  {COUNTRIES.map(([c]) => <option key={c}>{c}</option>)}
+                </select>
+              </label>
+              <label className="text-muted">Free from
+                <input type="time" className="field mt-1.5" value={rep.from} onChange={(e) => e.target.value && setRep({ from: e.target.value })} />
+              </label>
+              <label className="text-muted">until
+                <input type="time" className="field mt-1.5" value={rep.to} onChange={(e) => e.target.value && setRep({ to: e.target.value })} />
+              </label>
+            </div>
+          )}
+          <p className="mt-3 text-xs text-faint">Times are where you are; recruiters see their own time too. Interviews in the country you&apos;re in are left to you.</p>
         </Panel>
 
         <Panel className="p-5 md:p-6">
@@ -311,7 +355,7 @@ export function SettingsForm({ initial, status, suggest }: {
           <PanelTitle>Connections</PanelTitle>
           <ul className="space-y-3 text-sm">
             <Status ok label="Job database" detail="Connected" />
-            <Status ok={status.ai} label="AI matching (Gemini)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY to the app’s environment variables"} />
+            <Status ok={status.ai} label="AI on the website (Gemini)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY to the app’s environment variables"} />
             <Status ok={initial.mail_ok === true} label="Gmail sending (Telegram + automatic)"
               detail={initial.mail_ok ? `Working, checked ${timeAgo(initial.mail_checked_at)}`
                 : initial.mail_error ?? "Add GMAIL_USER and GMAIL_APP_PASSWORD in GitHub → Settings → Secrets"} />

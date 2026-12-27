@@ -55,7 +55,7 @@ export function AutoApply({ mode, eligible, used, cap, minScore, rule, waiting, 
           </div>
           <p className="mt-3 text-[15px]">
             <span className="font-display text-[28px] leading-none">{eligible}</span>{" "}
-            strong match{eligible === 1 ? "" : "es"} already in the app {eligible === 1 ? "has" : "have"} a recruiter email and no application yet.
+            job{eligible === 1 ? "" : "s"} that fit{eligible === 1 ? "s" : ""} {eligible === 1 ? "is" : "are"} already in the app, with a recruiter email and no application yet.
           </p>
           {eligible > 0 && (
             <button onClick={run} disabled={busy || !aiReady || room === 0} className={cn(btn.base, btn.primary, "mt-4")}>
@@ -75,8 +75,7 @@ export function AutoApply({ mode, eligible, used, cap, minScore, rule, waiting, 
             <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><Search size={15} /> Email finder</p>
             {finder.checked === 0 ? (
               <p className="text-sm text-muted">
-                Not set up yet. Create a free key at hunter.io, then add it as <span className="font-semibold text-ink">HUNTER_API_KEY</span> in
-                your GitHub repository&apos;s Actions secrets. Each scan then looks up a recruiter email for your best matches that don&apos;t list one.
+                Each scan reads a few companies&apos; own websites for a hiring address, for good matches that don&apos;t list one. Nothing checked yet.
               </p>
             ) : (
               <>

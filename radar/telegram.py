@@ -171,3 +171,21 @@ def set_webhook(url: str, secret: str) -> bool:
     if not ok:
         log.warning("Telegram setWebhook failed: %s", r.text[:200])
     return bool(ok)
+
+
+def replies(found: list) -> list:
+    """What recruiters answered this scan, with the exact text that went out for you."""
+    out = []
+    for r in found[:8]:
+        head = {"answered": "✅ Answered for you", "needs_you": "✋ <b>Needs your answer</b>"}.get(r.get("state"), "ℹ️ For your information")
+        text = (f"{'🎉' if r.get('kind') == 'interview' else '📬'} <b>{_e(r.get('company') or r.get('addr') or '')}</b>: {_e(r.get('title') or '')}\n"
+                f"{_e(r.get('what') or r.get('subject') or '')}\n{head}")
+        if r.get("open"):
+            text += "\n✋ They also asked: " + _e("; ".join(r["open"][:3]))
+        if r.get("answer"):
+            text += f"\n\n<i>{_e(r['answer'][:1800])}</i>"
+        elif r.get("snippet"):
+            text += f"\n\n“{_e(r['snippet'][:500])}”"
+        out.append((text, {"inline_keyboard": [[{"text": "📧 Open in Gmail", "url": "https://mail.google.com/mail/u/0/#search/"
+                                                 + __import__("urllib.parse").parse.quote(f"from:{r.get('addr', '')}")}]]}))
+    return out

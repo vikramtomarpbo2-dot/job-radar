@@ -4,6 +4,9 @@ python main.py                      # normal run (saves + sends)
 python main.py --mode dry-run       # print digest, send nothing, save nothing
 python main.py --mode test-telegram # send one test message
 python main.py --mode debug-gmail   # list links found in your alert emails
+python main.py --mode test-replies  # read recruiter replies and print the answers it would send; sends and saves nothing
+python main.py --mode test-apply    # write 3 applications with their CVs and print them; sends and saves nothing
+python main.py --mode test-contacts # read 12 company websites for a hiring address and print them; saves nothing
 python main.py --only adzuna        # run one source
 
 SCAN picks how much to fetch (set by the workflow schedule):
@@ -201,7 +204,7 @@ def daily_notifications(now: dt.datetime, min_alert: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", default="run", choices=["run", "dry-run", "test-telegram", "test-wati", "debug-gmail"])
+    ap.add_argument("--mode", default="run", choices=["run", "dry-run", "test-telegram", "test-wati", "debug-gmail", "test-replies", "test-apply", "test-contacts"])
     ap.add_argument("--only", choices=list(SOURCES) + ["watchlist", "posts"])
     args = ap.parse_args()
 
@@ -258,6 +261,19 @@ def main():
         ok, detail = wati.test(telegram.app_url())
         (log.info if ok else log.error)("WATI test: %s", detail)
         sys.exit(0 if ok else 1)
+
+    if args.mode in ("test-replies", "test-apply", "test-contacts") and os.getenv("GITHUB_ACTIONS"):
+        sys.exit("This mode prints recruiters' emails and your details, and this repo's GitHub logs are public. Run it on AWS.")
+    if args.mode == "test-replies":
+        n = replies.run(now, profile, cfg, send=False)
+        log.info("%d new recruiter message(s); nothing was sent or saved", n)
+        return
+    if args.mode == "test-apply":
+        mailer.preview(cfg, profile, now)
+        return
+    if args.mode == "test-contacts":
+        contacts.preview(cfg, now)
+        return
 
     if args.mode == "test-telegram":
         msg = "✅ Seeker’s Rest is connected. Your job alerts will arrive here 🚀"
@@ -359,9 +375,12 @@ def main():
         msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS if big else [], date_str, interactive)
     if use_db and scan == "morning":
         msgs += morning_extras(now)
-    if use_db and args.mode == "run":  # every scan, so a recruiter reply reaches you within the hour
-        if replies.check(now, telegram.app_url()):
-            replies.suggest_replies(profile)
+    if use_db and args.mode == "run":  # every scan, so a recruiter gets an answer and you get the news within the hour
+        try:
+            replies.run(now, profile, cfg)
+        except Exception as ex:  # noqa: BLE001 — a strange email must never stop the scan
+            log.exception("Recruiter replies failed: %s", type(ex).__name__)
+        msgs += telegram.replies(replies.FOUND)
     if use_db and big and sources.ERRORS:
         notify.add("system", "source_error", f"{len(sources.ERRORS)} source problem{'s' if len(sources.ERRORS) != 1 else ''} in today's scan",
                    "; ".join(sources.ERRORS)[:500], "/usage")
@@ -369,9 +388,9 @@ def main():
         bounces.check(now)
     if use_db:  # applications from your Gmail: find missing recruiter emails, draft for strong matches, send approved
         msgs += contacts.find(cfg.get("apply") or {}, now)
-        mailer.prepare_requested(profile, now)  # "apply 2" from WhatsApp: whatever the score or daily cap
+        mailer.prepare_requested(profile, now, cfg)  # "apply 2" from WhatsApp: whatever the score or daily cap
         msgs += mailer.prepare(new, apply_mode, cfg.get("apply") or {}, profile, now,
-                               telegram.app_url(), interactive)
+                               telegram.app_url(), interactive, cfg)
         sent_msgs, warn = mailer.deliver(now, cfg.get("apply") or {})
         msgs += sent_msgs
         if warn and big:
@@ -385,7 +404,9 @@ def main():
             telegram.send(msgs, silent=silent)
         except RuntimeError as ex:  # Telegram down: the scan's work is saved, so don't fail the run over it
             log.warning("Telegram: %s", ex)
-    if whatsapp.enabled() and replies.FOUND:  # recruiter replies matter even at night
+    if replies.FOUND and wati.enabled():  # recruiter replies matter even at night
+        wati.alert(now, wati.reply_alert(replies.FOUND, telegram.app_url()))
+    elif replies.FOUND and whatsapp.enabled():
         whatsapp.send(whatsapp.replies_update(replies.FOUND))
     if whatsapp.enabled() and not silent and (cfg.get("whatsapp") or {}).get("when", "morning") != "off":
         update = whatsapp.apply_update(mailer.EVENTS, telegram.app_url())
@@ -467,7 +488,8 @@ def main():
                           "actions": [{"action": "open", "title": "☀️ See today’s picks"}]})
         for r in replies.FOUND[:2]:
             items.append({"title": ("🎉 Interview invite from " if r.get("kind") == "interview" else "📬 Reply from ") + (r.get("company") or r.get("addr") or ""),
-                          "body": f"{whatsapp._title(r.get('title'), 50)}\n“{whatsapp._clean(r.get('subject'), 80)}”", "url": f"/jobs/{r['job_id']}",
+                          "body": f"{whatsapp._title(r.get('title'), 50)}\n{whatsapp._clean(r.get('what'), 120)}"
+                                  + ("\nAnswered for you" if r.get("state") == "answered" else "\nNeeds your answer" if r.get("state") == "needs_you" else ""), "url": f"/jobs/{r['job_id']}",
                           "tag": f"reply-{r['job_id']}", "category": "interviews" if r.get("kind") == "interview" else "applications",
                           "priority": "high", "url2": "https://mail.google.com/mail/u/0/#search/" + __import__("urllib.parse").parse.quote(f"from:{r.get('addr', '')}"),
                           "actions": [{"action": "gmail", "title": "📧 Open Gmail"}, {"action": "open", "title": "💼 View job"}]})

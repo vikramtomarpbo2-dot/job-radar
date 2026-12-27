@@ -34,14 +34,32 @@ def enabled() -> bool:
     return bool(os.getenv("SERPER_API_KEY"))
 
 
-def _search(q: str, tbs: str = "qdr:w", num: int = 20) -> list:
+PLAIN = {"on": False}  # Serper's free accounts now refuse site:, quotes and OR: plain words from then on
+
+
+def _plain(q: str) -> str:
+    """The query without search operators."""
+    q = re.sub(r"site:(\S+)", lambda m: "linkedin post" if "linkedin" in m.group(1) else m.group(1), q)
+    q = re.sub(r"\(([^()]*)\)", lambda m: " ".join(re.split(r"\s+OR\s+", m.group(1))[:2]), q)
+    return re.sub(r"\s+", " ", re.sub(r'["()]|\bOR\b', " ", q)).strip()
+
+
+def search(q: str, tbs: str = "qdr:w", num: int = 20) -> list:
+    q = _plain(q) if PLAIN["on"] else q
+    body = {"q": q, "gl": "in", "hl": "en", "num": num}
+    if tbs:
+        body["tbs"] = tbs
     try:
-        r = requests.post(API, json={"q": q, "gl": "in", "hl": "en", "num": num, "tbs": tbs}, timeout=30,
+        r = requests.post(API, json=body, timeout=30,
                           headers={"X-API-KEY": os.getenv("SERPER_API_KEY", ""), "Content-Type": "application/json"})
     except requests.RequestException as ex:
         usage.hit("serper", error=True)
         log.warning("Web search failed (%s)", type(ex).__name__)
         return []
+    if r.status_code == 400 and "not allowed" in r.text.lower() and not PLAIN["on"]:
+        PLAIN["on"] = True
+        log.info("Web search: this account can't use search operators, using plain words")
+        return search(q, tbs, num)
     if r.status_code != 200:
         usage.hit("serper", error=True)
         log.warning("Web search failed: HTTP %s %s", r.status_code, r.text[:150])
@@ -78,7 +96,9 @@ def hiring_posts(cfg: dict, run_index: int, per_run: int = 1) -> list:
         q = (f'site:linkedin.com/posts ("hiring" OR "vacancy" OR "opening" OR "urgent requirement") "{role}" '
              f'(fresher OR freshers OR trainee OR "0-1 year" OR "0-2 years") ({city_q}) '
              f'("share your cv" OR "send your resume" OR "send your cv" OR "mail your" OR "drop your cv" OR "email")')
-        for row in _search(q):
+        for row in search(q):
+            if "linkedin.com" not in (row.get("link") or ""):
+                continue
             text = f"{row.get('title', '')}\n{row.get('snippet', '')}"
             found = [e for e in emails(text) if e not in seen]
             if not found:
@@ -99,7 +119,7 @@ def programmes(day_index: int, per_day: int = 2) -> list:
     items = []
     for k in range(per_day):
         q = PROGRAMME_QUERIES[(day_index * per_day + k) % len(PROGRAMME_QUERIES)]
-        for row in _search(q, num=10):
+        for row in search(q, num=10):
             link = row.get("link") or ""
             if link and not any(i["link"] == link for i in items):
                 items.append({"title": row.get("title", ""), "link": link, "snippet": row.get("snippet", ""), "date": row.get("date", "")})

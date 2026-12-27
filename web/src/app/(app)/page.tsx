@@ -108,8 +108,8 @@ export default async function Home() {
             <IconDot lime className="h-11 w-11"><Bot size={20} /></IconDot>
             <div className="min-w-0">
               <p className="text-[15px] font-semibold leading-tight">{mode === "full_auto" ? "Sending automatically" : mode === "auto_score" ? "Drafting, you approve" : "You send each one"}</p>
-              <p className="mt-0.5 text-[13px] text-muted">{cfg.apply?.rule === "fresher_pay"
-                ? `Fresher jobs paying ₹${Math.round((cfg.apply?.min_monthly_inr ?? 35000) / 1000)}k+/month`
+              <p className="mt-0.5 text-[13px] text-muted">{cfg.apply?.rule === "my_fields" || cfg.apply?.rule === "fresher_pay"
+                ? "Your fields, then any-graduate jobs"
                 : `Matches of ${cfg.apply?.min_score ?? 80}%+`}, up to {cap} a day</p>
             </div>
           </div>

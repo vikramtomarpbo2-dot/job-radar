@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/db/server";
 import { AiError, generateJson, profileText } from "@/lib/gemini";
 import { eligibleJobs, recruiterEmail, usedToday, type ApplyCfg } from "@/lib/autoapply";
+import type { SearchConfig } from "@/lib/types";
 
 export const maxDuration = 120;
 const PER_CALL = 2; // the button calls again until nothing is left, so each request stays short
 
-/** Drafts application emails for strong matches already in the app (auto-apply only looks at new ones by itself
- *  between scans). "Send automatically" queues them for the next scan to send; other modes leave drafts to review. */
+/** Drafts application emails for jobs already in the app that fit (the scanner adds a CV made for the job when it sends). "Send automatically" queues them for the next scan to send; other modes leave drafts to review. */
 export async function POST() {
   const auth = await requireOwnerApi();
   if ("error" in auth) return auth.error;
@@ -23,12 +23,16 @@ export async function POST() {
   const eligible = await eligibleJobs(supabase, cfg);
   if (room <= 0) return NextResponse.json({ queued: 0, remaining: eligible.length, capped: true, done: true });
 
+  const away = (st?.config as SearchConfig | null)?.replies?.based_in ?? "Oman";
+  const notice = (profile?.autofill as { notice_days?: number | string } | null)?.notice_days;
+  const practical = `currently working in ${away}${notice === undefined || notice === "" ? "" : Number(notice) === 0
+    ? ", can join immediately" : `, can join within ${notice} days`}, available for an online interview on any working day`;
   let queued = 0;
   for (const j of eligible.slice(0, Math.min(PER_CALL, room))) {
     const to = recruiterEmail(j.emails)!;
     let subject = "", body = "";
     try {
-      const d = await generateJson<{ subject: string; body: string }>([{ text: prompt(j, profileText(profile), profile?.full_name) }], 0.5);
+      const d = await generateJson<{ subject: string; body: string }>([{ text: prompt(j, profileText(profile), profile?.full_name, practical) }], 0.5);
       subject = String(d.subject ?? "").trim().slice(0, 200);
       body = String(d.body ?? "").trim();
     } catch (e) {
@@ -55,7 +59,7 @@ export async function POST() {
 }
 
 function prompt(j: { title: string; company: string; location: string; ai_reason: string | null; matched_skills: string[]; description: string },
-  profile: string, name?: string | null) {
+  profile: string, name: string | null | undefined, practical: string) {
   return `You are an expert career coach. Write the application email this candidate sends to the recruiter.
 Plain, confident English. Never invent experience, employers, degrees or numbers the profile doesn't support.
 
@@ -71,6 +75,6 @@ Description:
 ${(j.description ?? "").slice(0, 5000) || "(none)"}
 
 Return JSON: {"subject": "<subject line, max 12 words, includes the job title>",
- "body": "<email body, 110-160 words: greeting, why this role, 2 concrete matching strengths, mentions the CV is attached,
- polite close, sign-off with the candidate's name${name ? ` (${name})` : ""}>"}`;
+ "body": "<email body, 110-160 words: greeting, why this role, 2 concrete matching strengths, one sentence saying the
+ candidate is ${practical}, mentions the CV is attached, polite close, sign-off with the candidate's name${name ? ` (${name})` : ""}>"}`;
 }
