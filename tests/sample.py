@@ -35,7 +35,7 @@ PROFILE = {
 }
 
 
-def job(title, description="", score=60, **kw):
+def job(title, description="", score=50, **kw):
     base = dict(title=title, description=description, flags=[], ai_score=score, nationality_restricted=False, min_experience=None, salary="",
                 company="Fabrikam Industries", location="Pune, India", country="India", emails=["hr@fabrikam.example"], uid=title)
     return SimpleNamespace(**{**base, **kw})
