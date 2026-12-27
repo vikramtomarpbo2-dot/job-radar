@@ -241,7 +241,8 @@ def main():
             log.error("%s (falling back to config.yaml)", ex)
             use_db = False
     spent = pace.used(now) if use_db and args.mode == "run" else None
-    if scan == "quick" and now.hour % pace.thin_out(now, spent, pace.limit(cfg or {})):
+    every = pace.thin_out(now, spent, pace.limit(cfg or {}))
+    if scan == "quick" and now.hour % every:
         log.info("Pause: about %.0f of this month's %d database hours are used, so only every second or third scan runs", spent, pace.limit(cfg or {}))
         return
     if use_db and args.mode == "run" and os.getenv("GITHUB_EVENT_NAME") == "schedule":
@@ -520,13 +521,17 @@ def main():
         except Exception as ex:  # noqa: BLE001 — an alert problem must never fail the scan
             log.warning("WATI slot failed: %s", type(ex).__name__)
         try:
-            wati.interview_pings(now, telegram.app_url())  # WAHA: a ping 30-90 minutes before each interview
+            wati.interview_pings(now, telegram.app_url(), pace.next_in(now.hour, every))  # WAHA: a ping 30-90 minutes before each interview
         except Exception as ex:  # noqa: BLE001
             log.warning("Interview pings failed: %s", type(ex).__name__)
         try:
             hr_numbers.send(now, cfg, profile, telegram.app_url())  # recruiters' numbers from new jobs, tap to open the chat
         except Exception as ex:  # noqa: BLE001
             log.warning("HR numbers failed: %s", type(ex).__name__)
+        why = wati.trouble(now)  # nothing else would tell you that the alerts have stopped
+        if why:
+            notify.add("system", "whatsapp_down", "Your WhatsApp alerts have stopped", why, "/settings#whatsapp", "high")
+            telegram.send([f"⚠️ <b>Your WhatsApp alerts have stopped.</b> {telegram._e(why)}"], silent=silent)
 
     if use_db and args.mode == "run":  # phone notifications (Settings → Notifications → Phone notifications)
         items = []

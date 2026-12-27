@@ -18,6 +18,7 @@ from . import db
 
 log = logging.getLogger("radar")
 NIGHT_OFF = {20, 21, 23, 0, 2}  # UTC: midnight, 1, 3, 4 and 6 AM in Oman; recruiters are asleep, and so are you
+BIG = {1, 4, 7, 10, 13, 16, 19, 22}  # UTC: the bigger scans, which always run (tier_now in infra/aws/scan_trigger/handler.py)
 PLAN_HOURS = {"free": 100, "pro": 300}
 AWAKE = 0.5     # BCU-hours per hour that the database is awake
 TAIL = 4        # minutes it stays awake after a scan, less the ones before the scan's first question
@@ -35,6 +36,11 @@ def hours_of(hour: int) -> list[int]:
 def resting(scan: str, hour: int) -> bool:
     """The small hourly scans pause at these hours. The big one, and "Scan now" in the app, always run."""
     return scan == "quick" and hour in NIGHT_OFF
+
+
+def next_in(hour: int, every: int = 1) -> int:
+    """Hours until the next scan, when the small ones run every hour, or only every second or third (thin_out)."""
+    return next(n for n in range(1, 25) if (h := (hour + n) % 24) in BIG or (h not in NIGHT_OFF and h % every == 0))
 
 
 def limit(cfg: dict) -> int:
