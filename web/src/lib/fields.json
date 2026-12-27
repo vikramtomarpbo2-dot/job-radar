@@ -1,17 +1,17 @@
 {
   "_about": "Which jobs are worth applying to. Read by the scanner (radar/fields.py) and the website (lib/fields.ts). Each list is joined with | into one case-insensitive pattern.",
-  "strong": 65,
+  "strong": 60,
   "min_own": 35,
   "min_open": 15,
   "mechanical": [
     "mechanical", "production", "manufactur", "maintenance", "\\bplant\\b", "quality", "\\bq[ac]\\b",
     "process (?:engineer|executive|technician)", "industrial engineer", "design engineer", "tool ?room", "fabricat", "foundry", "forging",
     "\\bcnc\\b", "machin", "\\bnpd\\b", "new product", "product development", "assembly", "\\bppc\\b", "planning engineer",
-    "\\bplanner\\b", "supply (?:chain|quality)", "logistic", "procure", "purchas", "sourcing", "inventory", "warehous",
+    "\\bplanner\\b", "supply (?:chain|quality|management|plan\\w*)", "mou?ld", "logistic", "procure", "purchas", "sourcing", "inventory", "warehous",
     "\\bstores?\\b (?:executive|in-?charge|keeper|assistant|manager)",
     "\\bmaterials? (?:management|planning|handling|executive|engineer)", "\\blean\\b", "six sigma", "kaizen", "\\btpm\\b", "\\bopex\\b",
     "(?:operations?|operational|process|business) excellence", "continuous improvement", "(?:field |customer )?service engineer",
-    "project engineer", "graduate engineer", "engineer(?:ing)? trainee", "trainee engineer", "\\bget\\b", "\\bdet\\b", "\\bhvac\\b",
+    "project engineer", "graduate engineer", "industrial trainee", "engineer(?:ing)? trainee", "trainee engineer", "\\bget\\b", "\\bdet\\b", "\\bhvac\\b",
     "\\bmep\\b", "costing", "estimat", "technical sales", "sales engineer", "application engineer", "autocad", "\\bcad\\b", "solidworks",
     "catia", "shift (?:supervisor|engineer|in-?charge)", "automo(?:bile|tive)", "\\bsteel\\b", "rolling mill"
   ],
@@ -23,7 +23,8 @@
     "project (?:co-?ordinator|management|manager|associate|analyst|executive|assistant)", "\\bpmo\\b",
     "program(?:me)? (?:co-?ordinator|manager|associate|analyst)", "management trainee", "executive assistant", "\\bea to\\b",
     "product (?:operations|analyst)", "implementation (?:engineer|executive|specialist|consultant|analyst)", "change management",
-    "digital transformation", "client support analyst", "strategy"
+    "digital transformation", "client support analyst", "strategy", "fleet operations",
+    "(?:trainee|junior|jr\\.?|graduate|support|associate|research|performance) analyst", "analyst (?:trainee|intern|graduate)"
   ],
   "data": [
     "\\bdata\\b (?:analyst|analysis|analytics|management|entry|executive|co-?ordinator|associate|operator|processing|quality|specialist|steward|science|scientist)",
