@@ -38,15 +38,15 @@ class CompanySite(unittest.TestCase):
         pages = {"https://fabrikamindustries.com": f'{filler}<a href="/careers">Careers</a> info@fabrikamindustries.com',
                  "https://fabrikamindustries.com/careers": "Send your CV to jobs@fabrikamindustries.com"}
         with mock.patch.object(cs, "_get", lambda url, timeout=7: (url, pages[url]) if url in pages else ("", "")), mock.patch.object(cs.usage, "hit"):
-            site, contact = cs.find("Fabrikam Industries Pvt Ltd")
+            site, contact, phone = cs.find("Fabrikam Industries Pvt Ltd")
             self.assertEqual((site, contact["email"]), ("fabrikamindustries.com", "jobs@fabrikamindustries.com"))
-            self.assertEqual(cs.find("Tailspin Toys"), (None, None))
+            self.assertEqual(cs.find("Tailspin Toys"), (None, None, None))
 
     def test_a_searched_site_must_carry_the_name(self):
         self.assertTrue(cs.host_fits("Hygienic Example Institute", "heiindia.com"))
         self.assertTrue(cs.host_fits("Fabrikam Pharmatech Pvt Ltd", "fabrikamppl.com"))
         self.assertFalse(cs.host_fits("Lagoon Retail Private Limited", "somejobsite.com"))
-        self.assertEqual(cs.find("Leading Manufacturing company founded in 1966"), (None, None))
+        self.assertEqual(cs.find("Leading Manufacturing company founded in 1966"), (None, None, None))
 
     def test_hiring_posts(self):
         rows = [{"title": "We are hiring Mechanical Engineer in Pune", "snippet": "Send CV to hr@fabrikam.co.in", "link": "https://www.linkedin.com/posts/x"},

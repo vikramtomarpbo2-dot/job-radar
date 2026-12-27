@@ -157,16 +157,18 @@ class Contacts(unittest.TestCase):
             if path.startswith("jobs"):
                 return rows
             if path.startswith("contacts?select=company_key,email"):
-                return [{"company_key": contacts.norm("Known Co"), "email": "hr@known.co", "checked_at": "2026-12-20T00:00:00+00:00"}]
+                return [{"company_key": contacts.norm("Known Co"), "email": "hr@known.co", "phone": "917000054321", "checked_at": "2026-12-20T00:00:00+00:00"}]
             return []
         with mock.patch.object(db, "rows", get), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.append(r)), \
                 mock.patch.object(db, "patch", lambda p, d: filled.append((p, d))), mock.patch.object(contacts, "enabled", lambda: False), \
                 mock.patch.object(contacts.web_search, "enabled", lambda: False), mock.patch.object(notify, "add"), \
                 mock.patch.object(contacts.company_site, "find_many",
-                lambda names, search=None: {n: ("ownparts.co", {"email": "careers@ownparts.co", "name": None, "position": None, "confidence": 80}) for n in names}):
+                lambda names, search=None: {n: ("ownparts.co", {"email": "careers@ownparts.co", "name": None, "position": None, "confidence": 80}, "917000012345") for n in names}):
             lines = contacts.find(CFG, NOW)
         self.assertEqual([(s["company"], s["email"], s["source"]) for s in saved], [("Own Parts Pvt Ltd", "careers@ownparts.co", "website")])
-        self.assertEqual([d["emails"] for _, d in filled], [["hr@known.co"], ["careers@ownparts.co"]])
+        self.assertEqual(filled, [("jobs?id=in.(b)&emails=eq.{}", {"emails": ["hr@known.co"]}), ("jobs?id=in.(b)&phones=eq.{}", {"phones": ["+91 70000 54321"]}),
+                                  ("jobs?id=in.(a)&phones=eq.{}", {"phones": ["+91 70000 12345"]}), ("jobs?id=in.(a)&emails=eq.{}", {"emails": ["careers@ownparts.co"]})])
+        self.assertEqual(saved[0]["phone"], "917000012345")
         self.assertIn("careers@ownparts.co", lines[0])
 
 

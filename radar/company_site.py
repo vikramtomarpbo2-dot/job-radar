@@ -1,4 +1,5 @@
-"""Finds a hiring address on a company's own website, for good matches whose posting lists none. Free: no key needed.
+"""Finds a hiring address (and a mobile number) on a company's own website, for good matches whose posting lists none.
+Free: no key needed.
 
 The website is guessed from the company's name (acme.com, acme.in, acme.co.in...) and must name the company on its home page;
 when no guess fits, one plain Google search through Serper looks for it, a few times a day (SERPER_API_KEY). Then the contact,
@@ -108,6 +109,15 @@ def addresses(page: str) -> list[str]:
     return list(dict.fromkeys(m.lower().strip(".") for m in _MAIL.findall(text) if not re.search(r"\.(?:png|jpe?g|gif|webp|svg|js|css)$", m, re.I)))
 
 
+def numbers(page: str) -> list[str]:
+    """Mobile numbers a page shows, with country code: WhatsApp and call links first, then the text."""
+    from .process import mobile, phones
+    text = html.unescape(page)
+    links = re.findall(r"(?:wa\.me/|whatsapp\.com/send/?\?phone=)\+?(\d{10,15})", text) + re.findall(r"""href\s*=\s*["']tel:([^"']{7,24})["']""", text, re.I)
+    body = re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text))
+    return [n for n in dict.fromkeys(mobile(x) for x in links + phones(body)) if n]
+
+
 def pick(found: list[str], host: str, company: str) -> dict | None:
     """The best address of theirs: a hiring one, else a general one. On their own domain, or a free mailbox that names them."""
     from .mailer import usable
@@ -127,11 +137,12 @@ def pick(found: list[str], host: str, company: str) -> dict | None:
     return {"email": best[1], "name": None, "position": None, "confidence": 80 if best[0] == 2 else 50} if best else None
 
 
-def find(company: str, search=None) -> tuple[str | None, dict | None]:
-    """(website, contact or None) for a company name. search(query) returns Google results, or None to do without."""
+def find(company: str, search=None) -> tuple[str | None, dict | None, str | None]:
+    """(website, contact or None, mobile number or None) for a company name. search(query) returns Google results, or None
+    to do without."""
     site = page = ""
     if _NO_NAME.search(company or ""):
-        return None, None
+        return None, None, None
     for dom in guesses(company):
         url, text = _get(f"https://{dom}", 6)
         if url and not DIRECTORY.search(_host(url)) and is_theirs(company, text):
@@ -147,8 +158,8 @@ def find(company: str, search=None) -> tuple[str | None, dict | None]:
                 site, page = url, text
                 break
     if not site:
-        return None, None
-    host, found = _host(site), addresses(page)
+        return None, None, None
+    host, found, calls = _host(site), addresses(page), numbers(page)
     best = pick(found, host, company)
     if not best or best["confidence"] < 80:
         links = []
@@ -160,20 +171,21 @@ def find(company: str, search=None) -> tuple[str | None, dict | None]:
         for u in (links or [urljoin(site, "/contact-us"), urljoin(site, "/contact"), urljoin(site, "/careers")])[:4]:
             _, text = _get(u, 7)
             found += addresses(text)
+            calls += numbers(text)
             best = pick(found, host, company)
             if best and best["confidence"] >= 80:
                 break
     usage.hit("company_site", 1 if best else 0)
-    return host, best
+    return host, best, calls[0] if calls else None
 
 
-def find_many(companies: list[str], search=None, workers: int = 10) -> dict:
-    """{company: (website, contact)}, several at a time."""
+def find_many(companies: list[str], search=None, workers: int = 16) -> dict:
+    """{company: (website, contact, mobile number)}, several at a time."""
     def one(c):
         try:
             return c, find(c, search)
         except Exception as ex:  # noqa: BLE001 - one odd website must not stop the others
             log.info("Company site for %s skipped (%s)", c, type(ex).__name__)
-            return c, (None, None)
+            return c, (None, None, None)
     with ThreadPoolExecutor(workers) as pool:
         return dict(pool.map(one, companies))

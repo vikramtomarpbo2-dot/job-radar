@@ -36,7 +36,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, bounces, contacts, db, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
+from radar import ai, bounces, contacts, db, hr_numbers, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -481,6 +481,10 @@ def main():
             wati.interview_pings(now, telegram.app_url())  # WAHA: a ping 30-90 minutes before each interview
         except Exception as ex:  # noqa: BLE001
             log.warning("Interview pings failed: %s", type(ex).__name__)
+        try:
+            hr_numbers.send(now, cfg, profile, telegram.app_url())  # recruiters' numbers from new jobs, tap to open the chat
+        except Exception as ex:  # noqa: BLE001
+            log.warning("HR numbers failed: %s", type(ex).__name__)
 
     if use_db and args.mode == "run":  # phone notifications (Settings → Notifications → Phone notifications)
         items = []

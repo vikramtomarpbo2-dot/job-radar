@@ -77,6 +77,31 @@ def phones(text: str) -> list[str]:
     return out[:3]
 
 
+_MOBILE = {"India": ("91", r"[6-9]\d{9}"), "Oman": ("968", r"[79]\d{7}"), "UAE": ("971", r"5\d{8}"), "Saudi Arabia": ("966", r"5\d{8}"),
+           "Qatar": ("974", r"[3567]\d{7}"), "Kuwait": ("965", r"[569]\d{7}"), "Bahrain": ("973", r"[36]\d{7}")}
+
+
+def mobile(raw, country: str = "India") -> str:
+    """The number with its country code, digits only, when it is a mobile (so it can be on WhatsApp); '' for anything else."""
+    n = re.sub(r"\D", "", str(raw or "")).lstrip("0")
+    full = n if any(re.fullmatch(code + rx, n) for code, rx in _MOBILE.values()) else ""
+    if not full:
+        for name in dict.fromkeys((country or "India", "India")):
+            code, rx = _MOBILE.get(name, _MOBILE["India"])
+            if re.fullmatch(rx, n):
+                full = code + n
+                break
+    return "" if len(set(full[-8:])) < 3 or full[-10:] == "9876543210" else full  # 9999999999 and the like
+
+
+def pretty_phone(n: str) -> str:
+    """919812345678 is +91 98123 45678."""
+    code = next((c for c, rx in _MOBILE.values() if re.fullmatch(c + rx, n)), "")
+    rest = n[len(code):]
+    half = 5 if len(rest) == 10 else 4
+    return f"+{code} {rest[:-half]} {rest[-half:]}" if code else n
+
+
 _COUNTRY_CODES = {"om": "Oman", "in": "India", "ae": "UAE", "sa": "Saudi Arabia", "qa": "Qatar",
                   "kw": "Kuwait", "bh": "Bahrain"}
 _COUNTRY_WORDS = [
