@@ -76,6 +76,10 @@ class FailOver(unittest.TestCase):
     def test_cut_off_answers_keep_the_whole_objects(self):
         self.assertEqual(ai.parse_json_array('[{"i":0,"score":70},{"i":1,"score":40},{"i":2,"sc'), [{"i": 0, "score": 70}, {"i": 1, "score": 40}])
         self.assertEqual(ai.parse_json_array('{"items":[{"i":0}]}'), [{"i": 0}])
+        # a stray quote or a line break in one text doesn't cost the other jobs' scores, nor a second question
+        broken = '[{"i":0,"score":75,"reason":"Matches "lean" work","summary":"x","min_experience":2,"eligible":true},{"i":1,"score":40,"reason":"a\nb"},{"i":2,"score":4'
+        self.assertEqual(ai.parse_json_array(broken), [{"i": 0, "score": 75, "reason": 'Matches "lean" work', "summary": "x", "min_experience": 2, "eligible": True},
+                                                       {"i": 1, "score": 40, "reason": "a\nb"}])
 
 
 if __name__ == "__main__":

@@ -181,6 +181,28 @@ def weekly_stats(now: dt.datetime) -> dict:
     return out
 
 
+def settings_and_profile(now: dt.datetime, mode: str) -> tuple[dict | None, dict]:
+    """From the app's database. Without it there is no scan: it couldn't tell which jobs are new, nor save any, and you'd get the
+    same ones again and again. The likely reason is that AWS paused it (radar/pace.py), so you are told, three times a day."""
+    for wait in (15, 45, 0):
+        try:
+            return db.get_settings(), db.get_profile()
+        except RuntimeError as ex:
+            why = str(ex)
+            log.warning("The app's database doesn't answer: %s", why)
+            time.sleep(wait)
+    if mode == "run" and now.hour in (4, 10, 16):
+        text = ("Your job scans have stopped: the app's database doesn't answer. AWS pauses it when the free plan's hours of the month are used up. "
+                "Move the app to the Pro plan in the Amplify console (your AWS credits can pay for it), or ask Claude to look.")
+        try:
+            telegram.send(["⚠️ <b>No scans.</b> " + telegram._e(text)])
+        except (RuntimeError, SystemExit) as ex:
+            log.warning("Telegram: %s", ex)
+        if wati.enabled():
+            log.info("WhatsApp: %s", wati.send("⚠️ *No scans*\n" + text)[1])
+    sys.exit("No database, no scan: " + why[:200])
+
+
 T0 = time.monotonic()
 
 
@@ -229,17 +251,11 @@ def main():
     use_db = db.enabled()
     cfg, min_alert, profile, apply_mode = None, 0, {}, "approve"
     if use_db:
-        try:
-            row = db.get_settings()
-            if row and row.get("config"):
-                cfg, min_alert = row["config"], row.get("min_alert_score") or 0
-                apply_mode = row.get("apply_mode") or "approve"
-            profile = db.get_profile()
-            log.info("Using settings and profile from Seeker’s Rest")
-        except RuntimeError as ex:
-            sources.ERRORS.append(f"Database: {ex}")
-            log.error("%s (falling back to config.yaml)", ex)
-            use_db = False
+        row, profile = settings_and_profile(now, args.mode)
+        if row and row.get("config"):
+            cfg, min_alert = row["config"], row.get("min_alert_score") or 0
+            apply_mode = row.get("apply_mode") or "approve"
+        log.info("Using settings and profile from Seeker’s Rest")
     spent = pace.used(now) if use_db and args.mode == "run" else None
     every = pace.thin_out(now, spent, pace.limit(cfg or {}))
     if scan == "quick" and now.hour % every:
@@ -263,9 +279,8 @@ def main():
     if scale and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and not (cfg.get("scale") or {}).get("github_ok"):
         scale, scale_blocked = False, True
         log.warning("Free max is on, but this run is on GitHub's machines: using normal limits (see docs/RUNNER.md)")
-    hours = pace.hours_of(now.hour)
+    hours, day_index = pace.hours_of(now.hour), oman.date().toordinal()
     if plan.enabled(cfg):  # one universal search (roles/skills/companies x locations) drives every source
-        day_index = oman.date().toordinal()
         asked = cfg
         cfg = plan.build(cfg, day_index, day_index * 24 + now.hour if scale else day_index * 8 + now.hour // 3, scale=scale)
         if scale:  # Adzuna's searches of the hours left out before this one
@@ -342,9 +357,10 @@ def main():
     if use_db:
         try:
             known = db.existing_keys(j.key for j in matched)
-        except RuntimeError as ex:
+        except RuntimeError as ex:  # not known which are new: none this time, the next scan finds them again
             sources.ERRORS.append(f"Database: {ex}")
-            known, use_db = set(load_seen()), False
+            log.error("Can't look up which jobs are new: %s", ex)
+            known = {j.key for j in matched}
     else:
         known = set(load_seen())
     new = [j for j in matched if j.key not in known]
@@ -403,7 +419,9 @@ def main():
     # hourly scans stay quiet unless something new turns up; source hiccups are reported by the morning scan
     big = scan in ("morning", "full")
     msgs = []
-    if shown or (big and (new or sources.ERRORS or dcfg.get("notify_when_empty", True))):
+    if shown and not big and interactive:
+        msgs.append(telegram.brief(shown, len(new), dict(stats), date_str))
+    elif shown or (big and (new or sources.ERRORS or dcfg.get("notify_when_empty", True))):
         msgs += telegram.format_digest(shown, len(new), dict(stats), sources.ERRORS if big else [], date_str, interactive)
     if use_db and scan == "morning":
         msgs += morning_extras(now)
@@ -420,7 +438,8 @@ def main():
     if use_db and args.mode == "run":  # blocklist addresses that bounced, before anything is sent to them again
         bounces.check(now, days=30 if scan == "morning" else 4)
     if use_db:  # applications from your Gmail: find missing recruiter emails, draft for strong matches, send approved
-        msgs += contacts.find(cfg.get("apply") or {}, now)
+        found_mails = contacts.find(cfg.get("apply") or {}, now)
+        msgs += found_mails if big else []  # hourly ones are in the app's notifications
         if args.mode == "run" and wati.provider() == "waha":  # replies to the WhatsApp alerts: "apply 3", "skip 3"
             try:
                 wati.handle_commands(now, telegram.app_url())

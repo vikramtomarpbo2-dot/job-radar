@@ -11,7 +11,8 @@ from .process import recruiter_search_url
 
 log = logging.getLogger("radar")
 LIMIT = 3900  # Telegram max is 4096 chars per message
-BUTTON_JOBS = 6  # jobs sent as individual messages with action buttons
+BUTTON_JOBS = 6  # jobs sent as individual messages with action buttons (by the scans at 8 AM and by "Scan now")
+BRIEF_JOBS = 5   # jobs in the one message of an hourly scan
 
 
 def _e(s) -> str:
@@ -113,6 +114,15 @@ def format_digest(shown, total_new, stats, errors, date_str, interactive=False) 
     if errors:
         msgs.append("⚠️ <b>Source problems</b>\n" + "\n".join(_e(x) for x in errors))
     return msgs
+
+
+def brief(shown, total_new, stats, date_str) -> str:
+    """An hourly scan's one message: how many, and the best five as links. A message for every job, every hour, was over 200 a day."""
+    app = app_url()
+    lines = [f"🎯 <b>{total_new} new job{'' if total_new == 1 else 's'}</b> · {_e(date_str)}", _e(" · ".join(f"{k} {v}" for k, v in stats.items()))]
+    lines += [f'{i}. <a href="{_e(app)}/jobs/{_e(j.uid)}">{_e(j.title[:80])}</a>{" — " + _e(j.company[:40]) if j.company else ""}'
+              f'{f" ({j.ai_score}%)" if j.ai_score is not None else ""}' for i, j in enumerate(shown[:BRIEF_JOBS], 1)]
+    return "\n".join(lines + [f'<a href="{_e(app)}/jobs?status=new&amp;sort=new">All new jobs</a>'])
 
 
 def _api(token, method, payload):

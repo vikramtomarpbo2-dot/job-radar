@@ -338,19 +338,24 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
 
 
 def _drafts(picks, profile, cfg):
-    """((job, address), its application or the error) in order, written a few at a time. Once no AI answers, the rest is None."""
-    stop = threading.Event()
+    """((job, address), its application or the error) in order, written a few at a time. After two failures in a row no AI is
+    answering any more, and the rest is None."""
+    stop, failed = threading.Event(), []
 
     def one(pick):
         if stop.is_set():
             return None
         try:
-            return draft(pick[0], profile, cfg)
+            made = draft(pick[0], profile, cfg)
         except ValueError as ex:
             return ex
         except RuntimeError as ex:
-            stop.set()
+            failed.append(1)
+            if len(failed) >= 2:
+                stop.set()
             return ex
+        failed.clear()
+        return made
     with ThreadPoolExecutor(WRITERS) as pool:
         yield from zip(picks, pool.map(one, picks))
 

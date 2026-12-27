@@ -213,7 +213,7 @@ def _gemini(prompt: str, deadline_s: float, kind: str, schema: dict | None = Non
                 LAST.update(model=model, finish=cand.get("finishReason", ""),
                             blocked=(r.json().get("promptFeedback") or {}).get("blockReason", ""))
                 text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
-                if cand.get("finishReason") == "MAX_TOKENS" and kind == "score" and not parse_json_array(text):
+                if cand.get("finishReason") == "MAX_TOKENS" and kind == "score" and not parse_json_array(text, loose=False):
                     last = f"{model}: the answer ran on without end"  # seen with a response schema: ask again without one
                     log.info("Gemini %s", last)
                     if schema and model not in _no_schema:
@@ -336,11 +336,12 @@ def tidy(s) -> str:
     return re.sub(r"\s*\u2014\s*", ", ", s)
 
 
-def parse_json_array(raw: str) -> list:
-    """The model's JSON array; if it came back cut off or slightly broken, keep every complete object."""
+def parse_json_array(raw: str, loose: bool = True) -> list:
+    """The model's JSON array; if it came back cut off or slightly broken, keep every complete object. loose: and what can be read of
+    the broken ones."""
     raw = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip()).strip()
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, strict=False)  # a line break inside a text is no reason to ask again
         if isinstance(data, dict):  # {"jobs": [...]} or similar wrapper
             data = next((v for v in data.values() if isinstance(v, list)), [])
         return data if isinstance(data, list) else []
@@ -363,9 +364,34 @@ def parse_json_array(raw: str) -> list:
             depth -= 1
             if depth == 0 and start is not None:
                 try:
-                    out.append(json.loads(raw[start:k + 1]))
+                    out.append(json.loads(raw[start:k + 1], strict=False))
                 except ValueError:
                     pass
+    return max(out, _item_by_item(raw), key=len) if loose else out
+
+
+def _item_by_item(raw: str) -> list:
+    """The scores from an answer with a stray quote in one text, which makes the rest of it unreadable as a whole."""
+    out = []
+    for part in re.split(r'(?=\{\s*"i"\s*:)', raw)[1:]:
+        try:
+            out.append(json.loads(part[:part.rindex("}") + 1], strict=False))
+        except ValueError:
+            i, score = re.search(r'"i"\s*:\s*(\d+)', part), re.search(r'"score"\s*:\s*(\d+)\s*[,}]', part)
+            if i and score:
+                item = {"i": int(i.group(1)), "score": int(score.group(1))}
+                for key in ("reason", "summary", "salary"):
+                    m = re.search(rf'"{key}"\s*:\s*"(.*?)"\s*(?:,\s*"\w+"\s*:|\}})', part, re.S)
+                    if m:
+                        item[key] = m.group(1).replace('\\"', '"')
+                for key in ("nationality_restricted", "eligible", "any_graduate"):
+                    m = re.search(rf'"{key}"\s*:\s*(true|false)', part)
+                    if m:
+                        item[key] = m.group(1) == "true"
+                m = re.search(r'"min_experience"\s*:\s*(\d+)', part)
+                if m:
+                    item["min_experience"] = int(m.group(1))
+                out.append(item)
     return out
 
 
