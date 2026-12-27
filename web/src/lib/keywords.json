@@ -2,7 +2,6 @@
   "_about": "The skills, tools and methods that postings name, and how they write them (each value is a case-insensitive pattern). Applicant tracking systems search a CV for them. Read by the scanner (radar/keywords.py) and the website (lib/keywords.ts).",
   "terms": {
     "Excel": "\\bexcel\\b",
-    "Advanced Excel": "advanced? (?:ms |microsoft )?excel",
     "Pivot tables": "pivot",
     "VLOOKUP": "v-?look ?up|x-?look ?up",
     "Google Sheets": "google sheets?|g-?suite|google workspace",
@@ -92,18 +91,5 @@
     "BOM": "\\bboms?\\b|bill of material",
     "Safety": "\\bsafety\\b|\\behs\\b|\\bhse\\b"
  },
-  "says_it_all": [
-  [
-   "Advanced Excel",
-   "Excel"
-  ],
-  [
-   "MIS reporting",
-   "Reporting"
-  ],
-  [
-   "Operational excellence",
-   "Process improvement"
-  ]
- ]
+  "says_it_all": [["MIS reporting", "Reporting"], ["Operational excellence", "Process improvement"]]
 }

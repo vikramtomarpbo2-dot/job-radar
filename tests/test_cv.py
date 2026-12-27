@@ -31,6 +31,11 @@ class Cv(unittest.TestCase):
         self.assertFalse(any("SAP" in b for b in c["experience"][0]["bullets"]))
         self.assertEqual(c["certifications"], ["Lean Six Sigma Green Belt"])
 
+    def test_no_title_you_have_not_held(self):
+        for head, ok in (("MIS Analyst with Excel and KPI reporting", False), ("Business Consultant for manufacturing plants", True), ("Data analysis and process improvement", True)):
+            c = cv.check(dict(json.loads(json.dumps(GOOD)), headline=head), PROFILE)
+            self.assertEqual(c["headline"], head if ok else PROFILE["headline"])
+
     def test_a_line_that_says_more_than_the_cv(self):
         lines = cv._lines(PROFILE["cv_text"])
         same = "Tracked daily production and scrap in Excel."

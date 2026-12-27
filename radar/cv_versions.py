@@ -32,13 +32,13 @@ _RX = [("analyst", re.compile(r"(?:business|functional|product|requirements?) an
 NAMES = {**{key: name for key, name, _ in ROLES}, "production": "Production and Mechanical Engineer"}
 # used until there are enough postings of a role to count
 USUAL = {
-    "analyst": ["Requirement gathering", "Business analysis", "Stakeholder management", "Process mapping", "Advanced Excel", "Power BI", "Dashboards", "Data analysis", "Documentation", "Communication"],
-    "consultant": ["Process improvement", "Strategy", "Stakeholder management", "Data analysis", "Advanced Excel", "PowerPoint", "Client coordination", "Market research", "Problem solving", "Communication"],
-    "operations": ["Operations management", "Process improvement", "KPI tracking", "SOPs", "Lean", "Six Sigma", "MIS reporting", "Advanced Excel", "Root cause analysis", "Cross-functional coordination"],
-    "data": ["Advanced Excel", "MIS reporting", "Dashboards", "Power BI", "Data analysis", "Pivot tables", "VLOOKUP", "Data management", "KPI tracking", "PowerPoint"],
-    "project": ["Project coordination", "Stakeholder management", "Scheduling", "Documentation", "MS Project", "Risk management", "MIS reporting", "Advanced Excel", "Communication", "Vendor management"],
-    "production": ["Production planning", "Production monitoring", "Quality control", "Lean", "5S", "OEE", "Root cause analysis", "Preventive maintenance", "Safety", "Advanced Excel"],
-    "trainee": ["Communication", "Advanced Excel", "Problem solving", "Reporting", "Team leadership", "Data analysis", "PowerPoint", "Documentation", "MS Office", "Operations management"],
+    "analyst": ["Requirement gathering", "Business analysis", "Stakeholder management", "Process mapping", "Excel", "Power BI", "Dashboards", "Data analysis", "Documentation", "Communication"],
+    "consultant": ["Process improvement", "Strategy", "Stakeholder management", "Data analysis", "Excel", "PowerPoint", "Client coordination", "Market research", "Problem solving", "Communication"],
+    "operations": ["Operations management", "Process improvement", "KPI tracking", "SOPs", "Lean", "Six Sigma", "MIS reporting", "Excel", "Root cause analysis", "Cross-functional coordination"],
+    "data": ["Excel", "MIS reporting", "Dashboards", "Power BI", "Data analysis", "Pivot tables", "VLOOKUP", "Data management", "KPI tracking", "PowerPoint"],
+    "project": ["Project coordination", "Stakeholder management", "Scheduling", "Documentation", "MS Project", "Risk management", "MIS reporting", "Excel", "Communication", "Vendor management"],
+    "production": ["Production planning", "Production monitoring", "Quality control", "Lean", "5S", "OEE", "Root cause analysis", "Preventive maintenance", "Safety", "Excel"],
+    "trainee": ["Communication", "Excel", "Problem solving", "Reporting", "Team leadership", "Data analysis", "PowerPoint", "Documentation", "MS Office", "Operations management"],
 }
 
 
@@ -60,7 +60,7 @@ def demand(now) -> dict:
     """{role: [(term, percent of its postings)]} over the latest jobs of yours in India."""
     try:
         jobs = db.rows("jobs?select=title,description&status=neq.hidden&ai_score=gte.40&country=eq.India&description=not.is.null"
-                       f"&first_seen=gte.{db.iso(now - dt.timedelta(days=30))}&order=first_seen.desc&limit=1000")
+                       f"&found_at=gte.{db.iso(now - dt.timedelta(days=30))}&order=found_at.desc&limit=1000")
     except RuntimeError as ex:
         log.info("What postings ask for can't be counted now: %s", str(ex)[:120])
         jobs = []

@@ -17,9 +17,9 @@ POSTING = ("Business Analyst\nPrepare dashboards in Power BI and advanced Excel,
 class Ats(unittest.TestCase):
     def test_what_a_posting_asks_for(self):
         ask = keywords.wanted(POSTING)
-        for x in ("Dashboards", "Power BI", "Advanced Excel", "SQL", "Stakeholder management", "Process mapping", "Kaizen"):
+        for x in ("Dashboards", "Power BI", "Excel", "SQL", "Stakeholder management", "Process mapping", "Kaizen"):
             self.assertIn(x, ask)
-        self.assertNotIn("Excel", ask)  # "Advanced Excel" says it
+        self.assertNotIn("Reporting", keywords.wanted("MIS reporting and reports"))  # "MIS reporting" says it
         self.assertEqual(keywords.wanted("We are a friendly company."), [])
 
     def test_the_most_asked_words_of_many_postings(self):

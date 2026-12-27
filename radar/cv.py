@@ -118,6 +118,12 @@ _SMALL = {"with", "that", "from", "into", "this", "their", "them", "have", "been
           "experience", "position", "company", "team", "would", "like", "currently", "daily"}
 
 
+def _titles(s: str) -> set:
+    """The job titles in a text, two words each: "MIS Analyst with Excel" has {"mis analyst"}."""
+    return {_norm(m) for m in re.findall(r"(?:[\w&/-]+\s+)?(?:analyst|manager|engineer|consultant|co-?ordinator|executive|specialist|expert|officer|developer|scientist|supervisor|leader)\b",
+                                         _norm(s))}
+
+
 def _words(s: str) -> set:
     return {w[:5] for w in _norm(s).split() if len(w) > 3 and w not in _SMALL}
 
@@ -246,7 +252,7 @@ def check(cv: dict, profile: dict, about: str = "") -> dict | None:
     out = {"name": profile.get("full_name") or "", "contact": {k: profile.get(k) or "" for k in ("email", "phone", "location", "linkedin")}}
     lines = _lines(profile.get("cv_text") or "") + [x for x in re.split(r"(?<=[.!?])\s+", _clean(profile.get("summary"), 3000)) if len(x) > 20]
     head, summary = _clean(cv.get("headline"), 110), _neutral(_clean(cv.get("summary"), 700))
-    out["headline"] = head if head and honest(head, source) else _clean(profile.get("headline"), 110)
+    out["headline"] = head if head and honest(head, source) and _titles(head) <= _titles(source) else _clean(profile.get("headline"), 110)
     own = re.split(r"(?<=[.!?])\s+", _clean(profile.get("summary"), 3000))
     first = next((x for x in own if re.search(r"\d\+?\s*years", x)), own[0] if own else "")  # your own line about your years
     fit = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", summary) if len(x) > 25 and not re.search(r"\byears?\b", x, re.I)
