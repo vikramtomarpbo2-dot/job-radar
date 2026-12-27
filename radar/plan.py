@@ -14,11 +14,13 @@ Scale mode ("Free max") spreads LinkedIn / Indeed / Naukri searches over 24 hour
 searches through the day (new postings keep arriving), and raises the per-run Adzuna budget. It also searches every term
 once a day across the whole of India, several hundred results deep (WIDE): one such search on Indeed brought 20 new jobs,
 one in a single city 1 to 5. LinkedIn, which allows few requests, is asked for India and the places that matter most.
-The roles to go for first (fields.focus) get twice as many of the searches by place.
+The roles to go for first (fields.focus) get twice as many of the searches by place. CONTACT asks Indeed for the postings
+that tell you where to write: half of them show an email address, against one in ten otherwise. More boards (boards.py)
+get every term once a day, and employers' own career sites (careers.py) are read once a day.
 """
 import re
 
-from . import fields
+from . import boards, fields
 
 COUNTRIES = {  # label → JSearch country code, JobSpy/Indeed country, name written in search text
     "Oman": ("om", "oman", "Oman"),
@@ -32,6 +34,10 @@ COUNTRIES = {  # label → JSearch country code, JobSpy/Indeed country, name wri
 DEFAULT_BUDGET = {"jsearch": 6, "naukri": 12, "jobspy": 48, "adzuna": 6}  # searches a day (Adzuna: per run)
 SCALE_BUDGET = {"jobspy": 640, "adzuna": 10}  # besides the searches across India
 WIDE = {"indeed": 1000, "naukri": 200, "linkedin": 100}  # results asked for in a search across India
+CONTACT = ["interested candidates can share", "interested candidates can send", "interested candidates", "interested candidate can",
+           "updated resume", "updated cv", "share your updated cv", "share your resume", "share cv", "send resume", "send your cv", "your resume to",
+           "resume at", "cv at", "resume on", "email id", "mail id", "contact number", "contact person", "hr contact", "call or whatsapp",
+           "whatsapp your", "contact us", "to apply"]  # 24: each phrase in its own hour, and again twelve hours later
 INDIA_ONLY_SITES = {"naukri"}
 GULF_ONLY_SITES = {"bayt"}
 GENERIC = {"engineer", "manager", "specialist", "executive", "analyst", "lead", "officer", "associate", "consultant",
@@ -202,12 +208,17 @@ def build(cfg, day_index: int, run_index: int = 0, scale: bool = False) -> dict:
 
     def since(l):  # a place whose turn for a term comes every few days looks back that far, a week at most
         return min(168, max(fresh, round(24 * len(turn) / max(1, turns[l["country"], l["city"]])) + 24))
-    jp["searches"] = [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l)) for t, l in pairs]
+    asks = [dict(search(f'"{p}"', l, want=WIDE), sites=["indeed"]) for l in wide[:1] if "indeed" in sites for p in CONTACT + CONTACT[12:] + CONTACT[:12]]
+    jp["searches"] = asks + [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l)) for t, l in pairs]
     jp["slots"] = 24 if scale else 8
     if scale:
         jp["workers"] = max(5, int(jp.get("workers") or 0))
         jp.setdefault("results_per_search", 50)
     out["jobspy"] = jp
+
+    if india:
+        out["boards"] = dict(cfg.get("boards") or {}, searches=boards.searches(ts), slots=jp["slots"], max_experience=int(s.get("max_experience") or 3))
+        out["careers"] = dict(cfg.get("careers") or {}, slots=jp["slots"])
 
     f = dict(cfg.get("filters") or {})
     f["title_include"] = list(dict.fromkeys(keep_words(s) + [w.lower() for w in f.get("title_include") or []]))
@@ -245,6 +256,10 @@ def coverage(cfg, scale: bool = False) -> dict:
         own = (cfg.get(name) or {}).get("daily")
         b = int(own) if own else (SCALE_BUDGET.get(name, DEFAULT_BUDGET[name]) if scale else DEFAULT_BUDGET[name])
         runs = (24 if scale else 8) if name == "adzuna" else 1
-        per_day = b * runs + (len(ts) if any(l["country"] == "India" and not l["city"] for l in locs) else 0) if (scale and name == "jobspy") else min(n, b) * runs
+        wide = len(ts) + 2 * len(CONTACT) if any(l["country"] == "India" and not l["city"] for l in locs) else 0
+        per_day = b * runs + wide if (scale and name == "jobspy") else min(n, b) * runs
         res[name] = {"searches": n, "per_day": per_day, "days_to_cover": -(-n // max(1, min(n, b * runs))) if n else 0}
+    if n_india:
+        k = sum(len(v) for v in boards.searches(ts).values())
+        res["boards"] = {"searches": k, "per_day": k, "days_to_cover": 1}
     return res

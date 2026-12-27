@@ -36,20 +36,20 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, bounces, contacts, db, hr_numbers, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
+from radar import ai, boards, bounces, careers, contacts, db, fields, hr_numbers, mailer, notify, plan, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
 CSV = ROOT / "jobs.csv"
 log = logging.getLogger("radar")
 SOURCES = {"jsearch": sources.fetch_jsearch, "adzuna": sources.fetch_adzuna, "naukri": sources.fetch_naukri,
-           "jobspy": sources.fetch_jobspy, "gmail": sources.fetch_gmail}
+           "jobspy": sources.fetch_jobspy, "boards": boards.fetch, "careers": careers.fetch, "gmail": sources.fetch_gmail}
 LABEL = {"jsearch": "Google Jobs", "adzuna": "Adzuna", "naukri": "Naukri", "jobspy": "Indeed · LinkedIn · Bayt",
-         "gmail": "Alerts", "watchlist": "Watchlist", "serper": "Hiring posts"}
+         "boards": "More job boards", "careers": "Company career sites", "gmail": "Alerts", "watchlist": "Watchlist", "serper": "Hiring posts"}
 STALE_DAYS, FOLLOW_UP_DAYS = 30, 7
-TIER_SOURCES = {"morning": {"jsearch", "adzuna", "naukri", "jobspy", "gmail"},
-                "full": {"jsearch", "adzuna", "naukri", "jobspy", "gmail"},
-                "regular": {"adzuna", "naukri", "jobspy", "gmail"}, "quick": {"gmail"}}
+TIER_SOURCES = {"morning": {"jsearch", "adzuna", "naukri", "jobspy", "boards", "careers", "gmail"},
+                "full": {"jsearch", "adzuna", "naukri", "jobspy", "boards", "careers", "gmail"},
+                "regular": {"adzuna", "naukri", "jobspy", "boards", "careers", "gmail"}, "quick": {"gmail"}}
 QUIET_HOURS = (23, 7)  # Oman time: notifications arrive silently
 
 
@@ -255,7 +255,7 @@ def main():
         cfg = plan.build(cfg, day_index, day_index * 24 + now.hour if scale else day_index * 8 + now.hour // 3, scale=scale)
         log.info("Universal search%s: %s", " (Free max)" if scale else "", ", ".join(
             f"{k} {v['per_day']}/{v['searches']} a day" for k, v in plan.coverage(cfg, scale).items()))
-    tiers = {k: set(v) | ({"jobspy", "adzuna"} if scale else set()) for k, v in TIER_SOURCES.items()}
+    tiers = {k: set(v) | ({"jobspy", "adzuna", "boards", "careers"} if scale else set()) for k, v in TIER_SOURCES.items()}
 
     if args.mode == "test-wati":  # one WhatsApp test message through WAHA or WATI, nothing else
         ok, detail = wati.test(telegram.app_url())
@@ -294,6 +294,8 @@ def main():
             continue
         if name == "jobspy" and scale:  # 24 hourly slots (a manual full scan also runs just this hour's share)
             jobs += fetch(sc, now.hour)
+        elif name in ("boards", "careers"):  # their share of this hour, or of this 3-hour slot
+            jobs += fetch(sc, now.hour if scale else now.hour // 3, db.existing_keys if use_db else None)
         elif name in ("naukri", "jobspy"):  # spread over the eight 3-hour slots: each search runs once a day
             jobs += fetch(sc, None if scan == "full" else now.hour // 3)
         else:
@@ -324,8 +326,11 @@ def main():
 
     scored = 0
     if new and ai.enabled() and args.mode != "dry-run":
-        new.sort(key=lambda j: j.score, reverse=True)
+        kinds = {j.uid: fields.verdict(j)[0] for j in new}  # your fields first, so the free AI quota goes to them
+        new.sort(key=lambda j: (kinds[j.uid] == "own", fields.focus(j.title), kinds[j.uid] == "open", j.score), reverse=True)
         scored = ai.score(new, profile, limit=500 if scale else 160, budget_s=600 if scale else 360)
+        if scored:  # the AI sometimes finds a job for you behind an odd title; one it had no time for is only kept when it is your field
+            new = [j for j in new if j.ai_score is not None or kinds[j.uid]]
     new.sort(key=lambda j: j.rank, reverse=True)
 
     dcfg = cfg.get("digest", {})
