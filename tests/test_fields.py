@@ -69,7 +69,7 @@ class Fields(unittest.TestCase):
         import tempfile
         texts = ["", "Freshers can apply. Any graduate.", "Only female candidates.", "Must hold a B.Pharm.", "UAE nationals only"]
         rows = [{"title": t, "description": d, "flags": [], "ai_score": s, "nationality_restricted": False}
-                for t in OWN + FOCUS + UNWANTED + NEVER + ["Customer Support Executive", "Office Boy"] for d in texts for s in (None, 20, 40, 70)]
+                for t in OWN + FOCUS + UNWANTED + NEVER + ["Office Executive", "Office Boy"] for d in texts for s in (None, 20, 40, 70)]
         ts = (ROOT / "web/src/lib/fields.ts").read_text().replace('"./fields.json"', json.dumps(str(ROOT / "web/src/lib/fields.json")) + ' with { type: "json" }')
         with tempfile.TemporaryDirectory() as d:
             (pathlib.Path(d) / "fields.ts").write_text(ts)

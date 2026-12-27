@@ -18,7 +18,7 @@ class Fits(unittest.TestCase):
     def test_rule(self):
         ok = lambda *a, **k: mailer.fits(job(*a, **k), CFG)  # noqa: E731
         self.assertTrue(ok("Mechanical Engineer"))
-        self.assertTrue(ok("Customer Support Executive", "Freshers can apply, any graduate.", 40))
+        self.assertTrue(ok("Office Executive", "Freshers can apply, any graduate.", 40))
         self.assertFalse(ok("Dentist", "Freshers can apply, any graduate.", 90))
         self.assertFalse(ok("Mechanical Engineer", min_experience=6))
         self.assertFalse(ok("Mechanical Engineer", salary="INR 15,000 / month"))
@@ -40,7 +40,7 @@ class StillYours(unittest.TestCase):
 
 class Prepare(unittest.TestCase):
     def test_your_fields_first_and_one_per_company(self):
-        jobs = [job(f"Customer Support Executive {i}", "Freshers can apply, any graduate.", 45, company=f"Open {i}", emails=[f"hr@open{i}.example.org"]) for i in range(8)]
+        jobs = [job(f"Office Executive {i}", "Freshers can apply, any graduate.", 45, company=f"Open {i}", emails=[f"hr@open{i}.example.org"]) for i in range(8)]
         jobs += [job(f"Mechanical Engineer {i}", score=50 + i, company=f"Own {i}", emails=[f"hr@own{i}.example.org"]) for i in range(4)]
         jobs += [job("Production Engineer", score=99, company="Own 3", emails=["jobs@own3.example.org"]), job("Dentist", "Any graduate", 99, company="Clinic")]
         for j in jobs:  # example.* is refused as an address on purpose, so use an invented domain
