@@ -48,6 +48,29 @@ class Prepare(unittest.TestCase):
         self.assertTrue(all(k["tailored_cv"]["experience"] for k in kits))
 
 
+class Volume(unittest.TestCase):
+    def sent(self, n, days_ago):
+        at = (NOW - dt.timedelta(days=days_ago)).isoformat() + "+00:00"
+        return [{"job_id": f"{days_ago}-{i}", "sent_at": at} for i in range(n)]
+
+    def test_grows_by_twenty_a_day(self):
+        self.assertEqual(mailer.ramp([], NOW), 60)
+        self.assertEqual(mailer.ramp(self.sent(12, 1) + self.sent(35, 3), NOW), 60)
+        self.assertEqual(mailer.ramp(self.sent(60, 1), NOW), 80)
+        self.assertEqual(mailer.ramp(self.sent(80, 2), NOW), 100)  # a day off doesn't start it over
+        self.assertEqual(mailer.ramp(self.sent(90, 9) + self.sent(70, 0), NOW), 60)  # too long ago, and today doesn't count
+
+    def test_every_page_is_read(self):
+        table = [{"i": i} for i in range(2300)]
+
+        def rows(q):
+            limit, offset = (int(q.split(f"{k}=")[1].split("&")[0]) for k in ("limit", "offset"))
+            return table[offset:offset + min(limit, 1000)]
+        with mock.patch.object(db, "rows", rows):
+            self.assertEqual(len(db.all_rows("x?select=i&order=i")), 2300)
+            self.assertEqual(len(db.all_rows("x?select=i&order=i", page=5000)), 2300)  # the API gives fewer than asked
+
+
 class Deliver(unittest.TestCase):
     def send(self, cv_mode="tailored", kit=None, answer=ANSWER):
         mails = []
@@ -108,9 +131,11 @@ class Contacts(unittest.TestCase):
         saved, filled = [], []
 
         def get(path):
+            if not path.endswith("offset=0"):
+                return []
             if path.startswith("jobs"):
                 return rows
-            if "company_key=in." in path:
+            if path.startswith("contacts?select=company_key,email"):
                 return [{"company_key": contacts.norm("Known Co"), "email": "hr@known.co", "checked_at": "2026-12-20T00:00:00+00:00"}]
             return []
         with mock.patch.object(db, "rows", get), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.append(r)), \

@@ -256,6 +256,17 @@ def rows(query):
     return _req("GET", query) or []
 
 
+def all_rows(query, page=1000, most=50):
+    """Every row of a query, page by page: one request returns 1,000 at most. The query needs an order that never ties."""
+    out = []
+    for _ in range(most):
+        part = rows(f"{query}&limit={page}&offset={len(out)}")
+        if not part:
+            break
+        out += part
+    return out
+
+
 def post(path, body, prefer="return=minimal"):
     return _req("POST", path, json=body, headers={"Prefer": prefer})
 

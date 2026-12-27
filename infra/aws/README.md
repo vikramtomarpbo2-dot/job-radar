@@ -17,6 +17,13 @@ Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with
 (recruiter messages and the answers they would get), `test-apply` (fresh scores for 20 jobs and three applications with their CVs) and `test-contacts`
 (hiring addresses on company websites). To try a branch, run the task with `CODE_REF` set to its name.
 
+## How many applications a day
+
+Settings → Auto-apply sets the most a day (up to 100). The scanner starts at 60 and adds 20 to the best of the last five days
+(`ramp()` in `radar/mailer.py`), writes 12 a scan and sends them in the recruiter's office hours, a third of those waiting each
+time. With follow-ups and replies that is about 160 mails on a full day; a free Gmail account stops at 500 in 24 hours. What
+usually limits the number is how many postings have a usable address, so every scan reads 40 more company websites for one.
+
 ## AI on Amazon Bedrock
 
 The scanner asks `openai.gpt-oss-120b-1:0` in its own region first (`BEDROCK_MODEL` and `BEDROCK_REGION` change that, `AWS_AI=off`

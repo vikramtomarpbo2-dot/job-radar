@@ -167,7 +167,7 @@ def find(company: str, search=None) -> tuple[str | None, dict | None]:
     return host, best
 
 
-def find_many(companies: list[str], search=None, workers: int = 6) -> dict:
+def find_many(companies: list[str], search=None, workers: int = 10) -> dict:
     """{company: (website, contact)}, several at a time."""
     def one(c):
         try:
