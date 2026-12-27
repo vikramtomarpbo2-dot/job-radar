@@ -27,6 +27,26 @@ class Fits(unittest.TestCase):
         self.assertFalse(mailer.fits(job("Dentist", score=95), {"rule": "score", "min_score": 80}))
 
 
+class NoAiLeft(unittest.TestCase):
+    """The free AI quota of the day is used up: applications go on, from the candidate's own CV lines."""
+
+    def test_your_own_lines(self):
+        j = job("Business Analyst - Insurance (Pune)", "Excel dashboards, Power BI, process mapping, stakeholder management and Lean Six Sigma.", company="Contoso Foods")
+        with mock.patch.object(ai, "enabled", lambda: False), mock.patch.object(db, "rows", lambda path: []):
+            (_, (subject, body, made)), = mailer._drafts([(j, "hr@contoso-parts.co")], PROFILE, {"apply": CFG})
+        self.assertEqual(subject, "Application for Business Analyst - Asha Example")
+        self.assertIn("In my work I built Excel and Power BI dashboards for 3 plants and cut reporting time by 40%.", body)
+        self.assertIn("at Contoso Foods", body)
+        self.assertEqual([e["company"] for e in made["experience"]], ["Northwind Consulting", "Contoso Motors"])
+
+    def test_a_slow_moment_waits_for_the_next_scan(self):
+        picks = [(job(f"Business Analyst {i}"), f"hr@c{i}-parts.co") for i in range(9)]
+        with mock.patch.object(ai, "enabled", lambda: True), mock.patch.object(ai, "_generate", side_effect=RuntimeError("AI failed: out of time")):
+            out = [made for _, made in mailer._drafts(picks, PROFILE, {"apply": CFG})]
+        self.assertTrue(all(m is None or isinstance(m, RuntimeError) for m in out))
+        self.assertIsNone(out[-1])
+
+
 class StillYours(unittest.TestCase):
     def test_queued_jobs_you_no_longer_want(self):
         def row(i, title, mode="auto"):

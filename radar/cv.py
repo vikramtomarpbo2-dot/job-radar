@@ -168,6 +168,7 @@ def _whole(text: str, n: int) -> str:
 def role_name(job) -> str:
     """The role in plain words: "URGENT HIRING – ROBOTICS SIMULATION ENGINEER" is "Robotics Simulation Engineer"."""
     t = re.sub(r"\s+", " ", (job.get("title") if isinstance(job, dict) else getattr(job, "title", "")) or "").strip()
+    t = re.sub(r"\s+", " ", re.sub(r"[*~^_`\"<>]+|(?<![CF])#(?!\d)|^[\s'!.,;]+|[\s'!,;]+$", " ", t)).strip()
     while _HIRING.match(t):
         t = _HIRING.sub("", t, count=1)
     t = re.split(r"\s*[|·•]\s*|\s*[–-]\s", t)[0].strip(" -–:")
@@ -384,6 +385,32 @@ def from_your_lines(profile: dict, about: str, ask: list[str]) -> dict | None:
     rank = lambda x: (-sum(keywords.shows(x, a) for a in ask), -len(_words(x) & words))  # noqa: E731
     exp = [{"company": h["company"], "bullets": sorted(_section(text, h, held), key=rank)[:5 if h is held[0] else 2]} for h in held]
     return for_posting(check({"experience": exp}, profile, f"{about} {', '.join(ask)}"), profile, ask)
+
+
+_DID = re.compile(r"^(?:[A-Z][a-z]+ed|Built|Led|Ran|Wrote|Made|Set|Drove|Held|Kept|Won|Cut|Grew|Taught|Took|Oversaw|Brought|Found)\b")
+
+
+_NAME = re.compile(r"[A-Z0-9][A-Z0-9]|\bExcel|Power|Lean|Six Sigma|Kaizen|Tableau|Python|Google|Visio|Jira|Minitab|Primavera|Word\b")  # keeps its capitals
+
+
+def without_ai(job, profile: dict, cfg: dict | None, version: dict | None) -> dict:
+    """The same as write() on a day when no AI has any free quota left: the lines of your CV that fit this posting best, as
+    sentences, and your ready CV for this kind of role (version). ValueError when your CV has no line that can be used so."""
+    title, about = getattr(job, "title", "") or "", f"{getattr(job, 'title', '')}\n{(getattr(job, 'description', '') or '')[:6000]}"
+    ask = keywords.wanted(about)
+    cv = version or from_your_lines(profile, about[:4000], ask)
+    words = _words(about)
+    lines = [b for e in (cv or {}).get("experience") or [] for b in e.get("bullets") or [] if _DID.match(b) and len(b.split()) <= 32]
+    lines.sort(key=lambda x: (-sum(keywords.shows(x, a) for a in ask), -len(_words(x) & words)))
+    if not lines:
+        raise ValueError("no line of the CV can be used as a sentence")
+    did = [x[0].lower() + x[1:].rstrip(" .") for x in lines[:2]]
+    text = f"In my work I {did[0]}." + (f" I also {did[1]}." if len(did) > 1 else "")
+    shown = [x if _NAME.search(x) else x.lower() for x in ask if keywords.shows(keywords.cv_words(cv), x)][:4]
+    if len(shown) >= 2:
+        text += f" Your posting asks for {', '.join(shown[:-1])} and {shown[-1]}, which my CV shows."
+    return {"subject": subject_line(f"Application for {role_name(job) or _clean(title, 70)} - {profile.get('full_name') or ''}", profile.get("full_name") or "").rstrip(" -"),
+            "body": email_text(text, job, profile, availability.settings(cfg)), "cv": cv}
 
 
 def for_role(role: str, ask: list[str], profile: dict) -> dict | None:

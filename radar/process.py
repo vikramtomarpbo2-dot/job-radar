@@ -55,12 +55,27 @@ _AT = re.compile(r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\}|\s@\s)\s*", re.I
 _DOT = re.compile(r"\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\})\s*", re.I)
 
 
+# the next word stuck to an address: "hr@acme.comMobile", "hr@acme.co.inor call", "cv@acme.com.Regards". Real endings that begin alike stay.
+_REAL_TLD = set("com net org biz edu gov global group tech online services solutions careers jobs work world community company compare computer comsec coach codes coffee college cologne condos construction consulting contact contractors "
+                "cooking cool coop corsica country coupon coupons courses inc industries infiniti info ing ink institute insurance insure int "
+                "international intuit investments netbank netflix network organic".split())
+_STUCK = re.compile(r"\.(com|net|org|co\.in|in)\.?([a-z]{2,})$")
+
+
+def _unglue(raw: str) -> str:
+    raw = re.sub(r"(\.(?:com|net|org|in))\.?[A-Z][a-z]\w*$", r"\1", raw).lower().rstrip(".")
+    m, last = _STUCK.search(raw), raw.rsplit(".", 1)[-1]
+    if not m or len(last) == 2 or last in _REAL_TLD:  # acme.com, acme.com.sa, acme.co.in, acme.company
+        return raw
+    return raw[:m.start()] + "." + m.group(1)
+
+
 def emails(text: str) -> list[str]:
     """Emails in a posting, including disguised ones like "hr [at] acme [dot] com" or "hr @ acme.com"."""
     out = []
     text = _DOT.sub(".", _AT.sub("@", text or ""))
     for m in EMAIL_RE.findall(text):
-        m = m.lower().rstrip(".")
+        m = _unglue(m)
         if not SKIP_EMAIL.search(m) and m not in out:
             out.append(m)
     return out[:3]
@@ -132,6 +147,7 @@ def recruiter_search_url(company: str) -> str:
 
 
 def enrich(j):
+    j.title = re.sub(r"\s{2,}", " ", re.sub(r"[*~^]+|(?<![CF])#(?!\d)|^[\s\"'!.,:;|_-]+|[\s\"'!,:;|_-]+$", " ", j.title)).strip() or j.title
     text = f"{j.description}\n{j.company}"
     j.emails, j.phones = emails(text), phones(text)
     if any(e.split("@")[1] in FREE_MAIL for e in j.emails):

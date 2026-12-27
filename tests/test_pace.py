@@ -66,18 +66,18 @@ class SideBySide(unittest.TestCase):
             self.assertEqual(ai.score(jobs, PROFILE), 0)
         self.assertLessEqual(ask.call_count, ai.SCORERS + 1)
 
-    def test_applications_in_order_and_errors_apart(self):
+    def test_applications_in_order(self):
         picks = [(job(f"J{i}"), f"hr{i}@fabrikam.example") for i in range(6)]
 
         def write(j, *_):
             if j.title == "J2":
                 raise ValueError("empty draft")
             return j.title, "body", None
-        with mock.patch.object(mailer, "draft", side_effect=write):
+        with mock.patch.object(mailer, "draft", side_effect=write), mock.patch.object(ai, "enabled", lambda: True), mock.patch.object(db, "rows", lambda q: []):
             out = list(mailer._drafts(picks, PROFILE, {}))
         self.assertEqual([p[1] for p, _ in out], [a for _, a in picks])
-        self.assertEqual([made[0] if isinstance(made, tuple) else type(made).__name__ for _, made in out], ["J0", "J1", "ValueError", "J3", "J4", "J5"])
-        with mock.patch.object(mailer, "draft", side_effect=RuntimeError("no AI")) as ask:
+        self.assertEqual([made[0] for _, made in out], ["J0", "J1", "Application for J2 - Asha Example", "J3", "J4", "J5"])  # J2: from the CV's own lines
+        with mock.patch.object(mailer, "draft", side_effect=RuntimeError("no AI")) as ask, mock.patch.object(ai, "enabled", lambda: True):
             out = list(mailer._drafts(picks, PROFILE, {}))
         self.assertLess(ask.call_count, 6)
         self.assertIsNone(out[-1][1])

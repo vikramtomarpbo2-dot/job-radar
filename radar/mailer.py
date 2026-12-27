@@ -243,7 +243,7 @@ EVENTS: dict = {"drafted": [], "sent": [], "failed": [], "followed": []}  # this
 
 def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, full_cfg=None):
     """Drafts applications for the jobs that fit (this scan's and earlier ones). Returns Telegram messages for review mode."""
-    if mode not in ("auto_score", "full_auto") or not ai.enabled():
+    if mode not in ("auto_score", "full_auto"):
         return []
     cap = int(cfg.get("daily_cap", 5))
     day_start = (now + dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0) - dt.timedelta(hours=4)
@@ -339,23 +339,36 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
 
 def _drafts(picks, profile, cfg):
     """((job, address), its application or the error) in order, written a few at a time. After two failures in a row no AI is
-    answering any more, and the rest is None."""
+    answering any more: the rest is None and waits for the next scan. When every AI's free quota of the day is used up, or what the AI
+    wrote had nothing in it that your CV shows, the application is put together from your own CV lines instead."""
     stop, failed = threading.Event(), []
 
     def one(pick):
+        if not ai.enabled():
+            return ready(pick[0])
         if stop.is_set():
             return None
         try:
             made = draft(pick[0], profile, cfg)
         except ValueError as ex:
-            return ex
+            log.info("The AI's text for %s can't be used (%s): written from your own CV lines", pick[0].title, ex)
+            return ready(pick[0])
         except RuntimeError as ex:
+            if not ai.enabled():
+                return ready(pick[0])
             failed.append(1)
             if len(failed) >= 2:
                 stop.set()
             return ex
         failed.clear()
         return made
+
+    def ready(job):
+        try:
+            d = cvs.without_ai(job, profile, cfg, cv_versions.pick(job, profile))
+            return d["subject"], d["body"], d["cv"]
+        except (RuntimeError, ValueError) as ex:
+            return ex
     with ThreadPoolExecutor(WRITERS) as pool:
         yield from zip(picks, pool.map(one, picks))
 
