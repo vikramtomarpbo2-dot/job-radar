@@ -61,7 +61,7 @@ def block(addr: str, reason: str, now: dt.datetime, source: str = "bounce") -> N
     db.post("email_blocklist?on_conflict=email", {"email": addr.lower(), "reason": reason[:300], "source": source,
                                                  "created_at": db.iso(now)}, "return=minimal,resolution=ignore-duplicates")
     # the application didn't arrive: mark it failed so it gets no follow-up and shows as not sent in the app
-    db.patch(f"outbox?to_email=eq.{addr.lower()}&state=in.(sent,approved,draft)",
+    db.patch(f"outbox?to_email=eq.{db.lit(addr.lower())}&state=in.(sent,approved,draft)",
              {"state": "failed", "error": f"Bounced: {reason}"[:300]})
 
 

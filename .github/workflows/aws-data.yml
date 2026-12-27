@@ -6,7 +6,7 @@ name: AWS data
 # anyone's chat: Supabase's service key comes from GitHub secrets, AWS access from the OIDC role.
 on:
   push:
-    branches: [main, ccr-bfcfc721-7lwnhs]
+    branches: [main]
     paths: [".github/aws-data.json"]
   workflow_dispatch:
     inputs:
@@ -18,7 +18,7 @@ on:
       branch:
         description: "Backend branch (production: production; preview: the git branch name)"
         type: string
-        default: ccr-bfcfc721-7lwnhs
+        default: main
       force:
         description: "Replace data the branch already has"
         type: boolean
@@ -46,13 +46,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "22"
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
 
@@ -63,21 +65,28 @@ jobs:
           unzip -q awscliv2.zip && sudo ./aws/install --update
           aws --version
 
-      - uses: aws-actions/configure-aws-credentials@v5
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
         with:
           role-to-assume: arn:aws:iam::080201949367:role/seekers-rest-github-deploy
           aws-region: ap-south-1
 
       - name: Target
         id: t
+        env:  # typed-in values reach the script as data, never as part of its text
+          ENV: ${{ inputs.env }}
+          BR: ${{ inputs.branch }}
+          FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
-          ENV="${{ inputs.env }}"; BR="${{ inputs.branch }}"; FORCE="${{ inputs.force }}"
           if [ -z "$ENV" ]; then
             ENV=$(jq -r .env .github/aws-data.json); BR=$(jq -r .branch .github/aws-data.json); FORCE=$(jq -r .force .github/aws-data.json)
           fi
           [ "$ENV" = production ] && BR=production
-          MODE=$(jq -r '.mode // "data"' .github/aws-data.json)
+          MODE=$(jq -r '.mode // "check"' .github/aws-data.json)
+          [[ "$ENV" =~ ^(preview|production)$ && "$BR" =~ ^[A-Za-z0-9._/-]{1,100}$ && "$MODE" =~ ^(check|data)$ ]] || { echo "::error::unexpected environment, branch or mode"; exit 1; }
+          if [ "$ENV" = production ] && [ "$MODE" = data ]; then
+            echo "::error::Production moved to AWS on 24 December. Copying again would replace its live data with the old Supabase copy."; exit 1
+          fi
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           ARN="arn:aws:amplifygen3:${AWS_REGION}:080201949367:app/${APP}/environment/${ENV}/branch/${BR}"
           echo "env=$ENV" >> "$GITHUB_OUTPUT"; echo "branch=$BR" >> "$GITHUB_OUTPUT"; echo "arn=$ARN" >> "$GITHUB_OUTPUT"
@@ -107,10 +116,13 @@ jobs:
 
       - name: Backend URL (waits for the schema)
         id: db
+        env:
+          T_BRANCH: ${{ steps.t.outputs.branch }}
+          T_ENV: ${{ steps.t.outputs.env }}
         run: |
           set -euo pipefail
           pip install -q requests boto3
-          URL=$(aws amplifygen3 branch get --name "${{ steps.t.outputs.branch }}" --env "${{ steps.t.outputs.env }}" --app "$APP" --output json \
+          URL=$(aws amplifygen3 branch get --name "$T_BRANCH" --env "$T_ENV" --app "$APP" --output json \
             | grep -oE 'https://[a-z0-9.-]+\.backend\.amplify\.app' | head -1)
           echo "Backend: $URL"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
@@ -145,18 +157,20 @@ jobs:
         if: steps.t.outputs.mode == 'data'
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          BACKEND_URL: ${{ steps.db.outputs.url }}
         run: |
           set -euo pipefail
           OWNER=$(curl -sf "$SUPABASE_URL/rest/v1/allowed_users?select=email&limit=1" -H "apikey: $SUPABASE_SERVICE_KEY" | jq -r '.[0].email')
           echo "::add-mask::$OWNER"
-          BACKEND_URL="${{ steps.db.outputs.url }}"
           cp infra/aws/create_owner.mjs web/create_owner.mjs
-          cd web && npm ci --silent && OWNER_EMAIL="$OWNER" BACKEND_URL="$BACKEND_URL" node create_owner.mjs 2>&1 | tee -a "$RUNNER_TEMP/run.log"
+          cd web && npm ci --silent && OWNER_EMAIL="$OWNER" node create_owner.mjs 2>&1 | tee -a "$RUNNER_TEMP/run.log"
 
       - name: Redeploy the preview with the new variables
         if: steps.t.outputs.env == 'preview' && steps.t.outputs.mode == 'data'
         continue-on-error: true
-        run: aws amplifygen3 deploy --app "$APP" -e preview --branch-arn "${{ steps.t.outputs.arn }}" --filter web
+        env:
+          T_ARN: ${{ steps.t.outputs.arn }}
+        run: aws amplifygen3 deploy --app "$APP" -e preview --branch-arn "$T_ARN" --filter web
 
       - name: Save the run's output for checking (private bucket)
         if: always()

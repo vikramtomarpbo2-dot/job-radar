@@ -15,6 +15,8 @@ Reply texts are fixed sentences filled with your saved details, so nothing in a 
 Only answers to questions your details don't cover are written by the AI, from your CV alone, and they are dropped when
 your CV and saved answers don't back them: then the reply says you will confirm, and you are told. Nothing is sent twice: each message is saved in the `replies` table before its
 answer goes out, and a thread you already answered yourself is left alone. Gmail is only read; nothing is marked or moved.
+An answer holds your phone number and salary, so it only goes to a sender who is who they say (mail_auth.py): they answered
+your own email, or Gmail confirmed their domain. Anyone else is left to you, and can't change a job's status.
 """
 import datetime as dt
 import email
@@ -28,7 +30,7 @@ import smtplib
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 
-from . import ai, availability, db, notify, usage
+from . import ai, availability, db, mail_auth, notify, usage
 from .cv import SENT_BY_TOOL, _words, role_name
 
 log = logging.getLogger("radar")
@@ -138,7 +140,7 @@ def is_robot(msg) -> bool:
 def _domain(addr: str) -> str:
     from .process import FREE_MAIL
     d = addr.rsplit("@", 1)[-1].lower() if "@" in addr else ""
-    return "" if d in FREE_MAIL else d
+    return "" if d in FREE_MAIL or d in mail_auth.FREE else d
 
 
 class Matcher:
@@ -155,10 +157,17 @@ class Matcher:
                 if _domain(addr):
                     self.by_domain.setdefault(_domain(addr), []).append(r)
 
-    def find(self, msg) -> dict | None:
+    def thread(self, msg) -> dict | None:
+        """The application whose own email this message answers. Only its recipients know that email's Message-ID."""
         for ref in re.findall(r"<[^<>\s]+>", f"{msg.get('In-Reply-To') or ''} {msg.get('References') or ''}"):
             if ref in self.by_id:
                 return self.by_id[ref]
+        return None
+
+    def find(self, msg) -> dict | None:
+        row = self.thread(msg)
+        if row:
+            return row
         addr = email.utils.parseaddr(msg.get("From") or "")[1].lower()
         if addr in self.by_addr:
             return self.by_addr[addr]
@@ -246,9 +255,18 @@ def read(imap, now: dt.datetime, matcher: Matcher, known: set, days: int) -> lis
         if not sender[1]:
             sender = email.utils.parseaddr(msg.get("From") or "")
         out.append({"id": message_id(msg), "app": row, "thread": thread, "from": sender[1].strip(), "from_name": sender[0], "subject": _h(msg, "Subject")[:200],
-                    "body": body_text(msg), "at": _when(msg, now), "robot": is_robot(msg),
+                    "body": body_text(msg), "at": _when(msg, now), "robot": is_robot(msg), "unsure": not_sure(msg, matcher, row),
                     "refs": re.sub(r"\s+", " ", f"{msg.get('References') or msg.get('In-Reply-To') or ''} {msg.get('Message-ID') or ''}").strip()[-1500:]})
     return sorted(out, key=lambda m: m["at"])
+
+
+def not_sure(msg, matcher: Matcher, row: dict) -> str:
+    """Why this message gets no automatic answer, or "" when its sender is who they say."""
+    if not (matcher.thread(msg) or mail_auth.verified(msg)):
+        return "the sender could not be verified"
+    if not mail_auth.replies_to_sender(msg, row.get("to_email") or ""):
+        return "it asks for the answer to go to another address"
+    return ""
 
 
 def answered_already(imap, m: dict, folder: str) -> bool:
@@ -518,8 +536,7 @@ def _save(m: dict, info: dict, state: str) -> bool:
 
 
 def _mark(m: dict, fields: dict) -> None:
-    from urllib.parse import quote
-    db.patch(f"replies?id=eq.{quote(m['id'], safe='')}", fields)
+    db.patch(f"replies?id=eq.{db.lit(m['id'])}", fields)
 
 
 def _job_update(m: dict, info: dict, now: dt.datetime, confirmed) -> None:
@@ -546,6 +563,8 @@ def _tell(m: dict, info: dict, state: str, answer: str, open_: list[str]) -> Non
     if info["kind"] in ("auto", "received"):
         return
     done = {"answered": "Answered for you.", "needs_you": "Needs your answer."}.get(state, "")
+    if m.get("unsure"):
+        done = f"Careful: {m['unsure']}, so nothing was answered or changed. {done}".strip()
     if open_:
         done += f" They also asked: {'; '.join(open_[:3])}. Please answer that yourself."
     interview = info["kind"] in ("in_person", "online")
@@ -591,7 +610,7 @@ def run(now: dt.datetime, profile: dict, cfg: dict, send: bool = True) -> int:
     days = min(LOOK_BACK, (now - dt.datetime.fromisoformat(newest)).days + 3) if newest else LOOK_BACK
     count = {}  # job -> kinds of messages answered so far
     for r in old:
-        if r["state"] == "answered":
+        if r["state"] in ("answered", "answering"):  # "answering" that never finished may have gone out
             count.setdefault(r["job_id"], []).append(r.get("kind"))
     try:
         imap = _login(user, pw)
@@ -629,7 +648,8 @@ def _one(m, imap, folder, newest, count, busy, profile, s, now, user, send) -> N
     if info["kind"] not in ("auto", "received", "rejected", "portal"):
         state = "needs_you"
     if info["kind"] in ANSWERED and newest:
-        why = ("automatic replies are off" if not s["auto"] else
+        why = (m["unsure"] if m.get("unsure") else
+               "automatic replies are off" if not s["auto"] else
                "older than two weeks" if now - m["at"] > dt.timedelta(days=ANSWER_WITHIN) else
                f"the interview is in {s['based_in']}, where you are" if info["kind"] == "in_person" and not availability.away(country, s) else
                "answered three times already" if len(count.get(m["app"]["job_id"], [])) >= MAX_ANSWERS else
@@ -676,5 +696,6 @@ def _one(m, imap, folder, newest, count, busy, profile, s, now, user, send) -> N
             _mark(m, fields)
         except RuntimeError as ex:
             log.warning("Answer sent, but not marked: %s", ex)
-    _job_update(m, info, now, confirmed if state == "answered" else None)
+    if not m.get("unsure"):  # someone else writing in a recruiter's name can't move or close an application
+        _job_update(m, info, now, confirmed if state == "answered" else None)
     _tell(m, info, state, answer if state == "answered" else "", open_ if state == "answered" else [])

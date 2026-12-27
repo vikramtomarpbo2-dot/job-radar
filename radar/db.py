@@ -46,6 +46,15 @@ def _headers(extra=None):
     return h
 
 
+_AMP, _HASH = "\ue000", "\ue001"  # stand-ins for & and # inside a value, put there by lit()
+
+
+def lit(value) -> str:
+    """A value that comes from outside (a Message-ID, an address, a device's endpoint), safe to put in a filter:
+    f"replies?id=eq.{lit(mid)}". Without it an & in the value would start a second filter. Don't quote() it as well."""
+    return re.sub(r"[\x00-\x1f\x7f]", "", str(value)).replace("&", _AMP).replace("#", _HASH)
+
+
 def _encode_query(query: str) -> str:
     """PostgREST filters percent-encoded the way SigV4 expects (everything but unreserved characters)."""
     if not query:
@@ -54,14 +63,14 @@ def _encode_query(query: str) -> str:
     for pair in query.split("&"):
         k, sep, v = pair.partition("=")
         parts.append(quote(k, safe="-_.~") + (("=" + quote(v, safe="-_.~")) if sep else ""))
-    return "&".join(parts)
+    return "&".join(parts).replace(quote(_AMP), "%26").replace(quote(_HASH), "%23")
 
 
 def _url(path):
     if _amplify():
         base, _, query = path.partition("?")
         return f"{_amplify()}/rest/{base}" + (f"?{_encode_query(query)}" if query else "")
-    return os.getenv("SUPABASE_URL", "").rstrip("/") + "/rest/v1/" + path
+    return os.getenv("SUPABASE_URL", "").rstrip("/") + "/rest/v1/" + path.replace(_AMP, "%26").replace(_HASH, "%23")
 
 
 _SESSION = None

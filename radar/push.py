@@ -78,7 +78,7 @@ def send(items: list, silent: bool = False) -> int:
                 code = getattr(ex.response, "status_code", None)
                 if code in (404, 410):  # that device unsubscribed
                     try:
-                        db._req("DELETE", f"push_subscriptions?endpoint=eq.{sub['endpoint']}")
+                        db._req("DELETE", f"push_subscriptions?endpoint=eq.{db.lit(sub['endpoint'])}")
                     except RuntimeError:
                         pass
                     break
