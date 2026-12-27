@@ -186,7 +186,7 @@ def _gemini(prompt: str, deadline_s: float, kind: str, schema: dict | None = Non
             if left < 5:
                 raise TryNext(f"too slow right now ({last or 'no answer'})")
             think = options[0]
-            cfg = {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 16384}
+            cfg = {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 7000 if kind == "score" else 9000}  # an answer that runs away stops early
             if think:
                 cfg["thinkingConfig"] = think
             if schema and model not in _no_schema:
