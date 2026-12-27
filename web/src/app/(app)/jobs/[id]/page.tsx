@@ -130,7 +130,7 @@ export default async function JobPage({ params, searchParams }: {
                 </li>
               ))}
               {j.phones.map((p) => {
-                const chat = whatsappUrl(p, `Hello, I am ${profile?.full_name ?? "a candidate"}. I saw your opening for ${j.title}${j.company ? ` at ${j.company}` : ""}. Is it still open? May I send you my CV here?`);
+                const chat = whatsappUrl(p, `Hello, I am ${profile?.full_name ?? "a candidate"}. I saw your opening for ${j.title}${j.company ? ` at ${j.company.replace(/[. ]+$/, "")}` : ""}. Is it still open? May I send you my CV here?`);
                 return (
                   <li key={p} className="glass-flat flex items-center gap-3 rounded-2xl px-3 py-2.5">
                     <Phone size={16} className="shrink-0 text-lagoon" /><a href={`tel:${p.replace(/\s/g, "")}`} className="min-w-0 flex-1 truncate hover:underline">{p}</a>

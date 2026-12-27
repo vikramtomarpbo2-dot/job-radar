@@ -81,7 +81,8 @@ class Message(unittest.TestCase):
         self.assertIn("your opening for Production Engineer at Fabrikam Industries Pvt Ltd", text)
         self.assertIn("May I send you my CV here?", text)
         self.assertIn("https://app.example/s/x", sent[0])
-        self.assertIn("applied by email", hr_numbers.opener(row("Planner", [], status="applied"), PROFILE, S))
+        self.assertIn("applied by email for Planner at Fabrikam Pvt. Ltd. Is it still open?",
+                      hr_numbers.opener(row("Planner", [], status="applied", company="Fabrikam Pvt. Ltd."), PROFILE, S))
 
     def test_landlines_call_only_and_quiet_hours(self):
         self.assertEqual(self.run_send([row("Production Engineer", ["020 2712 3456"])])[0], 0)

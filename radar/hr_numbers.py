@@ -28,7 +28,7 @@ COLS = ("id,title,company,location,country,description,ai_score,flags,nationalit
 
 def opener(job: dict, profile: dict, s: dict) -> str:
     """The first message to the recruiter, ready in the chat. Only facts you have saved."""
-    role, company = cv.role_name(job) or "the role you posted", whatsapp._clean(job.get("company"), 60)
+    role, company = cv.role_name(job) or "the role you posted", whatsapp._clean(job.get("company"), 60).rstrip(" .")
     at = f"{role}{f' at {company}' if company else ''}"
     j = SimpleNamespace(country=job.get("country") or "India")
     first = (f"I have applied by email for {at}. Is it still open?" if job.get("status") == "applied"
