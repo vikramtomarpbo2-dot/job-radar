@@ -27,9 +27,9 @@ export function NoteList({ items, onOpen, onToggleRead, onDelete, compact, empty
           <>
             <span className={cn("tile grid h-10 w-10 shrink-0 place-items-center rounded-[12px]", TINT[n.category])}>{ICON[n.category]}</span>
             <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2">
-                <span className={cn("min-w-0 truncate text-[14px]", unread ? "font-bold" : "font-medium text-muted")}>{n.title}</span>
-                {n.priority === "high" && <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--rose)_14%,transparent)] px-1.5 py-px text-[10px] font-bold uppercase text-rose">Important</span>}
+              <span className="flex items-start gap-2">
+                <span className={cn("line-clamp-2 min-w-0 text-[14px] leading-snug", unread ? "font-bold" : "font-medium text-muted")}>{n.title}</span>
+                {n.priority === "high" && <span className="mt-0.5 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--rose)_14%,transparent)] px-1.5 py-px text-[10px] font-bold uppercase text-rose">Important</span>}
               </span>
               {n.body && <span className={cn("block text-[13px] text-muted", compact ? "line-clamp-2" : "line-clamp-3")}>{n.body}</span>}
               <span className="mt-0.5 block text-[11px] text-faint" suppressHydrationWarning>{timeAgo(n.created_at)}</span>

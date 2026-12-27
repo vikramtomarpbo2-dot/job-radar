@@ -85,7 +85,7 @@ export function CommandPalette() {
   const groups = [...new Set(shown.map((i) => i.group))];
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/60 px-3 pt-[12vh] backdrop-blur-sm" onMouseDown={close}>
-      <div role="dialog" aria-label="Command palette" className="glass-strong pop-in w-full max-w-[580px] overflow-hidden rounded-[20px]" onMouseDown={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-label="Command palette" className="sheet pop-in w-full max-w-[580px] overflow-hidden rounded-[20px]" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-[var(--stroke)] px-4">
           <Search size={18} className="shrink-0 text-faint" />
           <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }}
