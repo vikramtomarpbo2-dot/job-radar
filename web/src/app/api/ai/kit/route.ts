@@ -50,7 +50,7 @@ Return JSON:
  "company_brief": "<what this company does and what to research before applying, 60-110 words; say if you're unsure>"}`;
 
   try {
-    const k = await generateJson<KitAnswer>([{ text: prompt }], 0.6, 105);
+    const k = await generateJson<KitAnswer>([{ text: prompt }], 0.6, { seconds: 105 });
     const row = {
       job_id: jobId,
       email_subject: String(k.email_subject ?? ""),
