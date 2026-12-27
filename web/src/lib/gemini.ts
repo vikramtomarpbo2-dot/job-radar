@@ -79,8 +79,11 @@ export async function generateJson<T>(parts: Part[], temperature = 0.4): Promise
 
 export function profileText(p: Partial<Profile> | null): string {
   if (!p) return "No profile yet.";
+  const a = (p.autofill ?? {}) as Record<string, string | number | undefined>;
+  const degree = ["degree", "branch", "college", "grad_year"].map((k) => a[k]).filter(Boolean).join(", ");
   const lines = [
     p.full_name && `Name: ${p.full_name}`,
+    degree && `Degree (completed): ${degree}`,
     p.headline && `Headline: ${p.headline}`,
     p.location && `Based in: ${p.location}`,
     p.experience_years != null && `Years of experience: ${p.experience_years}`,

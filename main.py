@@ -45,7 +45,7 @@ log = logging.getLogger("radar")
 SOURCES = {"jsearch": sources.fetch_jsearch, "adzuna": sources.fetch_adzuna, "naukri": sources.fetch_naukri,
            "jobspy": sources.fetch_jobspy, "gmail": sources.fetch_gmail}
 LABEL = {"jsearch": "Google Jobs", "adzuna": "Adzuna", "naukri": "Naukri", "jobspy": "Indeed · LinkedIn · Bayt",
-         "gmail": "Alerts", "watchlist": "Watchlist", "serper": "LinkedIn posts"}
+         "gmail": "Alerts", "watchlist": "Watchlist", "serper": "Hiring posts"}
 STALE_DAYS, FOLLOW_UP_DAYS = 30, 7
 TIER_SOURCES = {"morning": {"jsearch", "adzuna", "naukri", "jobspy", "gmail"},
                 "full": {"jsearch", "adzuna", "naukri", "jobspy", "gmail"},

@@ -31,14 +31,40 @@ class Cv(unittest.TestCase):
         self.assertFalse(any("SAP" in b for b in c["experience"][0]["bullets"]))
         self.assertEqual(c["certifications"], ["Lean Six Sigma Green Belt"])
 
+    def test_a_line_that_says_more_than_the_cv(self):
+        lines = cv._lines(PROFILE["cv_text"])
+        same = "Tracked daily production and scrap in Excel."
+        self.assertEqual(cv.as_written("Tracked daily production and scrap", lines), "Tracked daily production and scrap")
+        self.assertEqual(cv.as_written("Tracked daily production and scrap in Excel, reducing downtime", lines), same)
+        self.assertEqual(cv.as_written("Tracked production and scrap via APIs with real-time cloud sensors", lines), same)
+        self.assertIsNone(cv.as_written("Negotiated supplier contracts for castings", lines))
+        self.assertTrue(cv.results_true("I cut reporting time by 40%.", lines))
+        self.assertFalse(cv.results_true("I improved OEE and reduced downtime.", lines))
+
+    def test_lines_stay_with_their_employer(self):
+        c = json.loads(json.dumps(GOOD))
+        c["experience"] = [{"company": "Contoso Motors", "bullets": ["Built Excel and Power BI dashboards for 3 plants."]}, c["experience"][0]]
+        out = cv.check(c, PROFILE)
+        self.assertEqual(out["experience"][1]["bullets"], ["Tracked daily production and scrap in Excel."])
+        self.assertGreaterEqual(len(out["experience"][0]["bullets"]), 4)
+
+    def test_role_names(self):
+        for title, role in (("URGENT HIRING – QUALITY ENGINEER", "Quality Engineer"), ("GET (Graduate Engineer Trainee)", "Graduate Engineer Trainee"),
+                            ("Job Description – Business Analyst (AI & Automation)", "Business Analyst (AI & Automation)"), ("Operations Executive 177992", "Operations Executive"),
+                            ("Walk-In || MIS Executive (Pune)", "MIS Executive"), ("Quality Engineer- Manufacturing", "Quality Engineer"),
+                            ("Production Engineer · hiring post", "Production Engineer")):
+            self.assertEqual(cv.role_name({"title": title}), role)
+
     def test_too_little_left_means_the_uploaded_cv(self):
         self.assertIsNone(cv.check({"skills": ["SAP"], "experience": [], "education": []}, PROFILE))
 
     def test_one_page_pdf(self):
-        big = json.loads(json.dumps(GOOD))
-        big["experience"][0]["bullets"] = ["Built Excel and Power BI dashboards for 3 plants, cutting reporting time by 40% " * 3] * 5
-        for d in (GOOD, big):
-            pdf = cv.tailored_pdf(cv.check(json.loads(json.dumps(d)), PROFILE))
+        c = cv.check(json.loads(json.dumps(GOOD)), PROFILE)
+        big = json.loads(json.dumps(c))
+        big["experience"][0]["bullets"] = [f"{i} Built Excel and Power BI dashboards for the plants and " + "ran workshops there, " * 14 for i in range(9)]
+        big["experience"][1]["bullets"] = big["experience"][0]["bullets"][:6]
+        for d in (c, big):
+            pdf = cv.tailored_pdf(d)
             self.assertTrue(pdf and pdf.startswith(b"%PDF"))
             self.assertEqual(pdf.count(b"/Type /Page\n"), 1)
 
@@ -47,7 +73,7 @@ class Cv(unittest.TestCase):
                   "body": "Dear Sir,\n\nI build Excel dashboards for 3 plants. I have 9 years of SAP experience.\n\nI ran Kaizen workshops for 25 staff.\n\nBest regards,\nAsha"}
         with mock.patch.object(ai, "_generate", return_value=json.dumps(answer)):
             d = cv.write(job("Production Engineer"), PROFILE, {})
-        self.assertIn("Dear Hiring Team,", d["body"])
+        self.assertIn("Dear Hiring Team,\n\nI would like to apply for the Production Engineer position at Fabrikam Industries. I build", d["body"])
         self.assertNotIn("9 years", d["body"])
         self.assertNotIn("Dear Sir", d["body"])
         self.assertIn("currently working in Oman and can join within 15 days", d["body"])

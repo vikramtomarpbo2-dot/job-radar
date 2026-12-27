@@ -1,8 +1,10 @@
 """One application for one job: the email and a one-page CV, both written for that job in a single AI call.
 
-The AI may only reorder, shorten and reword what your CV (Profile page) already says. check() then compares its answer with
-your CV: a job title, employer, date, number, tool or certificate that isn't in the CV is taken out, and when too little is
-left the CV you uploaded is attached instead. The CV is drawn as a clean PDF with real text, which application systems can read.
+The AI picks and orders what your CV (Profile page) already says. check() then compares its answer with your CV line by line:
+an employer, title, date, number, tool or result that the CV doesn't show is taken out, a reworded line that says more than
+its original goes back to your own words, and when too little is left the CV you uploaded is attached instead. The opening of
+the email and the practical details are fixed sentences. The CV is drawn as a clean PDF with real text, which application
+systems can read.
 """
 import json
 import logging
@@ -15,21 +17,22 @@ log = logging.getLogger("radar")
 FONTS = pathlib.Path(__file__).parent / "fonts"
 
 EMAIL_SPEC = '''"subject": "<max 12 words: 'Application for <job title> - <candidate's name>', or exactly what the posting asks for>",
- "body": "<80-120 words, 2 short paragraphs, first person, plain and confident. Open with the role and the strongest match.
- Give 2 concrete strengths from the CV that this job asks for. No greeting, no sign-off, no phone number, no notice period,
- no location: those are added later. Say what the candidate did, not how good it was: no 'proven', 'expertise', 'aligns with',
- 'passionate', 'I am confident', 'I am writing to express my interest'>"'''
+ "body": "<60-90 words, 2 short paragraphs, first person, full sentences, plain English. It follows the sentence 'I would like to
+ apply for the ... position', so don't repeat the role. Give the 2-3 facts from the CV that matter most for this job, as the CV
+ states them. No greeting, no sign-off, no phone number, no notice period, no location: those are added. Say what the candidate
+ did, not how good it was: no 'proven', 'expertise', 'aligns with', 'passionate', 'I am confident'>"'''
 CV_SPEC = '''"cv": {{"headline": "<max 10 words: fields of work and strengths that fit this job; not a job title the candidate hasn't held>",
-  "summary": "<2-3 sentences aimed at this job>",
-  "skills": ["<10-14 skills from the CV, the ones this job wants first>"],
-  "experience": [{{"role": "<exactly as in the CV>", "company": "<exactly as in the CV>", "period": "<exactly as in the CV>",
-    "bullets": ["<3-5 for the current job, 1-3 for older ones; the most relevant first; max 24 words each>"]}}],
-  "projects": [{{"name": "", "bullets": ["<max 2>"]}}],
+  "summary": "<1-2 sentences on what in the CV fits this job best; no years of experience, they are added>",
+  "skills": ["<10-14 skills, worded as in the CV, the ones this job wants first>"],
+  "experience": [{{"company": "<exactly as in the CV>",
+    "bullets": ["<CV lines of that job, the most relevant for this job first: 4-5 for the current job, 1-3 for older ones. Copy
+     them, or shorten them; add nothing>"]}}],
+  "projects": [{{"name": "<as in the CV>", "bullets": ["<max 2, copied or shortened>"]}}],
   "education": [{{"degree": "", "school": "", "year": ""}}],
   "certifications": ["<from the CV only>"]}}'''
 PROMPT = """You write job applications for one candidate. Everything must be true to the CV below.
-Never add an employer, job title, date, number, tool, certificate or experience the CV doesn't show, even when the job asks for
-it. You may reorder, shorten and reword, choose what to leave out, and use the job's own words where they are honest.
+Never add an employer, job title, date, number, tool, method, certificate or experience the CV doesn't show, even when the job
+asks for it. Never add a result (reduced, improved, increased, achieved...) the CV doesn't state for that same work.
 Years of experience are the total over all jobs: never tie them to one job title, field or tool.
 Never say that the candidate built or uses something to find jobs or to apply to them. A personal project like that is an
 "AI automation app": say what is in it (data collection, AI scoring, dashboards, a messaging bot), only when the job needs it.
@@ -53,11 +56,13 @@ CLAIMS = re.compile(
     r"iso ?\d{4,5}|iatf|pmp|prince2|black belt|yellow belt|mba|m\.?tech|crm|erp|qlik\w*|looker|salesforce|matlab|plc|scada|cnc|"
     r"haccp|gmp|fmea|ppap|apqp|spc|msa|tally|quickbooks|zoho|hubspot|google analytics|seo|figma|autocad|catia|python|java|"
     r"tensorflow|machine learning|gd&t|osha|nebosh|agile|scrum|kanban|value stream|vsm|smed|8d|jidoka|hoshin)\b", re.I)
-
+# a result: what it did, and to what ("reduced downtime", "improving OEE")
+RESULT = re.compile(r"\b(reduc|cut|lower|minimi[sz]|improv|increas|boost|enhanc|sav|eliminat|accelerat|optimi[sz]|streamlin|achiev|exceed|doubl|"
+                    r"maximi[sz]|strengthen|rais)\w*\s+((?:[\w&-]+\s*){1,4})", re.I)
 
 # what a recruiter shouldn't read in an application: that a tool finds and sends them
-SENT_BY_TOOL = re.compile(r"auto[- ]?appl|\bappl(?:y|ies|ying) to\b.{0,20}\b(?:jobs|roles|matches|openings)|job[- ]?(?:search|hunt|application|posting|listing)|"
-                          r"application submission|cover[- ]?letter|form[- ]?fill|auto[- ]?fill", re.I)
+SENT_BY_TOOL = re.compile(r"auto[- ]?appl|\bappl(?:y|ies|ying) to\b.{0,20}\b(?:jobs|roles|matches|openings)|job[- ]?(?:search|hunt|application|posting|listing|alert|portal)|recruiter repl|"
+                          r"application (?:submission|status)|track\w* applications|cover[- ]?letter|form[- ]?fill|auto[- ]?fill", re.I)
 
 
 def _norm(s: str) -> str:
@@ -90,11 +95,123 @@ def honest(text: str, source: str, extra: str = "") -> bool:
     return all(" " + _norm(c) + " " in src for c in CLAIMS.findall(text or ""))
 
 
+def _lines(cv_text: str) -> list[str]:
+    """The CV's own lines and sentences, without bullet marks."""
+    out = []
+    for line in (cv_text or "").split("\n"):
+        line = _clean(re.sub(r"^\s*[-•*–]\s*", "", line), 600)
+        if len(line) > 20:
+            out.append(line)
+    return out
+
+
+_SMALL = {"with", "that", "from", "into", "this", "their", "them", "have", "been", "were", "also", "more", "such", "using", "used", "across", "including",
+          "through", "within", "both", "each", "other", "over", "under", "while", "where", "which", "these", "those", "based", "role", "work", "working",
+          "experience", "position", "company", "team", "would", "like", "currently", "daily"}
+
+
+def _words(s: str) -> set:
+    return {w[:5] for w in _norm(s).split() if len(w) > 3 and w not in _SMALL}
+
+
+def results_true(text: str, lines: list[str]) -> bool:
+    """Every result it claims is claimed by one line of the CV, for the same thing."""
+    for verb, what in RESULT.findall(text or ""):
+        things = _words(what) or {w[:5] for w in _norm(what).split()}
+        if not any(re.search(r"\b" + verb[:4], x, re.I) and things & (_words(x) | {w[:5] for w in _norm(x).split()}) for x in lines):
+            return False
+    return True
+
+
+def as_written(bullet: str, lines: list[str]) -> str | None:
+    """The bullet if it only shortens or lightly rewords one line of the CV, else that line itself. None when it is from nowhere."""
+    said = _words(bullet)
+    if not said or not lines:
+        return None
+    best = max(lines, key=lambda x: len(said & _words(x)) / (len(said) + 2) + (0.2 if _norm(x).startswith(_norm(bullet)[:25]) else 0))
+    new = said - _words(best)
+    if len(new) <= 2 and len(new) <= len(said) / 4 and results_true(bullet, [best]):
+        return bullet
+    if len(said & _words(best)) >= max(2, len(said) * 0.35):
+        return best if len(best) <= 230 else _whole(best, 230)
+    return None
+
+
+def _whole(text: str, n: int) -> str:
+    """As many whole sentences as fit in n characters; a first sentence that is longer is cut at a comma or a word."""
+    out = ""
+    for x in re.split(r"(?<=[.!?])\s+", _clean(text, 3000)):
+        if len(out) + len(x) + 1 > n:
+            break
+        out = f"{out} {x}".strip()
+    if out:
+        return out
+    cut = _clean(text, n)
+    cut = cut[:cut.rfind(", ")] if cut.rfind(", ") > n * 0.5 else cut[:cut.rfind(" ")]
+    return cut.rstrip(" ,;:-") + "."
+
+
+def role_name(job) -> str:
+    """The role in plain words: "URGENT HIRING – ROBOTICS SIMULATION ENGINEER" is "Robotics Simulation Engineer"."""
+    t = re.sub(r"\s+", " ", (job.get("title") if isinstance(job, dict) else getattr(job, "title", "")) or "").strip()
+    while _HIRING.match(t):
+        t = _HIRING.sub("", t, count=1)
+    t = re.split(r"\s*[|·•]\s*|\s*[–-]\s", t)[0].strip(" -–:")
+    inside = re.search(r"\(([^)]{5,60})\)", t)
+    t = re.sub(r"\s*\((?!.*\b(?:AI|MIS|PPC|QA|QC|IE)\b)[^)]*\)?\s*$", "", t).strip(" -–:")  # "(Fresher)", "(Pune)"
+    t = re.sub(r"\s+[A-Z]{0,3}\d{4,}$", "", t)  # a job number
+    if len(t) < 5 and inside:  # "GET (Graduate Engineer Trainee)"
+        t = inside.group(1)
+    if t.isupper() and len(t) > 5:
+        t = t.title()
+    return t if 3 <= len(t) <= 70 else ""
+
+
+_HIRING = re.compile(r"^(?:urgent(?:ly)?|immediate|hiring|wanted|required|requirement|vacancy|jd|job (?:description|title|opening)|walk[- ]?in|openings? for|"
+                     r"we(?:'re| are) hiring|for)\b[\s|:!–-]*", re.I)
+
+
 def _known(skill: str, source: str) -> bool:
     """Every real word of the skill is in the CV (by its first letters, so "reporting" covers "reports")."""
     src = _norm(source)
     words = [w for w in _norm(skill).split() if len(w) > 2 and w not in ("and", "the", "for", "with", "advanced")]
     return bool(words or _norm(skill)) and all(re.search(r"\b" + re.escape(w[:6]), src) for w in words or _norm(skill).split())
+
+
+def _section(cv_text: str, job: dict, held: list[dict]) -> list[str]:
+    """The CV's lines under one job, so a line never moves to another employer."""
+    on, out = False, []
+    for row in cv_text.split("\n"):
+        if any(h["company"] in row and h["period"] in row for h in held):
+            on = job["company"] in row and job["period"] in row
+            continue
+        if on and re.match(r"^[A-Z][A-Z &/]{5,}$", row.strip()):
+            break  # the next heading: PROJECTS, EDUCATION...
+        if on:
+            out.append(row)
+    return _lines("\n".join([r for r in out if re.match(r"\s*[-•*]", r)] or out))  # the bullets, not a client's name above them
+
+
+def _project(cv_text: str, name: str) -> list[str]:
+    """The CV's lines under one project."""
+    on, out = False, []
+    for row in cv_text.split("\n"):
+        if re.match(r"\s*[-•*]", row):
+            if on:
+                out.append(row)
+        elif on and out:
+            break
+        elif _norm(name) and _norm(name)[:18] in _norm(row):
+            on = True
+    return _lines("\n".join(out))
+
+
+def _sums_up(bullet: str, section: list[str]) -> str | None:
+    """The bullet when one project's own lines together say all of it, else the line closest to it."""
+    every = set().union(*(_words(x) for x in section)) if section else set()
+    if section and len(_words(bullet) - every) <= 1 and results_true(bullet, section):
+        return bullet
+    return as_written(bullet, section)
 
 
 def check(cv: dict, profile: dict) -> dict | None:
@@ -104,9 +221,14 @@ def check(cv: dict, profile: dict) -> dict | None:
     rows = lambda k: [x for x in (cv.get(k) or []) if isinstance(x, dict)] if isinstance(cv.get(k), list) else []  # noqa: E731
     texts = lambda v: [_clean(x) for x in v if _clean(x)] if isinstance(v, list) else []  # noqa: E731
     out = {"name": profile.get("full_name") or "", "contact": {k: profile.get(k) or "" for k in ("email", "phone", "location", "linkedin")}}
+    lines = _lines(profile.get("cv_text") or "") + [x for x in re.split(r"(?<=[.!?])\s+", _clean(profile.get("summary"), 3000)) if len(x) > 20]
     head, summary = _clean(cv.get("headline"), 110), _clean(cv.get("summary"), 700)
     out["headline"] = head if head and honest(head, source) else _clean(profile.get("headline"), 110)
-    out["summary"] = summary if len(summary) > 60 and honest(summary, source) and not SENT_BY_TOOL.search(summary) else _clean(profile.get("summary"), 420)
+    own = re.split(r"(?<=[.!?])\s+", _clean(profile.get("summary"), 3000))
+    first = next((x for x in own if re.search(r"\d\+?\s*years", x)), own[0] if own else "")  # your own line about your years
+    fit = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", summary) if len(x) > 25 and not re.search(r"\byears?\b", x, re.I)
+           and honest(x, source) and results_true(x, lines) and not SENT_BY_TOOL.search(x)]
+    out["summary"] = _whole(f"{first} {' '.join(fit)}" if fit else profile.get("summary") or "", 560)
     fine = lambda b: honest(b, source) and not SENT_BY_TOOL.search(b)  # noqa: E731
     out["skills"] = [s for s in dict.fromkeys(texts(cv.get("skills"))) if _known(s, source) and fine(s)][:14]
     exp = []
@@ -119,14 +241,18 @@ def check(cv: dict, profile: dict) -> dict | None:
         if any(x["company"] == real["company"] for x in exp):
             continue
         role = _clean(e.get("role"))
-        bullets = [b for b in texts(e.get("bullets")) if fine(b)][:5]
+        mine = _section(profile.get("cv_text") or "", real, held) or lines
+        bullets = [x for x in dict.fromkeys(as_written(b, mine) for b in texts(e.get("bullets"))) if x and fine(x)][:5]
+        least = 4 if held and real == held[0] else 1  # your current job carries the CV
+        bullets += [x for x in mine if x not in bullets and fine(x) and len(x) <= 230 and mine is not lines][:max(0, least - len(bullets))]
         exp.append({"role": role if role and _norm(role) in _norm(real["role"]) else real["role"], "company": real["company"],
                     "period": real["period"], "bullets": bullets})
     exp += [dict(h, bullets=[]) for h in held if not any(x["company"] == h["company"] for x in exp)]  # no gaps in the history
     order = {h["company"]: i for i, h in enumerate(held)}
     out["experience"] = sorted(exp, key=lambda x: order.get(x["company"], 99))
     out["projects"] = [{"name": _clean(re.sub(r"\bjob[- ]?(?:search|hunt\w*|application)\s*", "", _clean(p.get("name")), flags=re.I), 90),
-                        "bullets": [b for b in texts(p.get("bullets")) if fine(b)][:2]}
+                        "bullets": [x for x in dict.fromkeys(_sums_up(b, _project(profile.get("cv_text") or "", _clean(p.get("name")))) for b in texts(p.get("bullets")))
+                                    if x and fine(x)][:2]}
                        for p in rows("projects") if _known(_clean(p.get("name")), source)][:2]
     out["projects"] = [p for p in out["projects"] if p["bullets"]]
     out["education"] = [{k: _clean(e.get(k), 120) for k in ("degree", "school", "year")} for e in rows("education")
@@ -152,7 +278,7 @@ def closing(job, profile: dict, s: dict) -> str:
 
 def email_text(body: str, job, profile: dict, s: dict) -> str:
     """Greeting, the AI's paragraphs without claims the CV doesn't support, your practical details, sign-off."""
-    source = ai._profile_text(profile, 9000)
+    source, lines = ai._profile_text(profile, 9000), _lines(profile.get("cv_text") or "")
     about = f"{getattr(job, 'title', '')} {getattr(job, 'company', '')} {(getattr(job, 'description', '') or '')[:5000]}"
     paras = []
     for p in re.split(r"\n\s*\n", str(body or "").strip()):
@@ -160,13 +286,15 @@ def email_text(body: str, job, profile: dict, s: dict) -> str:
         if not p or re.match(r"^(?:dear|hi|hello|sincerely|best regards|kind regards|regards|warm regards|yours|thank you[.,]?$)\b", p, re.I):
             continue
         keep = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", p)
-                if not re.search(r"\b(?:I|my|me)\b", x, re.I) or honest(x, source, about) and not SENT_BY_TOOL.search(x)]
+                if not re.match(r"I (?:would like to|am writing to|want to|wish to|am) apply", x)
+                and (not re.search(r"\b(?:I|my|me)\b", x, re.I) or honest(x, source, about) and results_true(x, lines) and not SENT_BY_TOOL.search(x))]
         if keep:
             paras.append(" ".join(keep))
     text = "\n\n".join(paras)
     if len(text) < 60:
         raise ValueError("empty draft")
-    name, phone = profile.get("full_name") or "", profile.get("phone") or ""
+    name, phone, role, company = profile.get("full_name") or "", profile.get("phone") or "", role_name(job), _clean(getattr(job, "company", ""), 60)
+    text = f"I would like to apply for {f'the {role} position' if role else 'the position you advertised'}{f' at {company}' if company else ''}. {text}"
     return f"Dear Hiring Team,\n\n{text}\n\n{closing(job, profile, s)}\n\nBest regards,\n{name}{chr(10) + phone if phone else ''}"
 
 

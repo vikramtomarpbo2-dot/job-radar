@@ -221,7 +221,7 @@ def pending(cfg, now, limit=60):
                 nationality_restricted=bool(r.get("nationality_restricted")), salary=r.get("salary") or "",
                 min_experience=r.get("min_experience"), flags=r.get("flags") or [], country=r.get("country") or "")
         j.uid = r["id"]
-        if fits(j, cfg):
+        if recruiter_email(j.emails) and fits(j, cfg):
             jobs.append(j)
     return jobs
 
@@ -579,7 +579,8 @@ def preview(cfg, profile, now, n=3):
     acfg = cfg.get("apply") or {}
     jobs = pending(acfg, now)
     kinds = [fields.verdict(j)[0] for j in jobs]
-    log.info("Waiting: %d in your fields, %d open to any graduate", kinds.count("own"), kinds.count("open"))
+    log.info("Waiting: %d in your fields, %d open to any graduate, at %d companies", kinds.count("own"), kinds.count("open"),
+             len({_norm(j.company) or j.uid for j in jobs}))
     best = sorted(jobs, key=lambda j: (fields.verdict(j)[0] == "own", j.ai_score or 0), reverse=True)
     for j in best[:40]:
         log.info("  %s %s%% %s | %s | %s", fields.verdict(j)[0], j.ai_score, j.title[:70], j.company[:40], recruiter_email(j.emails))

@@ -6,16 +6,18 @@ Business Consultant | Mechanical Engineer
 
 EXPERIENCE
 Business Consultant – Northwind Consulting | Jun 2024 – Present
-Built Excel and Power BI dashboards for 3 plants and cut reporting time by 40%.
-Ran Lean Six Sigma and Kaizen workshops for 25 shop-floor staff.
-Prepared PowerPoint reviews for plant management every month.
-Mapped material flow and proposed a new dispatch plan.
+Consulting for manufacturing clients
+- Built Excel and Power BI dashboards for 3 plants and cut reporting time by 40%.
+- Ran Lean Six Sigma and Kaizen workshops for 25 shop-floor staff.
+- Prepared PowerPoint reviews for plant management every month.
+- Mapped material flow and proposed a new dispatch plan.
 Production Intern – Contoso Motors | Jan 2024 – May 2024
-Tracked daily production and scrap in Excel.
-Wrote work instructions for 2 assembly lines.
+- Tracked daily production and scrap in Excel.
+- Wrote work instructions for 2 assembly lines.
 
 PROJECTS
-Inventory dashboard in Excel for a steel yard.
+Inventory dashboard
+- Excel dashboard for a steel yard, with stock ageing.
 
 EDUCATION
 B.Tech Mechanical Engineering, Example Institute of Technology, 2024

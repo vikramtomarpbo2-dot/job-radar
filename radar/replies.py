@@ -29,7 +29,7 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 
 from . import ai, availability, db, notify, usage
-from .cv import SENT_BY_TOOL
+from .cv import SENT_BY_TOOL, role_name
 
 log = logging.getLogger("radar")
 FOUND: list = []       # this scan's replies, for the alerts
@@ -418,20 +418,6 @@ def answers(asks: list[str], profile: dict, job: dict, s: dict) -> tuple[list[tu
     return rows, [a for a in open_ if a not in more]
 
 
-_HIRING = re.compile(r"^(?:urgent(?:ly)?|immediate|hiring|wanted|required|requirement|vacancy|jd|walk[- ]?in|openings? for|we(?:'re| are) hiring|for)\b[\s|:!–-]*", re.I)
-
-
-def _role(job: dict) -> str:
-    """The role in plain words: "URGENT HIRING – ROBOTICS SIMULATION ENGINEER" is "Robotics Simulation Engineer"."""
-    t = re.sub(r"\s+", " ", job.get("title") or "").strip()
-    while _HIRING.match(t):
-        t = _HIRING.sub("", t, count=1)
-    t = re.split(r"\s*[|(]|\s[–-]\s", t)[0].strip(" -–:")
-    if t.isupper() and len(t) > 5:
-        t = t.title()
-    return t if 3 <= len(t) <= 60 else ""
-
-
 def confirmable(info: dict, now: dt.datetime, country: str, s: dict, busy: list[dt.datetime]) -> dt.datetime | None:
     """Their proposed time (their local time) when it is clear, ahead of us, inside your hours and free. Else None."""
     from .process import find_datetime
@@ -458,7 +444,7 @@ def passed(info: dict, now: dt.datetime, country: str) -> bool:
 def compose(m: dict, info: dict, profile: dict, s: dict, now: dt.datetime, busy: list[dt.datetime] | None = None) -> dict:
     """{'text', 'open': [unanswered questions], 'confirmed': datetime | None} for a message that gets an answer."""
     job = m["app"].get("jobs") or {}
-    country, role = job.get("country") or "India", _role(job)
+    country, role = job.get("country") or "India", role_name(job)
     name = info.get("contact") or ""
     hello = f"Dear {name.title() if name.isupper() or name.islower() else name}," if re.fullmatch(r"[A-Za-z][A-Za-z.' ]{1,24}", name) else "Dear Hiring Team,"
     for_role = f" for the {role} position" if role else ""

@@ -22,7 +22,7 @@ HIRING = re.compile(r"^(?:careers?|jobs?|hr[a-z]{0,8}|hiring|recruit\w*|talent\w
                     r"^\w+[._-](?:hr|careers?|recruitment|jobs)@", re.I)
 GENERAL = re.compile(r"^(?:info|contact(?:us)?|office|admin|enquir(?:y|ies)|inquir(?:y|ies)|mail|hello|corporate)@", re.I)
 DIRECTORY = re.compile(r"(?:^|\.)(?:linkedin|indeed|naukri\w*|glassdoor|facebook|instagram|twitter|x|youtube|justdial|indiamart|zaubacorp|tofler|ambitionbox|"
-                       r"wikipedia|crunchbase|quora|shine|foundit|monster\w*|timesjobs|apna|internshala|bayt|gulftalent|zoominfo|rocketreach|apollo|"
+                       r"wikipedia|crunchbase|quora|jobaaj|gov|shine|foundit|monster\w*|timesjobs|apna|internshala|bayt|gulftalent|zoominfo|rocketreach|apollo|"
                        r"signalhire|lusha|tradeindia|exportersindia|google|bing|jooble|adzuna|simplyhired|iimjobs|freshersworld|sulekha|dnb|"
                        r"moneycontrol|falconebiz|thecompanycheck|instafinancials|yellowpages|bloomberg|github|medium)\.", re.I)
 _SUFFIX = {"pvt", "private", "ltd", "limited", "llp", "llc", "inc", "corp", "corporation", "co", "company", "plc", "fzco", "fze", "fzc", "wll", "gmbh", "the",
@@ -49,6 +49,17 @@ def guesses(company: str) -> list[str]:
     names = ["".join(ws[:2]), "".join(ws), "".join(own[:2]), own[0] if len(own[0]) >= 6 else "", "-".join(ws[:2])]
     names = [n for n in dict.fromkeys(names) if 4 <= len(n) <= 40]
     return [f"{n}.{t}" for n in names[:4] for t in ("com", "in", "co.in")]
+
+
+_NO_NAME = re.compile(r"\b(?:leading|confidential|reputed|undisclosed|anonymous|client|mnc|hiring|company founded|jobs?\.com)\b", re.I)
+
+
+def host_fits(company: str, host: str) -> bool:
+    """The address carries the company's name or its initials ("hriindia.com" for Hygienic Research Institute): needed for
+    a site found by searching, where a directory or a namesake can turn up."""
+    h, ws = re.sub(r"[^a-z0-9]", "", host.lower()), words(company)
+    initials = "".join(w[0] for w in re.findall(r"[a-z0-9]+", company.lower()) if w not in _SUFFIX)
+    return any(w[:6] in h for w in ws if len(w) >= 4 and w not in _COMMON) or (len(initials) >= 3 and h.startswith(initials[:4]))
 
 
 def _get(url: str, timeout: float = 7) -> tuple[str, str]:
@@ -119,6 +130,8 @@ def pick(found: list[str], host: str, company: str) -> dict | None:
 def find(company: str, search=None) -> tuple[str | None, dict | None]:
     """(website, contact or None) for a company name. search(query) returns Google results, or None to do without."""
     site = page = ""
+    if _NO_NAME.search(company or ""):
+        return None, None
     for dom in guesses(company):
         url, text = _get(f"https://{dom}", 6)
         if url and not DIRECTORY.search(_host(url)) and is_theirs(company, text):
@@ -130,7 +143,7 @@ def find(company: str, search=None) -> tuple[str | None, dict | None]:
             if not link or DIRECTORY.search(_host(link)):
                 continue
             url, text = _get(link, 7)
-            if url and is_theirs(company, text):
+            if url and host_fits(company, _host(url)) and is_theirs(company, text):
                 site, page = url, text
                 break
     if not site:

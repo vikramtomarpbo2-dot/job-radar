@@ -42,6 +42,20 @@ class CompanySite(unittest.TestCase):
             self.assertEqual((site, contact["email"]), ("fabrikamindustries.com", "jobs@fabrikamindustries.com"))
             self.assertEqual(cs.find("Tailspin Toys"), (None, None))
 
+    def test_a_searched_site_must_carry_the_name(self):
+        self.assertTrue(cs.host_fits("Hygienic Example Institute", "heiindia.com"))
+        self.assertTrue(cs.host_fits("Fabrikam Pharmatech Pvt Ltd", "fabrikamppl.com"))
+        self.assertFalse(cs.host_fits("Lagoon Retail Private Limited", "somejobsite.com"))
+        self.assertEqual(cs.find("Leading Manufacturing company founded in 1966"), (None, None))
+
+    def test_hiring_posts(self):
+        rows = [{"title": "We are hiring Mechanical Engineer in Pune", "snippet": "Send CV to hr@fabrikam.co.in", "link": "https://www.linkedin.com/posts/x"},
+                {"title": "Tips for Mechanical Engineers", "snippet": "hello@blog.example", "link": "https://blog.example"},
+                {"title": "Hiring nurses", "snippet": "hr@clinic.co.in", "link": "https://x.example"}]
+        with mock.patch.object(web_search, "search", lambda q, **k: rows):
+            jobs = web_search.hiring_posts({"search": {"roles": ["Mechanical Engineer"]}}, 0)
+        self.assertEqual([(j.title, j.emails, j.source) for j in jobs], [("Mechanical Engineer · hiring post", ["hr@fabrikam.co.in"], "LinkedIn post")])
+
     def test_plain_search_words(self):
         q = web_search._plain('site:linkedin.com/posts ("hiring" OR "vacancy") "Quality Engineer" (Delhi OR Noida)')
         self.assertFalse(set('"()') & set(q) or "site:" in q or " OR " in q)

@@ -199,11 +199,7 @@ def preview(cfg: dict, now: dt.datetime, n: int = 60) -> None:
     for name, (site, contact) in found.items():
         log.info("CONTACT %-45s %-32s %s", name[:45], site or "-", f"{contact['email']} ({contact['confidence']}%)" if contact else "-")
     log.info("%d companies, %d websites, %d addresses", len(found), sum(bool(s) for s, _ in found.values()), sum(bool(c) for _, c in found.values()))
-    from .process import emails
-    for role, city in (("Mechanical Engineer", "Pune"), ("MIS Executive", "Delhi"), ("Business Analyst", "Bangalore")):
-        for q in (f"hiring {role} freshers {city} share your cv hr email linkedin post", f"urgent requirement {role} {city} send resume gmail.com",
-                  f"we are hiring {role} {city} interested candidates share cv at"):
-            rows = web_search.search(q)
-            hits = [(r.get("link", "")[:70], emails(f"{r.get('title', '')} {r.get('snippet', '')}")[:2], (r.get("title") or "")[:60]) for r in rows]
-            log.info("QUERY %s -> %d results, %d LinkedIn, %d with an email\n%s", q, len(rows), sum("linkedin.com" in h[0] for h in hits),
-                     sum(bool(h[1]) for h in hits), "\n".join(f"   {h}" for h in hits if h[1]))
+    if web_search.enabled():
+        k = now.timetuple().tm_yday * 24 + now.hour
+        for j in web_search.hiring_posts(cfg, k) + web_search.hiring_posts(cfg, k + 5) + web_search.hiring_posts(cfg, k + 11):
+            log.info("POST %s | %s | %s | %s", j.title, j.company or "?", j.emails, j.description[:90].replace("\n", " "))

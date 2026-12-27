@@ -359,6 +359,12 @@ def parse_json_array(raw: str) -> list:
 
 def _profile_text(p: dict, cv_chars: int = 3500) -> str:
     parts = []
+    a = p.get("autofill") or {}
+    degree = ", ".join(str(a[k]) for k in ("degree", "branch", "college", "grad_year") if a.get(k))
+    if degree:
+        parts.append(f"Degree (completed): {degree}")
+    if a.get("gender"):
+        parts.append(f"Gender: {a['gender']}")
     for k, label in (("headline", "Headline"), ("location", "Based in"), ("experience_years", "Years of experience, all jobs together"),
                      ("summary", "Summary")):
         if p.get(k):

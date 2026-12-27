@@ -1,7 +1,7 @@
 """Google search through Serper.dev (SERPER_API_KEY; 2,500 free searches, then about $1 per 1,000) for what job boards miss:
 
-- LinkedIn hiring posts by HRs ("#hiring freshers, share your CV at hr@..."). Only posts that show an email are kept,
-  so they can go straight into auto-apply. About one search per daytime scan (~13 a day), Delhi NCR twice as often.
+- Public hiring posts by HRs ("we are hiring, share your CV at hr@..."). Only posts that name the role and show an email are
+  kept, so they can go straight into auto-apply. One search per scan, Delhi NCR twice as often.
 - Fresher programmes and government/PSU notices (GET, management trainee, PSU recruitment). Two searches a day,
   sent as one WhatsApp list; links already sent are remembered in web_seen.
 """
@@ -17,10 +17,8 @@ from .process import FREE_MAIL, emails
 
 log = logging.getLogger("radar")
 API = "https://google.serper.dev/search"
-CITIES = [("Delhi NCR", "Delhi OR Noida OR Gurgaon OR Gurugram OR Faridabad OR Ghaziabad"),
-          ("Mumbai", "Mumbai OR \"Navi Mumbai\" OR Thane"),
-          ("Delhi NCR", "Delhi OR Noida OR Gurgaon OR Gurugram"),
-          ("India", "Pune OR Bangalore OR Hyderabad OR Chennai OR Ahmedabad")]
+CITIES = [("Delhi NCR", ["Delhi", "Noida", "Gurgaon", "Faridabad"]), ("Mumbai", ["Mumbai", "Navi Mumbai", "Thane"]),
+          ("Delhi NCR", ["Gurugram", "Ghaziabad", "Greater Noida"]), ("India", ["Pune", "Bangalore", "Hyderabad", "Ahmedabad", "Chennai", "Indore", "Bhopal"])]
 PROGRAMME_QUERIES = [
     '"graduate engineer trainee" recruitment 2026 mechanical apply online',
     'PSU recruitment 2026 mechanical engineer freshers notification apply',
@@ -85,32 +83,38 @@ def _company(addr: str, text: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+_HIRING = re.compile(r"hiring|vacanc|opening|requirement|required|walk[- ]?in|we need|looking for|apply", re.I)
+
+
+def _about(role: str, text: str) -> bool:
+    """The post is for this role: every word of it is there."""
+    t = text.lower()
+    return all(re.search(r"\b" + re.escape(w[:7]), t) for w in re.findall(r"[a-z]{3,}", role.lower()))
+
+
 def hiring_posts(cfg: dict, run_index: int, per_run: int = 1) -> list:
-    """Jobs from LinkedIn hiring posts that show an HR email. run_index rotates through role × city."""
+    """Jobs from public hiring posts (LinkedIn, Facebook, Instagram, job blogs) that show an HR email.
+    run_index rotates through role × city."""
     s = cfg.get("search") or {}
     roles = [r for r in (s.get("roles") or []) if r][:16] or ["Mechanical Engineer", "Graduate Engineer Trainee"]
     combos = [(r, c) for c in CITIES for r in roles]
     jobs, seen = [], set()
     for k in range(per_run):
-        role, (city, city_q) = combos[(run_index * per_run + k) % len(combos)]
-        q = (f'site:linkedin.com/posts ("hiring" OR "vacancy" OR "opening" OR "urgent requirement") "{role}" '
-             f'(fresher OR freshers OR trainee OR "0-1 year" OR "0-2 years") ({city_q}) '
-             f'("share your cv" OR "send your resume" OR "send your cv" OR "mail your" OR "drop your cv" OR "email")')
-        for row in search(q):
-            if "linkedin.com" not in (row.get("link") or ""):
-                continue
+        role, (city, places) = combos[(run_index * per_run + k) % len(combos)]
+        place = places[(run_index // len(combos)) % len(places)]
+        for row in search(f"we are hiring {role} {place} interested candidates share cv at"):
             text = f"{row.get('title', '')}\n{row.get('snippet', '')}"
             found = [e for e in emails(text) if e not in seen]
-            if not found:
+            if not found or not _about(role, text) or not _HIRING.search(text):
                 continue
             seen.update(found)
-            j = Job(title=f"{role} · LinkedIn hiring post", company=_company(found[0], text),
-                    location=city if city != "India" else "India", url=row.get("link", ""), source="LinkedIn post",
-                    origin="serper", description=f"{row.get('snippet', '')}\n\n{row.get('title', '')}\n\nPosted: {row.get('date', 'recently')}",
-                    emails=found[:3])
+            link = row.get("link", "")
+            j = Job(title=f"{role} · hiring post", company=_company(found[0], text), location=city, url=link,
+                    source="LinkedIn post" if "linkedin.com" in link else "Hiring post", origin="serper",
+                    description=f"{row.get('snippet', '')}\n\n{row.get('title', '')}\n\nPosted: {row.get('date', 'recently')}", emails=found[:3])
             j.country = "India"
             jobs.append(j)
-        log.info("LinkedIn hiring posts: \"%s\" in %s → %d with an email", role, city, len(jobs))
+        log.info("Hiring posts: \"%s\" in %s → %d with an email", role, place, len(jobs))
     return jobs
 
 
