@@ -164,9 +164,8 @@ export function SettingsForm({ initial, status, suggest }: {
                   onChange={(v) => setPart("jsearch", { daily: v })} />
                 <Num label="LinkedIn · Indeed searches a day" hint="Free; more = longer scans" value={cfg.jobspy?.daily ?? DEFAULT_BUDGET.jobspy} min={8} max={120}
                   onChange={(v) => setPart("jobspy", { daily: v })} />
-                <Num label="Naukri searches a day" hint={`~$${((cfg.naukri?.daily ?? 6) * (cfg.naukri?.max_jobs ?? 25) * 30 * 0.0008).toFixed(2)} of $5 Apify credit a month`}
+                <Num label="Naukri searches a day" hint="The $5 monthly Apify credit is spread evenly over them"
                   value={cfg.naukri?.daily ?? DEFAULT_BUDGET.naukri} min={1} max={20} onChange={(v) => setPart("naukri", { daily: v })} />
-                <Num label="Naukri jobs per search" value={cfg.naukri?.max_jobs ?? 25} min={5} max={100} onChange={(v) => setPart("naukri", { max_jobs: v })} />
                 <Num label="Adzuna searches per scan" hint="8 scans a day; free limit 250 calls a day" value={cfg.adzuna?.daily ?? DEFAULT_BUDGET.adzuna} min={1} max={25}
                   onChange={(v) => setPart("adzuna", { daily: v })} />
                 <label className="block text-sm text-muted">Your experience on Naukri (years)
@@ -188,7 +187,7 @@ export function SettingsForm({ initial, status, suggest }: {
           </PanelTitle>
           <p className="-mt-2 text-sm text-muted">
             Searches every hour instead of every 3 hours, {SCALE_BUDGET.jobspy} LinkedIn / Indeed / Naukri searches a day and Adzuna&apos;s full free limit.
-            Aims for 25,000–30,000 postings a day at no cost.
+            Every role is also searched once a day across India. Aims for 50,000 or more postings a day at no cost.
           </p>
           {scale && (
             <div className="mt-4 space-y-3 text-sm">
@@ -263,9 +262,9 @@ export function SettingsForm({ initial, status, suggest }: {
               <label className="block">
                 <span className="text-sm text-muted">
                   At most {ap.daily_cap ?? 5} application{(ap.daily_cap ?? 5) === 1 ? "" : "s"} a day
-                  {(ap.daily_cap ?? 5) > 60 && <span className="text-faint"> · starts at 60 and grows by 20 a day, so Gmail doesn&apos;t take it for spam</span>}
+                  {(ap.daily_cap ?? 5) > 100 && <span className="text-faint"> · starts at 100 and grows by 50 a day, so Gmail doesn&apos;t take it for spam</span>}
                 </span>
-                <input type="range" min={1} max={100} value={ap.daily_cap ?? 5} className="mt-2 w-full"
+                <input type="range" min={1} max={200} value={ap.daily_cap ?? 5} className="mt-2 w-full"
                   onChange={(e) => setAp({ daily_cap: Number(e.target.value) })} />
               </label>
               <label className="block">

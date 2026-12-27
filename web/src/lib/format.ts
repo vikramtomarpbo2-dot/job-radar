@@ -62,3 +62,12 @@ export function gmailComposeUrl(to: string, subject: string, body: string): stri
   const p = new URLSearchParams({ view: "cm", fs: "1", to, su: subject, body });
   return `https://mail.google.com/mail/?${p.toString()}`;
 }
+
+const MOBILE = /^(?:91[6-9]\d{9}|968[79]\d{7}|9715\d{8}|9665\d{8}|974[3567]\d{7}|965[569]\d{7}|973[36]\d{7})$/;
+
+/** A WhatsApp chat with a mobile number and a message ready; null for a landline (same rule as mobile() in radar/process.py). */
+export function whatsappUrl(phone: string, text: string): string | null {
+  const n = phone.replace(/\D/g, "").replace(/^0+/, "");
+  const full = MOBILE.test(n) ? n : /^[6-9]\d{9}$/.test(n) ? `91${n}` : "";
+  return full ? `https://wa.me/${full}?text=${encodeURIComponent(text)}` : null;
+}

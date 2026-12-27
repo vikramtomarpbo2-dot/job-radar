@@ -44,8 +44,8 @@ NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|a
 MANGLED = re.compile(r"^[._-]|[._-]@|\.\.|^([^@]+)-\1@")  # also "name-name@", a doubled scrape
 MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
-FIRST_DAY, MORE_A_DAY = 60, 20  # see ramp()
-DRAFTS_PER_SCAN = 12  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
+FIRST_DAY, MORE_A_DAY = 100, 50  # see ramp()
+DRAFTS_PER_SCAN = 20  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
 OPEN_SHARE = 0.3  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
 MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
 
@@ -208,7 +208,7 @@ def pending(cfg, now, limit=60):
     order = f"&ai_score=gte.{min(fields.MIN_OWN, fields.MIN_OPEN) if mine else min_score}&order=ai_score.desc"
     rows = db.rows(f"jobs?select={JOB_COLS}&status=in.(new,saved)&nationality_restricted=eq.false&emails=neq.{{}}"
                    f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}{order}"
-                   f"&limit={limit * 10 if mine else limit}")
+                   f"&limit={1000 if mine else limit}")
     if not rows:
         return []
     done = {r["job_id"] for r in db.rows(f"outbox?select=job_id&job_id=in.({','.join(r['id'] for r in rows)})")}
@@ -231,7 +231,7 @@ EVENTS: dict = {"drafted": [], "sent": [], "failed": [], "followed": []}  # this
 
 
 def ramp(recent, now) -> int:
-    """How many automatic applications today at most, whatever the daily cap: 60 to start with, then 20 more than your best
+    """How many automatic applications today at most, whatever the daily cap: 100 to start with, then 50 more than your best
     of the last five days. A mailbox that suddenly sends far more than usual is taken for spam."""
     today, days = (now + dt.timedelta(hours=4)).date(), {}
     for r in recent:
@@ -378,7 +378,7 @@ def prepare_requested(profile, now, cfg=None) -> int:
 
 
 FOLLOW_UP_AFTER = 6   # days after sending with no reply
-FOLLOW_UP_MAX = 5     # per run: about 45 a day, so new applications get most of what the mailbox may send
+FOLLOW_UP_MAX = 10    # per run: about 90 a day; with 200 applications and the replies that is 320 of the 500 a free mailbox may send
 
 
 def send_followups(now, profile) -> int:

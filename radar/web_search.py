@@ -1,7 +1,8 @@
 """Google search through Serper.dev (SERPER_API_KEY; 2,500 free searches, then about $1 per 1,000) for what job boards miss:
 
-- Public hiring posts by HRs ("we are hiring, share your CV at hr@..."). Only posts that name the role and show an email are
-  kept, so they can go straight into auto-apply. One search per scan, Delhi NCR twice as often.
+- Public hiring posts by HRs ("we are hiring, share your CV at hr@...", "WhatsApp your CV to 98..."). Only posts that name the
+  role and show an email or a mobile number are kept, for auto-apply and the WhatsApp list of HR numbers. Two searches a
+  scan by day, Delhi NCR twice as often.
 - Fresher programmes and government/PSU notices (GET, management trainee, PSU recruitment). Two searches a day,
   sent as one WhatsApp list; links already sent are remembered in web_seen.
 """
@@ -13,7 +14,7 @@ import requests
 
 from . import db, usage
 from .models import Job
-from .process import FREE_MAIL, emails
+from .process import FREE_MAIL, emails, mobile, phones
 
 log = logging.getLogger("radar")
 API = "https://google.serper.dev/search"
@@ -92,9 +93,12 @@ def _about(role: str, text: str) -> bool:
     return all(re.search(r"\b" + re.escape(w[:7]), t) for w in re.findall(r"[a-z]{3,}", role.lower()))
 
 
-def hiring_posts(cfg: dict, run_index: int, per_run: int = 1) -> list:
-    """Jobs from public hiring posts (LinkedIn, Facebook, Instagram, job blogs) that show an HR email.
-    run_index rotates through role × city."""
+ASK = ("we are hiring {role} {place} interested candidates share cv at", "hiring {role} {place} whatsapp your cv hr contact number")
+
+
+def hiring_posts(cfg: dict, run_index: int, per_run: int = 2) -> list:
+    """Jobs from public hiring posts (LinkedIn, Facebook, Instagram, job blogs) that show an HR email or mobile number.
+    run_index rotates through role × city; every second search asks for posts with a WhatsApp number."""
     s = cfg.get("search") or {}
     roles = [r for r in (s.get("roles") or []) if r][:16] or ["Mechanical Engineer", "Graduate Engineer Trainee"]
     combos = [(r, c) for c in CITIES for r in roles]
@@ -102,19 +106,20 @@ def hiring_posts(cfg: dict, run_index: int, per_run: int = 1) -> list:
     for k in range(per_run):
         role, (city, places) = combos[(run_index * per_run + k) % len(combos)]
         place = places[(run_index // len(combos)) % len(places)]
-        for row in search(f"we are hiring {role} {place} interested candidates share cv at"):
+        for row in search(ASK[k % len(ASK)].format(role=role, place=place)):
             text = f"{row.get('title', '')}\n{row.get('snippet', '')}"
             found = [e for e in emails(text) if e not in seen]
-            if not found or not _about(role, text) or not _HIRING.search(text):
+            calls = [n for n in map(mobile, phones(text)) if n and n not in seen]
+            if not (found or calls) or not _about(role, text) or not _HIRING.search(text):
                 continue
-            seen.update(found)
+            seen.update(found + calls)
             link = row.get("link", "")
-            j = Job(title=f"{role} · hiring post", company=_company(found[0], text), location=city, url=link,
+            j = Job(title=f"{role} · hiring post", company=_company(found[0] if found else "", text), location=city, url=link,
                     source="LinkedIn post" if "linkedin.com" in link else "Hiring post", origin="serper",
                     description=f"{row.get('snippet', '')}\n\n{row.get('title', '')}\n\nPosted: {row.get('date', 'recently')}", emails=found[:3])
             j.country = "India"
             jobs.append(j)
-        log.info("Hiring posts: \"%s\" in %s → %d with an email", role, place, len(jobs))
+        log.info("Hiring posts: \"%s\" in %s → %d with an email or a number", role, place, len(jobs))
     return jobs
 
 

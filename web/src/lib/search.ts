@@ -15,7 +15,8 @@ export const LOCATION_GROUPS: { country: string; cities: string[] }[] = [
   { country: "Bahrain", cities: ["Manama"] },
   { country: "India", cities: ["New Delhi", "Delhi NCR", "Gurugram", "Noida", "Greater Noida", "Faridabad", "Ghaziabad", "Mumbai",
     "Navi Mumbai", "Thane", "Pune", "Bengaluru", "Hyderabad", "Chennai", "Ahmedabad", "Kolkata", "Jaipur", "Indore", "Vadodara",
-    "Chandigarh", "Coimbatore", "Lucknow", "Nagpur", "Aurangabad", "Nashik"] },
+    "Chandigarh", "Coimbatore", "Lucknow", "Nagpur", "Aurangabad", "Nashik", "Surat", "Rajkot", "Bhopal", "Jamshedpur", "Raipur",
+    "Bhubaneswar", "Visakhapatnam", "Bhiwadi", "Haridwar", "Rudrapur", "Ludhiana", "Kanpur", "Kochi", "Goa"] },
 ];
 
 export const ROLE_SUGGESTIONS = ["Operational Excellence Specialist", "Continuous Improvement Engineer", "Lean Six Sigma Engineer",
@@ -25,8 +26,8 @@ export const ROLE_SUGGESTIONS = ["Operational Excellence Specialist", "Continuou
 export const SKILL_SUGGESTIONS = ["Lean Six Sigma", "Six Sigma Green Belt", "Continuous Improvement", "Process Improvement", "Kaizen",
   "5S", "TPM", "Value Stream Mapping", "Root Cause Analysis", "Minitab", "Power BI", "SAP", "Data Analysis", "Project Management"];
 
-export const DEFAULT_BUDGET = { jsearch: 6, naukri: 6, jobspy: 48, adzuna: 6 } as const;
-export const SCALE_BUDGET = { jobspy: 320, adzuna: 10 } as const;
+export const DEFAULT_BUDGET = { jsearch: 6, naukri: 12, jobspy: 48, adzuna: 6 } as const;
+export const SCALE_BUDGET = { jobspy: 640, adzuna: 10 } as const; // besides one search a day across India for every term
 export const SOURCES = [
   { k: "jsearch", l: "Google Jobs", d: "LinkedIn, Indeed, Bayt and company sites via Google" },
   { k: "linkedin", l: "LinkedIn", d: "Public job search" },
@@ -81,7 +82,9 @@ export function coverage(s: UniversalSearch, cfg: SearchConfig, scale = false) {
     const perDay = repeat ? budget * runs : Math.min(searches, budget * runs);
     return { searches, perDay, days: searches ? Math.ceil(searches / Math.max(1, Math.min(searches, budget * runs))) : 0 };
   };
+  const wide = scale && india.some((l) => !l.city) ? n : 0; // every term once a day across India, several hundred results deep
   const jobspy = row(all, b("jobspy"), 1, scale);
+  jobspy.perDay += wide;
   const res = {
     jsearch: row(all, b("jsearch")),
     jobspy,
@@ -92,13 +95,13 @@ export function coverage(s: UniversalSearch, cfg: SearchConfig, scale = false) {
   const sites = cfg.jobspy?.sites ?? ["indeed", "linkedin"];
   const w = s.locations.reduce((a, l) => a + (l.weight ?? 1), 0) || 1;
   const indiaShare = india.reduce((a, l) => a + (l.weight ?? 1), 0) / w;
-  const per = Math.min(cfg.jobspy?.results_per_search ?? (scale ? 50 : 40), 50) * 0.6;
+  const per = Math.min(cfg.jobspy?.results_per_search ?? (scale ? 50 : 40), 50) * 0.45;
   const indiaSites = sites.filter((x) => x !== "bayt").length;
   const gulfSites = sites.filter((x) => x !== "naukri").length;
   const jobspyOn = cfg.jobspy?.enabled !== false;
   const est = Math.round(
-    (jobspyOn ? jobspy.perDay * (indiaShare * indiaSites + (1 - indiaShare) * gulfSites) * per : 0)
-    + (cfg.adzuna?.enabled !== false ? res.adzuna.perDay * 30 : 0)
+    (jobspyOn ? (jobspy.perDay - wide) * (indiaShare * indiaSites + (1 - indiaShare) * gulfSites) * per + wide * 350 : 0)
+    + (cfg.adzuna?.enabled !== false ? res.adzuna.perDay * 6 : 0)
     + (cfg.naukri?.enabled !== false ? res.naukri.perDay * (cfg.naukri?.max_jobs ?? 25) : 0)
     + (cfg.jsearch?.enabled !== false ? res.jsearch.perDay * 10 : 0) + 200);
   return { ...res, estimate: est };

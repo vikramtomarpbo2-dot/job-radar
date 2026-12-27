@@ -312,11 +312,17 @@ def who(profile: dict) -> str:
     return f"{job}." if job else f"I have {' and '.join(have)}." if have else ""
 
 
+def joining(job, profile: dict, s: dict) -> str:
+    """' can join within 15 days', or '' when you haven't saved a notice period."""
+    notice = next((v for _, label, v in availability.facts(profile, {"country": getattr(job, "country", "") or "India"}, s) if label == "Notice period"), "")
+    return " can join immediately" if notice.startswith("Can") else f" can join within {notice}" if notice else ""
+
+
 def closing(job, profile: dict, s: dict) -> str:
     """Where you are, how soon you can start and how to interview you: from your saved details, never from the AI."""
     country = getattr(job, "country", "") or "India"
-    notice = next((v for _, label, v in availability.facts(profile, {"country": country}, s) if label == "Notice period"), "")
-    join = " and can join immediately" if notice.startswith("Can") else f" and can join within {notice}" if notice else ""
+    join = joining(job, profile, s)
+    join = f" and{join}" if join else ""
     if not availability.away(country, s):
         return f"I am based in {re.sub(r' *[(].*?[)]', '', profile.get('location') or s['based_in'])}{join}. My CV is attached."
     import datetime as dt
