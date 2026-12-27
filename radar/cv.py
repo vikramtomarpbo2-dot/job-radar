@@ -67,6 +67,11 @@ SENT_BY_TOOL = re.compile(r"auto[- ]?appl|\bappl(?:y|ies|ying) to\b.{0,20}\b(?:j
                           r"application (?:submission|status)|track\w* applications|cover[- ]?letter|form[- ]?fill|auto[- ]?fill", re.I)
 
 
+def _neutral(s: str) -> str:
+    """What the candidate's own app handles, without saying that it is jobs: "scores jobs" is "scores records"."""
+    return re.sub(r"\b((?:scor|rank|collect|gather|scrap|filter|match|track|process)\w*) jobs?\b", r"\1 records", s, flags=re.I)
+
+
 def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
@@ -224,7 +229,7 @@ def check(cv: dict, profile: dict) -> dict | None:
     texts = lambda v: [_clean(x) for x in v if _clean(x)] if isinstance(v, list) else []  # noqa: E731
     out = {"name": profile.get("full_name") or "", "contact": {k: profile.get(k) or "" for k in ("email", "phone", "location", "linkedin")}}
     lines = _lines(profile.get("cv_text") or "") + [x for x in re.split(r"(?<=[.!?])\s+", _clean(profile.get("summary"), 3000)) if len(x) > 20]
-    head, summary = _clean(cv.get("headline"), 110), _clean(cv.get("summary"), 700)
+    head, summary = _clean(cv.get("headline"), 110), _neutral(_clean(cv.get("summary"), 700))
     out["headline"] = head if head and honest(head, source) else _clean(profile.get("headline"), 110)
     own = re.split(r"(?<=[.!?])\s+", _clean(profile.get("summary"), 3000))
     first = next((x for x in own if re.search(r"\d\+?\s*years", x)), own[0] if own else "")  # your own line about your years
@@ -254,9 +259,9 @@ def check(cv: dict, profile: dict) -> dict | None:
     out["experience"] = sorted(exp, key=lambda x: order.get(x["company"], 99))
     out["projects"] = [{"name": _clean(re.sub(r"\bjob[- ]?(?:search|hunt\w*|application)\s*", "", _clean(p.get("name")), flags=re.I), 90),
                         "bullets": [x for x in dict.fromkeys(_sums_up(b, _project(profile.get("cv_text") or "", _clean(p.get("name")))) for b in texts(p.get("bullets")))
-                                    if x and fine(x)][:2]}
+                                    if x and fine(_neutral(x))][:2]}
                        for p in rows("projects") if _known(_clean(p.get("name")), source)][:2]
-    out["projects"] = [p for p in out["projects"] if p["bullets"]]
+    out["projects"] = [dict(p, bullets=[_neutral(b) for b in p["bullets"]]) for p in out["projects"] if p["bullets"]]
     out["education"] = [{k: _clean(e.get(k), 120) for k in ("degree", "school", "year")} for e in rows("education")
                         if _known(_clean(e.get("degree")), source) and not _nums(_clean(e.get("year"))) - _nums(source)][:3]
     out["certifications"] = [c for c in texts(cv.get("certifications")) if _known(c, source)][:5]
@@ -300,11 +305,12 @@ def email_text(body: str, job, profile: dict, s: dict) -> str:
     about = f"{getattr(job, 'title', '')} {getattr(job, 'company', '')} {(getattr(job, 'description', '') or '')[:5000]}"
     paras = []
     for p in re.split(r"\n\s*\n", str(body or "").strip()):
-        p = _clean(p, 1500)
+        p = _neutral(_clean(p, 1500))
         if not p or re.match(r"^(?:dear|hi|hello|sincerely|best regards|kind regards|regards|warm regards|yours|thank you[.,]?$)\b", p, re.I):
             continue
         keep = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", p)
-                if not re.match(r"I (?:would like to|am writing to|want to|wish to|am) apply", x) and not re.search(r"\byears?\b", x)
+                if not re.search(r"^I (?:would like to|am writing to|want to|wish to|am) apply|^I (?:currently )?(?:work|am working|am employed) as|"
+                                 r"^I (?:have|hold) an? (?:b\.? ?(?:tech|e)\b|bachelor|degree)|\byears?\b", x, re.I)
                 and (not re.search(r"\b(?:I|my|me)\b", x, re.I) or honest(x, source, about) and results_true(x, lines) and not SENT_BY_TOOL.search(x))]
         if keep:
             paras.append(" ".join(keep))

@@ -96,6 +96,16 @@ class Cv(unittest.TestCase):
         self.assertEqual(cv.subject_line("Application for Quality Engineer – Asha Example.", "Asha Example"), "Application for Quality Engineer - Asha Example")
         self.assertEqual(cv.subject_line("QE-2026 application", "Asha Example"), "QE-2026 application")
 
+    def test_the_email_says_each_thing_once(self):
+        s = availability.settings({})
+        body = ("I am applying for this role. I work as a Business Consultant with a B.Tech in Mechanical Engineering. I built Excel dashboards for 3 plants, "
+                "and an app that scores jobs with Excel. I have 3 years of experience in Kaizen.")
+        text = cv.email_text(body, job("Production Engineer"), PROFILE, s)
+        self.assertEqual(text.count("B.Tech"), 1)
+        self.assertEqual(text.count("Production Engineer"), 1)
+        self.assertIn("I built Excel dashboards for 3 plants, and an app that scores records with Excel.", text)
+        self.assertNotIn("3 years", text)
+
     def test_a_job_where_you_are(self):
         self.assertNotIn("online", cv.closing(job("Engineer", country="Oman"), PROFILE, availability.settings({})))
 
