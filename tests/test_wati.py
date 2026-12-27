@@ -70,6 +70,14 @@ class Slots(Base):
             self.assertIsNone(wati.due_slot(dt.datetime(2026, 12, 28, 10, 30)))  # 2:30 PM: too late for the 11 AM one
             self.assertEqual(wati.window_start(dt.datetime(2026, 12, 28, 4)), dt.datetime(2026, 12, 27, 7))  # the first one reaches back to last night
 
+    def test_your_first_choice_roles_and_india_on_top(self):
+        def row(title, score, country="India"):
+            return {"id": title, "title": title, "company": "Fabrikam", "location": "Pune", "country": country, "ai_score": score, "url": "https://jobs.test/1"}
+        found = [row("Production Engineer", 95), row("Sales Executive", 94), row("Business Consultant", 92, "United Arab Emirates"), row("Business Analyst", 88)]
+        with mock.patch.object(db, "rows", lambda q: found if q.startswith("jobs") else []), mock.patch.object(db, "count", lambda q: 4):
+            wati.summary(dt.datetime(2026, 12, 28, 6), "https://app.test")
+        self.assertEqual(wati.LAST_REFS, ["Business Analyst", "Production Engineer", "Business Consultant"])
+
     def test_the_morning_summary_counts_every_application(self):
         eight = [{"title": "Business Analyst", "company": f"Company {i}", "status": "applied"} for i in range(8)]
         with mock.patch.object(db, "rows", lambda q: eight if "applied_at=gte" in q and "limit=8" in q else []), \

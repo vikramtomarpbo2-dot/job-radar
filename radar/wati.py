@@ -38,10 +38,11 @@ import os
 import random
 import re
 import time
+from types import SimpleNamespace
 
 import requests
 
-from . import db
+from . import db, fields
 
 log = logging.getLogger("radar")
 SOURCE = "wati"
@@ -197,7 +198,10 @@ def summary(slot_utc: dt.datetime, app_url: str = "") -> str | None:
     rng = f"found_at=gte.{db.iso(since)}&found_at=lt.{db.iso(until)}&status=neq.hidden"
     total = db.count(rng)
     strong = db.count(rng + "&ai_score=gte.80")
-    top = db.rows(f"jobs?select=id,title,company,location,ai_score,url&{rng}&order=ai_score.desc.nullslast&limit={10 if provider() == 'waha' else 5}")
+    top = db.rows(f"jobs?select=id,title,company,location,country,ai_score,url&{rng}&order=ai_score.desc.nullslast&limit=80")
+    top = [r for r in top if not fields.unwanted(r.get("title")) and not fields.needs_other(r.get("title"))]
+    top.sort(key=lambda r: fields.priority(SimpleNamespace(**r)), reverse=True)  # the roles to go for first, and India, on top
+    top = top[:10 if provider() == "waha" else 5]
     try:
         replies = len(db.rows(f"outbox?select=job_id&replied_at=gte.{db.iso(since)}&limit=100"))
     except RuntimeError:
