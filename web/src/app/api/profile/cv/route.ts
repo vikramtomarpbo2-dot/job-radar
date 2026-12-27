@@ -45,7 +45,7 @@ export async function POST(req: Request) {
  "linkedin": "<url or empty>", "summary": "<3-4 sentence professional summary in third person>",
  "skills": [<up to 20 concrete skills, tools and methods>], "experience_years": <total professional years as a number>,
  "cv_text": "<the full CV as clean plain text>"}` },
-    ], 0.1);
+    ], 0.1, 105);
   } catch (e) {
     const { data: saved } = await supabase.from("profile").select("*").eq("id", 1).single();
     return NextResponse.json({ profile: saved, error: `CV saved, but AI couldn't read it: ${e instanceof Error ? e.message : "unknown error"}` }, { status: 502 });

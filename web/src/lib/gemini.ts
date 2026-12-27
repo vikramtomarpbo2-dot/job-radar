@@ -1,80 +1,122 @@
 import "server-only";
 import type { Profile } from "./types";
 
-const BASE = "https://generativelanguage.googleapis.com/v1beta";
-const PREFERRED = [process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest"].filter(Boolean) as string[];
-let discovered: string | null = null; // newest Flash model this key can use, found on first failure
+/** The AI behind Sky, application kits, interview practice and scores on the website. Every free model has a quota of its own,
+ *  and the hourly scanner (radar/ai.py) uses the same ones. So when a model is used up or busy, the next one answers: Gemini's
+ *  full Flash models, then Flash-Lite (by far the largest quota), then the open-source models on Groq (GROQ_API_KEY). */
+const GEMINI = "https://generativelanguage.googleapis.com/v1beta";
+const GROQ = "https://api.groq.com/openai/v1";
+const GEMINI_USUAL = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-flash-lite-latest"];
+const GROQ_USUAL = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+const HOUR = 3600e3;
 
 export class AiError extends Error {}
 
 export function aiConfigured() {
-  return Boolean(process.env.GEMINI_API_KEY);
+  return Boolean(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY);
 }
 
 type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
+type Try = { service: "Google" | "Groq"; model: string; send: (signal: AbortSignal) => Promise<Response>; read: (data: unknown) => string };
 
-/** Asks Google which models this key can call and picks the newest stable Flash model. */
-async function discoverModel(key: string): Promise<string | null> {
+const resting = new Map<string, number>(); // model -> when to ask it again
+const listed = new Map<string, { until: number; names: string[] }>();
+
+/** The models a key can use, asked again every six hours; [] when the service doesn't say. */
+async function models(service: string, url: string, headers: HeadersInit, names: (data: never) => string[]): Promise<string[]> {
+  const known = listed.get(service);
+  if (known && known.until > Date.now()) return known.names;
   try {
-    const res = await fetch(`${BASE}/models?pageSize=200`, { headers: { "x-goog-api-key": key }, cache: "no-store" });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const names: string[] = (data.models ?? [])
-      .filter((m: { supportedGenerationMethods?: string[] }) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
-      .map((m: { name: string }) => m.name.replace(/^models\//, ""))
-      .filter((n: string) => /flash/.test(n) && !/(lite|tts|image|live|audio|embedding|thinking|robotics|native|computer)/.test(n));
-    const rank = (n: string) => parseFloat(n.match(/(\d+(?:\.\d+)?)/)?.[1] ?? "0") - (/preview|exp/.test(n) ? 0.05 : 0);
-    names.sort((a, b) => rank(b) - rank(a));
-    return names[0] ?? null;
+    const res = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return [];
+    const found = names((await res.json()) as never);
+    listed.set(service, { until: Date.now() + 6 * HOUR, names: found });
+    return found;
   } catch {
-    return null;
+    return [];
   }
 }
 
-async function call(model: string, key: string, parts: Part[], temperature: number) {
-  return fetch(`${BASE}/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", temperature } }),
-    cache: "no-store",
-  });
-}
+const version = (n: string) => parseFloat(n.match(/(\d+(?:\.\d+)?)/)?.[1] ?? "0.5") + (/preview|exp/.test(n) ? 0 : 100); // stable first, then newest
+const size = (n: string) => parseInt(n.match(/(\d+)b\b/)?.[1] ?? "0", 10);
 
-/** Calls Gemini and parses a JSON answer, falling back to the newest model the key supports. */
-export async function generateJson<T>(parts: Part[], temperature = 0.4): Promise<T> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new AiError("Add GEMINI_API_KEY to the app’s environment variables (Amplify), then redeploy.");
-  const tried = new Set<string>();
-  let queue = discovered ? [discovered] : [...PREFERRED];
-  let last = "";
-  for (let round = 0; round < 2; round++) {
-    for (const model of queue) {
-      if (tried.has(model)) continue;
-      tried.add(model);
-      const res = await call(model, key, parts, temperature);
-      if (res.ok) {
-        discovered = model;
-        const data = await res.json();
-        const text: string = (data?.candidates?.[0]?.content?.parts ?? [])
-          .filter((p: { thought?: boolean }) => !p.thought)
-          .map((p: { text?: string }) => p.text ?? "")
-          .join("");
-        try {
-          return JSON.parse(text.replace(/^```(?:json)?|```$/g, "").trim()) as T;
-        } catch {
-          throw new AiError("The AI returned an unreadable answer. Try again.");
-        }
-      }
-      const body = await res.text();
-      if (res.status === 429) throw new AiError("AI rate limit reached. Wait a minute and try again.");
-      if (res.status === 400 && /api key/i.test(body)) throw new AiError("Google rejected the Gemini API key. Check GEMINI_API_KEY in the app’s environment variables.");
-      last = `${res.status} ${body.replace(/\s+/g, " ").slice(0, 300)}`;
+/** Every model that may answer, best first. */
+async function* tries(parts: Part[], temperature: number): AsyncGenerator<Try> {
+  const google = process.env.GEMINI_API_KEY, groq = process.env.GROQ_API_KEY;
+  if (google) {
+    const auth = { "x-goog-api-key": google };
+    const names = await models("gemini", `${GEMINI}/models?pageSize=200`, auth, (d: { models?: { name: string; supportedGenerationMethods?: string[] }[] }) =>
+      (d.models ?? []).filter((m) => m.supportedGenerationMethods?.includes("generateContent")).map((m) => m.name.replace(/^models\//, "")));
+    const flash = names.filter((n) => /flash/.test(n) && !/tts|image|live|audio|embedding|thinking|robotics|native|computer/.test(n)).sort((a, b) => version(b) - version(a));
+    const best = [...flash.filter((n) => !/lite/.test(n)).slice(0, 3), ...flash.filter((n) => /lite/.test(n)).slice(0, 3)];
+    for (const model of new Set([process.env.GEMINI_MODEL ?? "", ...(best.length ? best : GEMINI_USUAL)])) {
+      if (model) yield {
+        service: "Google", model,
+        send: (signal) => fetch(`${GEMINI}/models/${model}:generateContent`, {
+          method: "POST", headers: { "Content-Type": "application/json", ...auth }, cache: "no-store", signal,
+          body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", temperature } }),
+        }),
+        read: (d) => ((d as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] }).candidates?.[0]?.content?.parts ?? [])
+          .filter((p) => !p.thought).map((p) => p.text ?? "").join(""),
+      };
     }
-    const found = await discoverModel(key);
-    if (!found || tried.has(found)) break;
-    queue = [found];
   }
-  throw new AiError(`AI request failed (${last}).`);
+  if (groq && parts.every((p) => "text" in p)) { // Groq's models don't read PDFs
+    const auth = { Authorization: `Bearer ${groq}` };
+    const names = await models("groq", `${GROQ}/models`, auth, (d: { data?: { id: string; active?: boolean }[] }) =>
+      (d.data ?? []).filter((m) => m.active !== false && /oss|llama|qwen|kimi|deepseek/.test(m.id) && !/guard|safeguard|vision|whisper|tts/.test(m.id)).map((m) => m.id));
+    const content = `${parts.map((p) => ("text" in p ? p.text : "")).join("\n")}\n\nAnswer with JSON only. If the answer is a list, return it as {"items": [...]}.`;
+    const best = names.sort((a, b) => size(b) - size(a)).slice(0, 4);
+    for (const model of best.length ? best : GROQ_USUAL) {
+      yield {
+        service: "Groq", model,
+        send: (signal) => fetch(`${GROQ}/chat/completions`, {
+          method: "POST", headers: { "Content-Type": "application/json", ...auth }, cache: "no-store", signal,
+          body: JSON.stringify({ model, messages: [{ role: "user", content }], temperature, max_tokens: 3000, response_format: { type: "json_object" }, // 8,000 tokens a minute with the question
+            ...(/gpt-oss/.test(model) ? { reasoning_effort: "low" } : {}) }),
+        }),
+        read: (d) => (d as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? "",
+      };
+    }
+  }
+}
+
+/** The AI's answer as JSON, from the first model that gives one within the time (the route's maxDuration, less a little). */
+export async function generateJson<T>(parts: Part[], temperature = 0.4, seconds = 50): Promise<T> {
+  if (!aiConfigured()) throw new AiError("Add GEMINI_API_KEY to the app’s environment variables (Amplify), then redeploy.");
+  const end = Date.now() + seconds * 1000;
+  const refused = new Set<string>(); // services that turned the key down
+  let last = "", full = false;
+  for await (const t of tries(parts, temperature)) {
+    if (refused.has(t.service)) continue;
+    if ((resting.get(t.model) ?? 0) > Date.now()) { full = true; continue; }
+    const left = end - Date.now();
+    if (left < 4000) break;
+    let res: Response;
+    try {
+      res = await t.send(AbortSignal.timeout(Math.round(Math.min(left, Math.max(20_000, left * 0.6))))); // a slow one leaves time for another
+      if (res.ok) {
+        const answer = JSON.parse(t.read(await res.json()).replace(/^\s*```(?:json)?|```\s*$/g, "").trim());
+        const list = t.service === "Groq" && answer && Object.keys(answer).length === 1 && Array.isArray(answer.items);
+        return (list ? answer.items : answer) as T;
+      }
+    } catch (e) {
+      last = `${t.model}: ${e instanceof SyntaxError ? "an unreadable answer" : "no answer in time"}`;
+      console.warn(`AI: ${last}`);
+      continue;
+    }
+    const body = await res.text().catch(() => "");
+    last = `${t.model} ${res.status}: ${body.replace(/\s+/g, " ").slice(0, 200)}`;
+    console.warn(`AI: ${last}`);
+    if (res.status === 429) {
+      full = true;
+      resting.set(t.model, Date.now() + (/per_?\s?day|\((?:TPD|RPD)\)/i.test(body) ? HOUR : 60e3)); // used up for today, or only for this minute
+    } else if (res.status === 401 || res.status === 403 || (res.status === 400 && /api.?key/i.test(body))) refused.add(t.service);
+    else if (res.status === 404) resting.set(t.model, Date.now() + 6 * HOUR); // a model that no longer exists
+  }
+  if (full) throw new AiError("All the free AI models are busy or used up for now. Please try again in a few minutes.");
+  if (refused.size) throw new AiError(`${[...refused].join(" and ")} rejected the AI key. Check GEMINI_API_KEY and GROQ_API_KEY in the app’s environment variables.`);
+  throw new AiError(`AI request failed (${last || "no model answered in time"}).`);
 }
 
 export function profileText(p: Partial<Profile> | null): string {
