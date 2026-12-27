@@ -23,7 +23,8 @@ EMAIL_SPEC = '''"subject": "<max 12 words: 'Application for <job title> - <candi
  location, no years: those are added. Say what the candidate did, not how good it was: no 'proven', 'expertise', 'aligns with',
  'passionate', 'I am confident'>"'''
 CV_SPEC = '''"cv": {{"headline": "<max 10 words: fields of work and strengths that fit this job; not a job title the candidate hasn't held>",
-  "summary": "<1-2 sentences on what in the CV fits this job best; no years of experience, they are added>",
+  "summary": "<1-2 sentences on what in the CV fits this job best. They follow the candidate's own first line, so start with a skill or
+   a verb, not with a job title, and give no years of experience>",
   "skills": ["<10-14 skills, worded as in the CV, the ones this job wants first>"],
   "experience": [{{"company": "<exactly as in the CV>",
     "bullets": ["<CV lines of that job, the most relevant for this job first: 4-5 for the current job, 1-3 for older ones. Copy
