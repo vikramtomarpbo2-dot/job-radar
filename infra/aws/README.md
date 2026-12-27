@@ -19,10 +19,10 @@ Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with
 
 ## How many applications a day
 
-Settings → Auto-apply sets the most a day (up to 100). The scanner starts at 60 and adds 20 to the best of the last five days
-(`ramp()` in `radar/mailer.py`), writes 12 a scan and sends them in the recruiter's office hours, a third of those waiting each
-time. With follow-ups and replies that is about 160 mails on a full day; a free Gmail account stops at 500 in 24 hours. What
-usually limits the number is how many postings have a usable address, so every scan reads 40 more company websites for one.
+Settings → Auto-apply sets the most a day (up to 200). The scanner starts at 100 and adds 50 to the best of the last five days
+(`ramp()` in `radar/mailer.py`), writes 20 a scan and sends them in the recruiter's office hours, a third of those waiting each
+time. With follow-ups and replies that is about 320 mails on a full day; a free Gmail account stops at 500 in 24 hours. What
+usually limits the number is how many postings have a usable address, so every scan reads 80 more company websites for one.
 
 ## AI on Amazon Bedrock
 

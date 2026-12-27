@@ -40,7 +40,7 @@ const DEFS: Def[] = [
     note: "Reads companies' own contact and careers pages for a hiring address." },
   { key: "hunter", name: "Email finder", via: "Hunter.io", icon: <AtSign size={18} />, kind: "quota", unit: "searches" },
   { key: "serper", name: "LinkedIn HR posts & programmes", via: "Serper (Google search)", icon: <Search size={18} />, kind: "free", unit: "searches",
-    note: "About 15 searches a day: 2,500 free, then about $1 per 1,000. Add SERPER_API_KEY in GitHub secrets to turn it on." },
+    note: "About 130 searches a day, also for company websites: 2,500 free, then about $1 per 1,000. Add SERPER_API_KEY in GitHub secrets to turn it on." },
   { key: "gmail_send", name: "Application emails", via: "Your Gmail", icon: <Send size={18} />, kind: "daily", dailyLimit: 500, unit: "emails" },
   { key: "whatsapp", name: "WhatsApp alerts", via: "Your spare-phone bot · free", icon: <Mail size={18} />, kind: "free", unit: "messages",
     note: "Sent from your spare phone (Settings → WhatsApp phone bot). Free and unlimited." },

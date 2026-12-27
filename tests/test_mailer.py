@@ -72,12 +72,12 @@ class Volume(unittest.TestCase):
         at = (NOW - dt.timedelta(days=days_ago)).isoformat() + "+00:00"
         return [{"job_id": f"{days_ago}-{i}", "sent_at": at} for i in range(n)]
 
-    def test_grows_by_twenty_a_day(self):
-        self.assertEqual(mailer.ramp([], NOW), 60)
-        self.assertEqual(mailer.ramp(self.sent(12, 1) + self.sent(35, 3), NOW), 60)
-        self.assertEqual(mailer.ramp(self.sent(60, 1), NOW), 80)
-        self.assertEqual(mailer.ramp(self.sent(80, 2), NOW), 100)  # a day off doesn't start it over
-        self.assertEqual(mailer.ramp(self.sent(90, 9) + self.sent(70, 0), NOW), 60)  # too long ago, and today doesn't count
+    def test_grows_by_fifty_a_day(self):
+        self.assertEqual(mailer.ramp([], NOW), 100)
+        self.assertEqual(mailer.ramp(self.sent(12, 1) + self.sent(45, 3), NOW), 100)
+        self.assertEqual(mailer.ramp(self.sent(100, 1), NOW), 150)
+        self.assertEqual(mailer.ramp(self.sent(150, 2), NOW), 200)  # a day off doesn't start it over
+        self.assertEqual(mailer.ramp(self.sent(150, 9) + self.sent(120, 0), NOW), 100)  # too long ago, and today doesn't count
 
     def test_every_page_is_read(self):
         table = [{"i": i} for i in range(2300)]
@@ -157,16 +157,18 @@ class Contacts(unittest.TestCase):
             if path.startswith("jobs"):
                 return rows
             if path.startswith("contacts?select=company_key,email"):
-                return [{"company_key": contacts.norm("Known Co"), "email": "hr@known.co", "checked_at": "2026-12-20T00:00:00+00:00"}]
+                return [{"company_key": contacts.norm("Known Co"), "email": "hr@known.co", "phone": "917000054321", "checked_at": "2026-12-20T00:00:00+00:00"}]
             return []
         with mock.patch.object(db, "rows", get), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.append(r)), \
                 mock.patch.object(db, "patch", lambda p, d: filled.append((p, d))), mock.patch.object(contacts, "enabled", lambda: False), \
                 mock.patch.object(contacts.web_search, "enabled", lambda: False), mock.patch.object(notify, "add"), \
                 mock.patch.object(contacts.company_site, "find_many",
-                lambda names, search=None: {n: ("ownparts.co", {"email": "careers@ownparts.co", "name": None, "position": None, "confidence": 80}) for n in names}):
+                lambda names, search=None: {n: ("ownparts.co", {"email": "careers@ownparts.co", "name": None, "position": None, "confidence": 80}, "917000012345") for n in names}):
             lines = contacts.find(CFG, NOW)
         self.assertEqual([(s["company"], s["email"], s["source"]) for s in saved], [("Own Parts Pvt Ltd", "careers@ownparts.co", "website")])
-        self.assertEqual([d["emails"] for _, d in filled], [["hr@known.co"], ["careers@ownparts.co"]])
+        self.assertEqual(filled, [("jobs?id=in.(b)&emails=eq.{}", {"emails": ["hr@known.co"]}), ("jobs?id=in.(b)&phones=eq.{}", {"phones": ["+91 70000 54321"]}),
+                                  ("jobs?id=in.(a)&phones=eq.{}", {"phones": ["+91 70000 12345"]}), ("jobs?id=in.(a)&emails=eq.{}", {"emails": ["careers@ownparts.co"]})])
+        self.assertEqual(saved[0]["phone"], "917000012345")
         self.assertIn("careers@ownparts.co", lines[0])
 
 

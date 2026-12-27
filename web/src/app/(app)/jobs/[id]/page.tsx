@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, Building2, MapPin, CalendarDays, Banknote, Mail, Phone, ShieldAlert, TriangleAlert, UserRound, ChevronDown } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Building2, MapPin, CalendarDays, Banknote, Mail, MessageCircle, Phone, ShieldAlert, TriangleAlert, UserRound, ChevronDown } from "lucide-react";
 import { createClient } from "@/lib/db/server";
 import type { ApplyKit, Job, Outbox } from "@/lib/types";
 import { Panel, PanelTitle, ScoreOrb, Chip, btn } from "@/components/ui";
-import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo } from "@/lib/format";
+import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo, whatsappUrl } from "@/lib/format";
 import { aiConfigured } from "@/lib/gemini";
 import { companyKey } from "@/lib/autoapply";
 import { OPEN } from "@/lib/fields";
@@ -129,11 +129,16 @@ export default async function JobPage({ params, searchParams }: {
                   <CopyButton text={e} />
                 </li>
               ))}
-              {j.phones.map((p) => (
-                <li key={p} className="glass-flat flex items-center gap-3 rounded-2xl px-3 py-2.5">
-                  <Phone size={16} className="text-lagoon" /><a href={`tel:${p.replace(/\s/g, "")}`} className="min-w-0 flex-1 truncate hover:underline">{p}</a><CopyButton text={p} />
-                </li>
-              ))}
+              {j.phones.map((p) => {
+                const chat = whatsappUrl(p, `Hello, I am ${profile?.full_name ?? "a candidate"}. I saw your opening for ${j.title}${j.company ? ` at ${j.company.replace(/[. ]+$/, "")}` : ""}. Is it still open? May I send you my CV here?`);
+                return (
+                  <li key={p} className="glass-flat flex items-center gap-3 rounded-2xl px-3 py-2.5">
+                    <Phone size={16} className="shrink-0 text-lagoon" /><a href={`tel:${p.replace(/\s/g, "")}`} className="min-w-0 flex-1 truncate hover:underline">{p}</a>
+                    {chat && <a href={chat} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-lagoon hover:underline"><MessageCircle size={15} /> WhatsApp</a>}
+                    <CopyButton text={p} />
+                  </li>
+                );
+              })}
               {j.emails.length + j.phones.length === 0 && <li className="text-sm text-muted">No email or phone in this posting.</li>}
             </ul>
             {j.company && (

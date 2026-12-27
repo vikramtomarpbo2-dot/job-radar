@@ -11,7 +11,9 @@ the terms day by day, so a long list is still fully covered. Sources that only c
 the Indian locations; Bayt only the Gulf ones.
 
 Scale mode ("Free max") spreads LinkedIn / Indeed / Naukri searches over 24 hourly runs instead of 8, allows repeat
-searches through the day (new postings keep arriving), and raises the per-run Adzuna budget.
+searches through the day (new postings keep arriving), and raises the per-run Adzuna budget. It also searches every term
+once a day across the whole of India, several hundred results deep (WIDE): one such search on Indeed brought 20 new jobs,
+one in a single city 1 to 5. LinkedIn, which allows few requests, is asked for India and the places that matter most.
 """
 import re
 
@@ -24,13 +26,15 @@ COUNTRIES = {  # label → JSearch country code, JobSpy/Indeed country, name wri
     "Bahrain": ("bh", "bahrain", "Bahrain"),
     "India": ("in", "india", "India"),
 }
-DEFAULT_BUDGET = {"jsearch": 6, "naukri": 6, "jobspy": 48, "adzuna": 6}  # searches a day (Adzuna: per run)
-SCALE_BUDGET = {"jobspy": 320, "adzuna": 10}
+DEFAULT_BUDGET = {"jsearch": 6, "naukri": 12, "jobspy": 48, "adzuna": 6}  # searches a day (Adzuna: per run)
+SCALE_BUDGET = {"jobspy": 640, "adzuna": 10}  # besides the searches across India
+WIDE = {"indeed": 1000, "naukri": 200, "linkedin": 100}  # results asked for in a search across India
 INDIA_ONLY_SITES = {"naukri"}
 GULF_ONLY_SITES = {"bayt"}
 GENERIC = {"engineer", "manager", "specialist", "executive", "analyst", "lead", "officer", "associate", "consultant",
            "coordinator", "supervisor", "senior", "junior", "sr", "jr", "intern", "trainee", "head", "assistant"}
-TOO_BROAD = {"business", "process", "operations", "project", "data", "sales", "general", "technical", "office", "assistant"}
+TOO_BROAD = {"business", "process", "operations", "project", "data", "sales", "general", "technical", "office", "assistant",
+             "design", "store", "research", "service", "management", "strategy"}
 FRESHER_WORDS = ["fresher", "freshers", "graduate trainee", "graduate engineer trainee", "management trainee", "trainee",
                  "entry level", "entry-level", "0-1 year", "0-1 yrs", "0 - 1 year", "0-2 year", "0-2 yrs", "0 years",
                  "no experience", "campus", "apprentice", "get"]
@@ -180,15 +184,24 @@ def build(cfg, day_index: int, run_index: int = 0, scale: bool = False) -> dict:
 
     def sites_for(l):
         return [x for x in sites if (x not in INDIA_ONLY_SITES or l["country"] == "India")
-                and (x not in GULF_ONLY_SITES or l["country"] != "India")]
+                and (x not in GULF_ONLY_SITES or l["country"] != "India")
+                and not (scale and x == "linkedin" and l["country"] == "India" and l["city"] and l["weight"] < 1)]
 
-    jp["searches"] = [{"term": t, "sites": sites_for(l),
-                       "location": {"name": _place(l), "country": COUNTRIES[l["country"]][1], "label": l["country"]}}
-                      for t, l in allocate(ts, locs, budget("jobspy"), day_index, repeat=scale)]
-    jp["hours_old"] = max(36, days * 24 + 12)
+    def search(t, l, **kw):
+        return {"term": t, "sites": sites_for(l), "location": {"name": _place(l), "country": COUNTRIES[l["country"]][1], "label": l["country"]}, **kw}
+
+    fresh = jp["hours_old"] = max(36, days * 24 + 12)
+    wide = [l for l in india if not l["city"]] if scale else []
+    near = [l for l in locs if l not in wide]
+    pairs = allocate(ts, near, budget("jobspy"), day_index, repeat=scale)
+    turns = {(l["country"], l["city"]): sum(x is l for _, x in pairs) for l in near}
+
+    def since(l):  # a place whose turn for a term comes every few days looks back that far, a week at most
+        return min(168, max(fresh, round(24 * len(ts) / max(1, turns[l["country"], l["city"]])) + 24))
+    jp["searches"] = [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l)) for t, l in pairs]
     jp["slots"] = 24 if scale else 8
     if scale:
-        jp.setdefault("workers", 3)
+        jp["workers"] = max(5, int(jp.get("workers") or 0))
         jp.setdefault("results_per_search", 50)
     out["jobspy"] = jp
 
@@ -228,6 +241,6 @@ def coverage(cfg, scale: bool = False) -> dict:
         own = (cfg.get(name) or {}).get("daily")
         b = int(own) if own else (SCALE_BUDGET.get(name, DEFAULT_BUDGET[name]) if scale else DEFAULT_BUDGET[name])
         runs = (24 if scale else 8) if name == "adzuna" else 1
-        per_day = b * runs if (scale and name == "jobspy") else min(n, b) * runs
+        per_day = b * runs + (len(ts) if any(l["country"] == "India" and not l["city"] for l in locs) else 0) if (scale and name == "jobspy") else min(n, b) * runs
         res[name] = {"searches": n, "per_day": per_day, "days_to_cover": -(-n // max(1, min(n, b * runs))) if n else 0}
     return res
