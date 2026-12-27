@@ -2,7 +2,7 @@
 when Gmail or the recruiters' servers say it is enough.
 
 Gmail blocks a free mailbox for a day once it has written to 500 addresses in 24 hours, and long before that when many of its
-mails bounce. A_DAY stays below, so the mails you write yourself still go out. Growth is slow (mailer.ramp), and it stops or
+mails bounce. A_DAY stays below, so the mails you write yourself still go out. Growth is slow (allowance), and it stops or
 goes back when mails bounce.
 """
 import datetime as dt
