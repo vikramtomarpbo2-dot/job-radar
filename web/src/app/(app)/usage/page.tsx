@@ -11,8 +11,8 @@ export const metadata = { title: "Usage & limits" };
 type Row = { day: string; source: string; calls: number; results: number; errors: number; amount: number;
   quota_remaining: number | null; quota_limit: number | null; quota_unit: string | null; updated_at: string };
 
-type Def = { key: string; name: string; via: string; icon: React.ReactNode; kind: "quota" | "daily" | "free" | "minutes" | "money";
-  dailyLimit?: number; monthlyLimit?: number; note?: string; planKey?: "jsearch" | "jobspy" | "naukri" | "adzuna"; unit?: string };
+type Def = { key: string; name: string; via: string; icon: React.ReactNode; kind: "quota" | "daily" | "free" | "money";
+  dailyLimit?: number; note?: string; planKey?: "jsearch" | "jobspy" | "naukri" | "adzuna"; unit?: string };
 
 const DEFS: Def[] = [
   { key: "jsearch", name: "Google Jobs", via: "JSearch on RapidAPI", icon: <Globe size={18} />, kind: "quota", planKey: "jsearch", unit: "requests",
@@ -55,8 +55,8 @@ const DEFS: Def[] = [
     note: "Applications, follow-ups and answers together, 400 in 24 hours. Gmail blocks a free mailbox for a day at 500." },
   { key: "whatsapp", name: "WhatsApp alerts", via: "Your spare-phone bot · free", icon: <Mail size={18} />, kind: "free", unit: "messages",
     note: "Sent from your spare phone (Settings → WhatsApp phone bot). Free and unlimited." },
-  { key: "github_actions", name: "Scan time", via: "GitHub Actions", icon: <Timer size={18} />, kind: "minutes", monthlyLimit: 2000, unit: "minutes",
-    note: "Approximate. 2,000 free minutes a month for private repositories; public ones are unlimited." },
+  { key: "scan_time", name: "Scan time", via: "Your AWS · ECS Fargate", icon: <Timer size={18} />, kind: "free", unit: "minutes",
+    note: "One scan starts at :05 past every hour. Paid from your AWS credit, by the minute." },
 ];
 
 const omanDay = (offset = 0) => new Date(Date.now() + 4 * 3600e3 - offset * 86400e3).toISOString().slice(0, 10);
@@ -96,15 +96,12 @@ export default async function UsagePage() {
     } else if (d.kind === "daily" && d.dailyLimit) {
       limit = d.dailyLimit; used = t?.calls ?? 0; left = limit - used; period = "day";
       leftLabel = `${fmt(left)} of ${fmt(limit)} ${d.unit} left today`;
-    } else if (d.kind === "minutes" && d.monthlyLimit) {
-      limit = d.monthlyLimit; used = sum(monthRows, "amount"); left = Math.max(0, limit - used); period = "month";
-      leftLabel = `~${fmt(left)} of ${fmt(limit)} minutes left this month`;
     }
     const pct = limit ? Math.min(100, Math.max(0, (used / limit) * 100)) : 0;
-    const metric = d.kind === "minutes" ? "amount" : ["bedrock", "gemini", "groq", "gmail_send", "hunter", "whatsapp"].includes(d.key) ? "calls" : "results";
+    const metric = d.key === "scan_time" ? "amount" : ["bedrock", "gemini", "groq", "gmail_send", "hunter", "whatsapp"].includes(d.key) ? "calls" : "results";
     const spark = week.map((day) => rs.find((r) => r.day === day)?.[metric] ?? 0).map(Number);
     return { d, t, rs, pct, leftLabel, limit, spark, monthSpent: sum(monthRows, "amount") };
-  }).filter((c) => c.rs.length > 0 || ["jsearch", "linkedin", "indeed", "naukri_free", "naukri", "adzuna", "gemini", "gmail_send", "github_actions", "database"].includes(c.d.key));
+  }).filter((c) => c.rs.length > 0 || ["jsearch", "linkedin", "indeed", "naukri_free", "naukri", "adzuna", "gemini", "gmail_send", "scan_time", "database"].includes(c.d.key));
 
   const warn = cards.filter((c) => c.limit && c.pct >= 80);
 
@@ -115,8 +112,8 @@ export default async function UsagePage() {
         aside={<Link href="/settings" className={cn(btn.base, btn.soft, "py-2 text-sm")}><Settings2 size={15} /> Search settings</Link>} />
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat tone="tile-violet" label="Postings read today · target 75,000" value={fmt(sum(todayRows.filter((r) => !["bedrock", "gemini", "groq", "company_site", "serper", "hunter", "gmail_send", "github_actions", "whatsapp"].includes(r.source)), "results"))} />
-        <Stat tone="tile-yellow" label="API calls today" value={fmt(sum(todayRows.filter((r) => r.source !== "github_actions"), "calls"))} />
+        <Stat tone="tile-violet" label="Postings read today · target 75,000" value={fmt(sum(todayRows.filter((r) => !["bedrock", "gemini", "groq", "company_site", "serper", "hunter", "gmail_send", "github_actions", "scan_time", "database", "gmail_alerts", "whatsapp"].includes(r.source)), "results"))} />
+        <Stat tone="tile-yellow" label="API calls today" value={fmt(sum(todayRows.filter((r) => r.source !== "scan_time"), "calls"))} />
         <Stat tone="tile-dark" label="Errors today" value={fmt(sum(todayRows, "errors"))} />
         <Stat tone="tile-dark" label="Last updated" value={last ? timeAgo(last) : "–"} small />
       </section>
@@ -150,8 +147,8 @@ export default async function UsagePage() {
 
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <div className="rounded-2xl bg-[var(--glass)] px-3 py-2.5">
-                  <p className="text-xs text-muted">{d.key === "github_actions" ? "Minutes today" : `${(d.unit ?? "calls").replace(/^./, (c) => c.toUpperCase())} today`}</p>
-                  <p className="font-display text-[24px] leading-tight tabular">{fmt(d.key === "github_actions" ? Number(t?.amount ?? 0) : (t?.calls ?? 0))}</p>
+                  <p className="text-xs text-muted">{d.key === "scan_time" ? "Minutes today" : `${(d.unit ?? "calls").replace(/^./, (c) => c.toUpperCase())} today`}</p>
+                  <p className="font-display text-[24px] leading-tight tabular">{fmt(d.key === "scan_time" ? Number(t?.amount ?? 0) : (t?.calls ?? 0))}</p>
                 </div>
                 <div className="rounded-2xl bg-[var(--glass)] px-3 py-2.5">
                   <p className="text-xs text-muted">{["bedrock", "gemini", "groq"].includes(d.key) ? "Answers" : d.key === "hunter" || d.key === "company_site" ? "Emails found" : d.key === "gmail_send" || d.key === "whatsapp" ? "Sent" : d.key === "github_actions" ? "Scans" : "Jobs today"}</p>
@@ -179,7 +176,8 @@ export default async function UsagePage() {
 
               {(planned || d.note) && (
                 <p className="mt-3 border-t border-[var(--stroke)] pt-3 text-xs text-muted">
-                  {planned && planned.searches > 0 && <>Plan: {planned.perDay} of {planned.searches} searches a day{planned.days > 1 ? `, all covered every ${planned.days} days` : ""}. </>}
+                  {planned && planned.searches > 0 && <>Plan: {planned.perDay >= 2 * planned.searches ? `${fmt(planned.perDay)} a day, each of your ${fmt(planned.searches)} searches about ${Math.round(planned.perDay / planned.searches)} times`
+                    : `${fmt(Math.min(planned.perDay, planned.searches))} of ${fmt(planned.searches)} searches a day${planned.days > 1 ? `, all covered every ${planned.days} days` : ""}`}. </>}
                   {d.note}
                 </p>
               )}
@@ -195,10 +193,10 @@ export default async function UsagePage() {
           <li>Naukri (Apify): $5 of free credit a month, about 6,000 jobs.</li>
           <li>Adzuna: 250 calls a day.</li>
           <li>Hunter.io: 25 searches a month on the free plan.</li>
-          <li>Gmail: about 500 emails a day.</li>
-          <li>GitHub Actions: 2,000 minutes a month for private repositories.</li>
-          <li>LinkedIn, Indeed, Glassdoor, Bayt, alert emails and career pages: free, no fixed limit.</li>
-          <li>Gemini: Google&apos;s free tier allows a fixed number of calls a day per model.</li>
+          <li>Gmail: about 500 emails a day. The app stops at 400.</li>
+          <li>LinkedIn, Indeed, Foundit, Shine and the other job sites: free, read gently with pauses. A site that says no is left alone.</li>
+          <li>Gemini and Groq: a fixed number of free AI answers a day per model.</li>
+          <li>Database: 500 MB. Old postings nobody acted on are removed by themselves.</li>
         </ul>
       </Panel>
     </div>

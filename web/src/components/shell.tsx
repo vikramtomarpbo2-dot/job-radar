@@ -31,11 +31,11 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
 const TABS: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
+  { href: "/contacts", label: "HR", icon: ContactRound },
   { href: "/tracker", label: "Tracker", icon: SquareKanban },
-  { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
 ];
 const MORE: NavItem[] = [
-  { href: "/contacts", label: "HR contacts", icon: ContactRound },
+  { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
   { href: "/usage", label: "Usage & limits", icon: Gauge },
   { href: "/notifications", label: "Notifications", icon: BellIcon },
   { href: "/profile", label: "Profile", icon: UserRound },
@@ -56,9 +56,7 @@ function useSynced(scan: LastScan) {
 export function Logo({ className }: { className?: string }) {
   return (
     <Link href="/" className={cn("flex items-center gap-2.5", className)} aria-label={`${APP_NAME} home`}>
-      <span className="grid h-9 w-9 place-items-center rounded-[11px] border border-[var(--stroke-strong)] bg-[linear-gradient(150deg,#1a1236,#0b0b12)] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]">
-        <LogoMark size={24} />
-      </span>
+      <LogoMark className="rounded-[9px] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]" />
       <span className="font-display text-[17px] leading-none tracking-[-0.03em]">{APP_NAME}</span>
     </Link>
   );

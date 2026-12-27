@@ -42,7 +42,7 @@ export function AutoApply({ mode, eligible, used, cap, minScore, rule, waiting, 
   }
 
   return (
-    <Panel className="p-5 md:p-6">
+    <Panel id="auto-apply" className="p-5 md:p-6">
       <PanelTitle>Auto-apply</PanelTitle>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div>

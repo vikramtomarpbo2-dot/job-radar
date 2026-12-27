@@ -34,7 +34,7 @@ export function Bell({ initial }: { initial: BellData }) {
     if (p.browser && document.hidden) {
       try {
         if ("Notification" in window && Notification.permission === "granted") {
-          const b = new Notification(n.title, { body: n.body ?? "", icon: "/icon-192.png", tag: n.id });
+          const b = new Notification(n.title, { body: n.body ?? "", icon: "/icon-192.png?v=2", tag: n.id });
           b.onclick = () => { window.focus(); if (n.href) router.push(n.href); b.close(); };
         }
       } catch {}

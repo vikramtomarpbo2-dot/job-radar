@@ -7,22 +7,22 @@ export type UniversalSearch = { roles: string[]; skills: string[]; companies: st
 export const PRIORITIES = [{ w: 4, l: "Top" }, { w: 2, l: "High" }, { w: 1, l: "Normal" }, { w: 0.5, l: "Low" }];
 
 export const LOCATION_GROUPS: { country: string; cities: string[] }[] = [
+  { country: "India", cities: ["New Delhi", "Delhi NCR", "Gurugram", "Noida", "Greater Noida", "Faridabad", "Ghaziabad", "Mumbai",
+    "Navi Mumbai", "Thane", "Pune", "Bengaluru", "Hyderabad", "Chennai", "Ahmedabad", "Kolkata", "Jaipur", "Indore", "Vadodara",
+    "Chandigarh", "Coimbatore", "Lucknow", "Nagpur", "Aurangabad", "Nashik", "Surat", "Rajkot", "Bhopal", "Jamshedpur", "Raipur",
+    "Bhubaneswar", "Visakhapatnam", "Bhiwadi", "Haridwar", "Rudrapur", "Ludhiana", "Kanpur", "Kochi", "Goa"] },
   { country: "Oman", cities: ["Muscat", "Sohar", "Salalah", "Duqm", "Nizwa", "Sur"] },
   { country: "UAE", cities: ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah"] },
   { country: "Saudi Arabia", cities: ["Riyadh", "Jeddah", "Dammam", "Al Khobar", "Jubail"] },
   { country: "Qatar", cities: ["Doha"] },
   { country: "Kuwait", cities: ["Kuwait City"] },
   { country: "Bahrain", cities: ["Manama"] },
-  { country: "India", cities: ["New Delhi", "Delhi NCR", "Gurugram", "Noida", "Greater Noida", "Faridabad", "Ghaziabad", "Mumbai",
-    "Navi Mumbai", "Thane", "Pune", "Bengaluru", "Hyderabad", "Chennai", "Ahmedabad", "Kolkata", "Jaipur", "Indore", "Vadodara",
-    "Chandigarh", "Coimbatore", "Lucknow", "Nagpur", "Aurangabad", "Nashik", "Surat", "Rajkot", "Bhopal", "Jamshedpur", "Raipur",
-    "Bhubaneswar", "Visakhapatnam", "Bhiwadi", "Haridwar", "Rudrapur", "Ludhiana", "Kanpur", "Kochi", "Goa"] },
 ];
 
-export const ROLE_SUGGESTIONS = ["Operational Excellence Specialist", "Continuous Improvement Engineer", "Lean Six Sigma Engineer",
-  "Process Excellence Manager", "Business Excellence Analyst", "Industrial Engineer", "Production Engineer", "Process Engineer",
-  "Quality Engineer", "Manufacturing Engineer", "Business Analyst", "Operations Analyst", "Supply Chain Analyst", "Project Engineer",
-  "Management Trainee", "Graduate Engineer Trainee"];
+export const ROLE_SUGGESTIONS = ["Business Analyst", "Business Consultant", "Business Operations Analyst", "Operations Consultant",
+  "Process Improvement Analyst", "Management Analyst", "Project Coordinator", "Operations Manager", "Strategy and Operations", "MIS Executive",
+  "Data Analyst", "Operations Analyst", "Continuous Improvement Engineer", "Business Excellence", "Management Trainee", "Production Engineer",
+  "Quality Engineer", "Graduate Engineer Trainee"];
 export const SKILL_SUGGESTIONS = ["Lean Six Sigma", "Six Sigma Green Belt", "Continuous Improvement", "Process Improvement", "Kaizen",
   "5S", "TPM", "Value Stream Mapping", "Root Cause Analysis", "Minitab", "Power BI", "SAP", "Data Analysis", "Project Management"];
 
@@ -33,7 +33,7 @@ export const SOURCES = [
   { k: "linkedin", l: "LinkedIn", d: "Public job search" },
   { k: "indeed", l: "Indeed", d: "Public job search" },
   { k: "glassdoor", l: "Glassdoor", d: "Often blocks automated searches" },
-  { k: "bayt", l: "Bayt", d: "Gulf jobs, often empty from GitHub servers" },
+  { k: "bayt", l: "Bayt", d: "Gulf jobs, often empty" },
   { k: "naukri_free", l: "Naukri (free)", d: "India only, public search alongside LinkedIn and Indeed" },
   { k: "naukri", l: "Naukri (Apify)", d: "India only, paid from the $5 monthly Apify credit" },
   { k: "adzuna", l: "Adzuna", d: "India only" },

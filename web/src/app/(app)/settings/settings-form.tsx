@@ -68,7 +68,7 @@ export function SettingsForm({ initial, status, suggest }: {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-6">
-        <Panel strong className="p-5 md:p-6">
+        <Panel strong id="roles" className="p-5 md:p-6">
           <PanelTitle aside={<span className="rounded-full bg-[var(--glass)] px-3 py-1 text-xs font-medium text-muted">One search for every source</span>}>
             What you&apos;re looking for
           </PanelTitle>
@@ -108,12 +108,12 @@ export function SettingsForm({ initial, status, suggest }: {
           </div>
         </Panel>
 
-        <Panel className="p-5 md:p-6">
+        <Panel id="where" className="p-5 md:p-6">
           <PanelTitle aside={<span className="text-xs text-faint">{search.locations.length} selected</span>}>Where</PanelTitle>
           <Locations value={search.locations} onChange={(locations) => setSearch((x) => ({ ...x, locations }))} />
         </Panel>
 
-        <Panel className="p-5 md:p-6">
+        <Panel id="sources" className="p-5 md:p-6">
           <PanelTitle>Sources</PanelTitle>
           <div className="flex flex-wrap gap-2">
             {SOURCES.map((src) => (
@@ -191,23 +191,12 @@ export function SettingsForm({ initial, status, suggest }: {
           </PanelTitle>
           <p className="-mt-2 text-sm text-muted">
             Searches every hour instead of every 3 hours, {SCALE_BUDGET.jobspy} LinkedIn / Indeed / Naukri searches a day and Adzuna&apos;s full free limit.
-            Every role is also searched once a day across India. Aims for 50,000 or more postings a day at no cost.
+            Every role is also searched once a day across India and on eight more job sites, and about 700 employers&apos; own career sites are read.
+            Target: 75,000 postings a day, with scans on your AWS.
           </p>
-          {scale && (
-            <div className="mt-4 space-y-3 text-sm">
-              <p className="rounded-2xl bg-[var(--glass)] px-4 py-3">
-                It needs more scan time than GitHub&apos;s free 2,000 minutes, so scans must run on <b>your own computer</b> (a PC that stays on,
-                or a free cloud server) or in a <b>public repository</b>. Follow <b>docs/RUNNER.md</b> in the repository. Until then, scans keep normal limits.
-              </p>
-              <label className="flex items-center gap-2 font-semibold">
-                <input type="checkbox" checked={Boolean(cfg.scale?.github_ok)} onChange={(e) => setScale({ github_ok: e.target.checked })} />
-                My repository is public (GitHub minutes are unlimited)
-              </label>
-            </div>
-          )}
         </Panel>
 
-        <Panel strong className="p-5 md:p-6">
+        <Panel strong id="sending" className="p-5 md:p-6">
           <PanelTitle>How applications are sent</PanelTitle>
           <div className="space-y-2" role="radiogroup">
             {MODES.map((m) => (
@@ -304,7 +293,7 @@ export function SettingsForm({ initial, status, suggest }: {
           )}
         </Panel>
 
-        <Panel className="p-5 md:p-6">
+        <Panel id="replies" className="p-5 md:p-6">
           <PanelTitle aside={<button type="button" role="switch" aria-checked={rep.auto} aria-label="Answer recruiters automatically" onClick={() => setRep({ auto: !rep.auto })}
             className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", rep.auto ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
             <span className={cn("absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all", rep.auto ? "left-[22px]" : "left-0.5")} /></button>}>
@@ -356,7 +345,7 @@ export function SettingsForm({ initial, status, suggest }: {
           <p className="mt-2 text-xs text-faint">Sent by your <a href="#whatsapp" className="underline">WhatsApp phone bot</a> (free, so &ldquo;Every scan&rdquo; is fine) or the WhatsApp secrets in GitHub. Nothing is sent overnight except the 8 AM digest.</p>
         </Panel>
 
-        <Panel className="p-5 md:p-6">
+        <Panel id="connections" className="p-5 md:p-6">
           <PanelTitle>Connections</PanelTitle>
           <ul className="space-y-3 text-sm">
             <Status ok label="Job database" detail="Connected" />

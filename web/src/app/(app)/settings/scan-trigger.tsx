@@ -56,8 +56,7 @@ export function ScanTrigger() {
   }
 
   return (
-    <Panel className="scroll-mt-24 p-5 md:p-6">
-      <div id="hourly" className="relative -top-24" />
+    <Panel id="hourly" className="p-5 md:p-6">
       <PanelTitle aside={<Clock size={18} className="text-lagoon" />}>Hourly scans</PanelTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">
         AWS starts a scan at :05 past every hour (the big one at 8:05 AM Oman time). Each runs for a few minutes on its own

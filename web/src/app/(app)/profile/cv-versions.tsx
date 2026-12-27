@@ -7,8 +7,7 @@ import type { CvVersion } from "@/lib/types";
 /** One CV per kind of role, written by the scanner from your own CV for what the postings of that role ask for. */
 export function CvVersions({ versions, hasCv }: { versions: CvVersion[]; hasCv: boolean }) {
   return (
-    <Panel className="p-5 md:p-6">
-      <div id="cv-versions" className="scroll-mt-24" />
+    <Panel id="cv-versions" className="p-5 md:p-6">
       <PanelTitle>Your CV by role</PanelTitle>
       <p className="-mt-2 mb-4 max-w-2xl text-sm text-muted">
         {versions.length ? "Use these on job sites that ask you to upload a CV. Applications by email get a CV of their own for each job."

@@ -9,6 +9,7 @@ import { cn, timeAgo } from "@/lib/format";
 
 export type ReplyRow = Reply & { title: string; company: string };
 
+const FIRST = 4; // those that wait for you always show; the others open with "Show all"
 const KIND: Record<string, string> = {
   in_person: "Interview", online: "Online interview", details: "Asks for details", offer: "Offer", documents: "Asks for documents",
   money: "Asks for money", rejected: "Not moving forward", portal: "Apply on their website", received: "Received", auto: "Automatic reply", other: "Reply",
@@ -18,6 +19,7 @@ const KIND: Record<string, string> = {
 export function Replies({ initial }: { initial: ReplyRow[] }) {
   const [rows, setRows] = useState(initial);
   const [error, setError] = useState("");
+  const [all, setAll] = useState(false);
   const waiting = rows.filter((r) => r.state === "needs_you").length;
 
   async function done(id: string) {
@@ -31,7 +33,7 @@ export function Replies({ initial }: { initial: ReplyRow[] }) {
     <Panel className="p-5 md:p-6">
       <PanelTitle aside={waiting > 0 && <Chip tone="amber">{waiting} need{waiting === 1 ? "s" : ""} your answer</Chip>}>Recruiter replies</PanelTitle>
       <ul className="space-y-2">
-        {rows.map((r) => (
+        {rows.slice(0, all ? rows.length : Math.max(FIRST, waiting)).map((r) => (
           <li key={r.id} className="glass-flat rounded-2xl px-4 py-3">
             <details className="group">
               <summary className="flex cursor-pointer list-none items-start gap-3">
@@ -70,6 +72,9 @@ export function Replies({ initial }: { initial: ReplyRow[] }) {
           </li>
         ))}
       </ul>
+      {!all && rows.length > Math.max(FIRST, waiting) && (
+        <button onClick={() => setAll(true)} className={cn(btn.base, btn.soft, "mt-3 w-full py-2 text-sm")}>Show all {rows.length} replies</button>
+      )}
       {error && <p className="mt-3 text-sm text-rose">{error}</p>}
     </Panel>
   );

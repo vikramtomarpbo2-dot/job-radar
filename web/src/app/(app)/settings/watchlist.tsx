@@ -32,7 +32,7 @@ export function Watchlist({ initial }: { initial: Watch[] }) {
   }
 
   return (
-    <Panel className="p-5 md:p-6">
+    <Panel id="watchlist" className="p-5 md:p-6">
       <PanelTitle>Company watchlist</PanelTitle>
       <p className="max-w-2xl text-muted">
         Companies you want to work for. Each scan reads their careers page directly, so new roles reach you even if they never hit job boards.

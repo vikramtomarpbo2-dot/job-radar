@@ -15,6 +15,8 @@ import { prefsOf } from "@/lib/notifications";
 import { byFields, eligibleJobs, usedToday, type ApplyCfg } from "@/lib/autoapply";
 
 export const metadata = { title: "Settings" };
+const SECTIONS = [["roles", "Roles"], ["where", "Where"], ["sources", "Sources"], ["sending", "Applications"], ["replies", "Replies"], ["hourly", "Scans"],
+  ["auto-apply", "Queue"], ["notifications", "Alerts"], ["watchlist", "Watchlist"], ["connections", "Connections"]] as const;
 
 export default async function SettingsPage() {
   const supabase = await createClient();
@@ -23,12 +25,13 @@ export default async function SettingsPage() {
     supabase.from("watchlist").select("*").order("created_at", { ascending: false }),
   ]);
   const cfg = ((data?.config as { apply?: ApplyCfg } | null)?.apply ?? {}) as ApplyCfg;
-  const [eligible, used, { data: waitRows }, { data: contacts }, { data: prof }, { data: topCo }] = await Promise.all([
+  const [eligible, used, { data: waitRows }, { data: withEmail, count: found }, { count: checked }, { data: prof }, { data: topCo }] = await Promise.all([
     eligibleJobs(supabase, cfg),
     usedToday(supabase),
     supabase.from("outbox").select("job_id,to_email,state,jobs(title,company)").in("state", ["draft", "approved"])
       .order("created_at", { ascending: false }).limit(20),
-    supabase.from("contacts").select("company,email,position,checked_at").order("checked_at", { ascending: false }).limit(500),
+    supabase.from("contacts").select("company,email,position", { count: "exact" }).not("email", "is", null).neq("email", "").order("checked_at", { ascending: false }).limit(5),
+    supabase.from("contacts").select("company_key", { count: "exact", head: true }),
     supabase.from("profile").select("skills").eq("id", 1).maybeSingle(),
     supabase.from("jobs").select("company").gte("ai_score", 70).neq("company", "").limit(500),
   ]);
@@ -40,9 +43,8 @@ export default async function SettingsPage() {
     const j = (Array.isArray(w.jobs) ? w.jobs[0] : w.jobs) as { title: string; company: string } | null;
     return { job_id: w.job_id, to_email: w.to_email, state: w.state, title: j?.title ?? "Job", company: j?.company ?? "" };
   });
-  const withEmail = (contacts ?? []).filter((c) => c.email);
-  const finder: Finder = { found: withEmail.length, checked: (contacts ?? []).length,
-    recent: withEmail.slice(0, 5).map((c) => ({ company: c.company, email: c.email as string, position: c.position })) };
+  const finder: Finder = { found: found ?? 0, checked: checked ?? 0,
+    recent: (withEmail ?? []).map((c) => ({ company: c.company, email: c.email as string, position: c.position })) };
   const status = {
     ai: aiConfigured(),
     mail: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
@@ -55,6 +57,9 @@ export default async function SettingsPage() {
           <Link href="/usage" className={cn(btn.base, btn.soft, "py-2 text-sm")}><Gauge size={15} /> Usage & limits</Link>
           <Link href="/profile" className={cn(btn.base, btn.soft, "py-2 text-sm lg:hidden")}><UserRound size={15} /> Profile</Link>
         </div>} />
+      <nav aria-label="Sections" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:px-0">
+        {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`} className="shrink-0 rounded-full border border-[var(--stroke)] bg-[var(--glass)] px-3.5 py-2 text-[13px] font-medium text-muted transition-colors hover:text-ink">{label}</a>)}
+      </nav>
       <SettingsForm initial={data as Settings} status={status} suggest={suggest} />
       <ScanTrigger />
       <AutoApply mode={(data as Settings).apply_mode} eligible={eligible.length} used={used} cap={cfg.daily_cap ?? 5}

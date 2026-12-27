@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
   description: "Your AI-powered job search companion: every new opening, scored against your CV.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: [{ url: "/favicon-64.png", sizes: "64x64" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
+  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/favicon-64.png?v=2", sizes: "64x64" }, { url: "/icon-192.png?v=2", sizes: "192x192" }], apple: "/apple-touch-icon.png?v=2" },
   appleWebApp: { capable: true, title: APP_SHORT, statusBarStyle: "black-translucent" },
 };
 

@@ -44,7 +44,7 @@ export function scoreWord(score: number | null | undefined): string {
 }
 
 const FLAGS: Record<string, string> = {
-  Oman: "🇴🇲", India: "🇮🇳", UAE: "🇦🇪", "Saudi Arabia": "🇸🇦", Qatar: "🇶🇦", Kuwait: "🇰🇼", Bahrain: "🇧🇭",
+  Oman: "🇴🇲", India: "🇮🇳", UAE: "🇦🇪", "United Arab Emirates": "🇦🇪", "Saudi Arabia": "🇸🇦", Qatar: "🇶🇦", Kuwait: "🇰🇼", Bahrain: "🇧🇭",
 };
 export function flagOf(country: string | null | undefined): string {
   return (country && FLAGS[country]) || "🌐";
@@ -79,6 +79,9 @@ export function prettyPhone(n: string): string {
   const rest = n.slice(code.length), half = rest.length === 10 ? 5 : 4;
   return `+${code} ${rest.slice(0, -half)} ${rest.slice(-half)}`;
 }
+
+/** 25637 is 25,637. */
+export const num = (n: number) => n.toLocaleString("en-US");
 
 /** A moment that is still to come. */
 export const isAhead = (iso: string | null | undefined) => Boolean(iso && Date.parse(iso) > Date.now());

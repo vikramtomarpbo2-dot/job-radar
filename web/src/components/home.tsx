@@ -123,7 +123,7 @@ export function JobsHub({ tabs }: { tabs: HubTab[] }) {
       </div>
       {tab.jobs.length ? (
         <div key={tab.key} className="page-enter grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
-          {tab.jobs.map((j) => <JobTile key={j.id} job={j} showSkills={tab.skills} />)}
+          {tab.jobs.map((j, i) => <div key={j.id} className={i >= 6 ? "hidden md:block" : undefined}><JobTile job={j} showSkills={tab.skills} /></div>)}
         </div>
       ) : (
         <p className="px-2 py-10 text-center text-sm text-muted">{tab.empty ?? "Nothing here yet."}</p>

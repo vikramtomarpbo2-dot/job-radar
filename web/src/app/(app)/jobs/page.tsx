@@ -3,7 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/db/server";
 import { LIST_COLUMNS, type JobListItem } from "@/lib/types";
 import { Empty, btn, PageHeader } from "@/components/ui";
-import { cn } from "@/lib/format";
+import { cn, num } from "@/lib/format";
 import { FilterBar } from "./filter-bar";
 import { JobRow } from "./job-row";
 import { Deck } from "./deck";
@@ -59,7 +59,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={<BriefcaseBusiness size={22} />} title="Jobs" sub={<><span className="font-bold text-ink">{total}</span> {total === 1 ? "role matches" : "roles match"} these filters</>}
+      <PageHeader icon={<BriefcaseBusiness size={22} />} title="Jobs" sub={<><span className="font-bold text-ink">{num(total)}</span> {total === 1 ? "role matches" : "roles match"} these filters</>}
         aside={<div className="flex rounded-full border border-[var(--stroke)] bg-[var(--glass)] p-1" role="tablist" aria-label="View">
           <Link href={viewHref("list")} role="tab" aria-selected={!cards} className={cn("flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium", !cards ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "text-muted hover:text-ink")}><Rows3 size={15} /> List</Link>
           <Link href={viewHref("cards")} role="tab" aria-selected={cards} className={cn("flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium", cards ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "text-muted hover:text-ink")}><Layers size={15} /> Cards</Link>
@@ -79,7 +79,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       {!cards && pages > 1 && (
         <nav className="flex items-center justify-center gap-3 pt-2" aria-label="Pages">
           {page > 1 && <Link href={pageHref(page - 1)} className={cn(btn.base, btn.ghost)}>Previous</Link>}
-          <span className="text-sm text-muted tabular">Page {page} of {pages}</span>
+          <span className="text-sm text-muted tabular">Page {num(page)} of {num(pages)}</span>
           {page < pages && <Link href={pageHref(page + 1)} className={cn(btn.base, btn.ghost)}>Next</Link>}
         </nav>
       )}

@@ -543,6 +543,8 @@ def main():
     if use_db:
         if os.getenv("GITHUB_ACTIONS") == "true":  # billed minutes, roughly: this run plus ~1 min of setup
             usage.hit("github_actions", amount=math.ceil((time.monotonic() - T0) / 60) + 1)
+        else:
+            usage.hit("scan_time", amount=math.ceil((time.monotonic() - T0) / 60))
         if scan == "morning":
             daily_notifications(now, min_alert)
             if scale_blocked:
