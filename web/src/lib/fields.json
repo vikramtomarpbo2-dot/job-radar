@@ -1,0 +1,103 @@
+{
+  "_about": "Which jobs are worth applying to. Read by the scanner (radar/fields.py) and the website (lib/fields.ts). Each list is joined with | into one case-insensitive pattern.",
+  "strong": 60,
+  "min_own": 35,
+  "min_open": 15,
+  "mechanical": [
+    "mechanical", "production", "manufactur", "maintenance", "\\bplant\\b", "quality", "\\bq[ac]\\b",
+    "process (?:engineer|executive|technician)", "industrial engineer", "design engineer", "tool ?room", "fabricat", "foundry", "forging",
+    "\\bcnc\\b", "machin", "\\bnpd\\b", "new product", "product development", "assembly", "\\bppc\\b", "planning engineer",
+    "\\bplanner\\b", "supply (?:chain|quality|management|plan\\w*)", "mou?ld", "logistic", "procure", "purchas", "sourcing", "inventory", "warehous",
+    "\\bstores?\\b (?:executive|in-?charge|keeper|assistant|manager)",
+    "\\bmaterials? (?:management|planning|handling|executive|engineer)", "\\blean\\b", "six sigma", "kaizen", "\\btpm\\b", "\\bopex\\b",
+    "(?:operations?|operational|process|business) excellence", "continuous improvement", "(?:field |customer )?service engineer",
+    "project engineer", "graduate engineer", "industrial trainee", "engineer(?:ing)? trainee", "trainee engineer", "\\bget\\b", "\\bdet\\b", "\\bhvac\\b",
+    "\\bmep\\b", "costing", "estimat", "technical sales", "sales engineer", "application engineer", "autocad", "\\bcad\\b", "solidworks",
+    "catia", "shift (?:supervisor|engineer|in-?charge)", "automo(?:bile|tive)", "\\bsteel\\b", "rolling mill"
+  ],
+  "business": [
+    "business (?:analyst|analysis|consult\\w*|process|transformation|operations)",
+    "(?:management|operations?|process|strategy|associate|junior|jr\\.?|trainee) consult\\w+", "^consultant\\b",
+    "operations? (?:executive|analyst|associate|co-?ordinator|specialist|manager|trainee|officer|assistant|support)",
+    "(?:executive|manager|trainee|associate)\\W{1,3}operations", "process (?:analyst|associate|improvement|mapping|co-?ordinator)",
+    "project (?:co-?ordinator|management|manager|associate|analyst|executive|assistant)", "\\bpmo\\b",
+    "program(?:me)? (?:co-?ordinator|manager|associate|analyst)", "management trainee", "executive assistant", "\\bea to\\b",
+    "product (?:operations|analyst)", "implementation (?:engineer|executive|specialist|consultant|analyst)", "change management",
+    "digital transformation", "client support analyst", "strategy", "fleet operations",
+    "(?:trainee|junior|jr\\.?|graduate|support|associate|research|performance) analyst", "analyst (?:trainee|intern|graduate)"
+  ],
+  "data": [
+    "\\bdata\\b (?:analyst|analysis|analytics|management|entry|executive|co-?ordinator|associate|operator|processing|quality|specialist|steward|science|scientist)",
+    "\\bmis\\b", "\\breporting\\b", "\\breports?\\b", "\\bexcel\\b", "power ?bi", "tableau", "dashboard", "analytics",
+    "business intelligence", "\\bbi analyst", "google sheets", "power ?point", "\\bppt\\b", "presentation", "documentation",
+    "back[- ]?(?:office|end) (?:executive|operations?|associate|assistant|&|and)", "\\berp\\b",
+    "\\bcrm\\b (?:executive|analyst|co-?ordinator|&)", "\\bai\\b (?:tools?|automation|analyst|operations|&)", "reconciliation"
+  ],
+  "not_consulting": [
+    "property", "real estate", "travel", "visa", "immigration", "admission", "education", "career", "beauty", "skin", "insurance", "loan",
+    "wealth", "sales consult", "\\bhr consult", "recruit", "tax", "\\bsap\\b", "medical", "health", "business setup", "cornerstone"
+  ],
+  "needs_other": [
+    "dentist", "dental", "\\bdoctor", "physician", "surgeon", "\\bnurs(?:e|es|ing)\\b", "physio", "therapist", "pharmac", "pharmacovig",
+    "b\\.?pharm", "\\bmbbs\\b", "\\bbds\\b", "optometr", "radiolog", "radiograph", "x-?ray", "lab(?:oratory)? (?:technician|assistant)",
+    "medical (?:officer|cod\\w+|bill\\w+|rep\\w*|writer)", "clinical", "patient care", "paramedic", "veterinar", "dieti[ct]ian",
+    "nutritionist", "psycholog", "revenue cycle", "\\brcm\\b", "\\bar (?:caller|trainee|executive)", "regulatory affairs",
+    "\\bteachers?\\b", "\\btgt\\b", "\\bpgt\\b", "professor", "faculty", "lecturer", "\\btutor", "post-?doc\\w*", "research scientist",
+    "lawyer", "advocate", "\\blegal\\b", "paralegal", "company secretary", "(?<!, )\\bca\\b", "chartered accountant", "actuar",
+    "\\barchitect\\b", "landscape", "interior design", "\\bcivil\\b", "structural", "\\bbim\\b", "quantity survey", "\\bqs\\b",
+    "draughts", "traffic engineer", "\\bchef", "\\bcook\\b", "\\bcommis", "kitchen", "barista", "bartender", "\\bwait(?:er|ress)",
+    "housekeep", "restaurant", "food (?:and|&) beverage", "\\bf&b\\b", "banquet", "front office", "guest relations", "receptionist",
+    "make-?up", "hair (?:styl|trainer|dress)", "beautician", "cosmet\\w*", "\\bsalon\\b", "tattoo", "graphic design", "video edit",
+    "photograph", "animator", "illustrator", "fashion", "\\bdriver", "\\brider\\b", "delivery (?:boy|partner|executive)",
+    "\\bpilot\\b(?! (?:plant|project))", "cabin crew", "air hostess", "security guard", "electrician", "plumber", "\\bwelder",
+    "\\bfitter", "carpenter", "\\btailor\\b", "microbiolog", "biotech", "\\bchemist\\b", "food technolog", "agricultur", "fisher",
+    "geolog", "journalist", "correspondent", "\\bnews\\b", "translator", "interpreter", "software", "developer", "programmer",
+    "full[- ]?stack", "front[- ]?end", "devops", "network (?:security )?engineer", "cyber", "embedded", "firmware", "vlsi", "oracle",
+    "salesforce", "\\bqa (?:tester|test|automation|intern)", "manual test", "test automation", "electrical (?:engineer|design)",
+    "electronics engineer"
+  ],
+  "ok_with_mechanical": [
+    "electrical (?:engineer|design)", "electronics engineer", "\\bcivil\\b", "structural"
+  ],
+  "ok_with_yours": [
+    "front office", "guest relations", "receptionist", "fashion", "cosmet\\w*", "\\bnews\\b"
+  ],
+  "female_title": [
+    "\\b(?:females?|lady|ladies|women)\\b"
+  ],
+  "male": [
+    "\\bmales?\\b"
+  ],
+  "female_text": [
+    "\\b(?:only|strictly)\\s+(?:for\\s+)?(?:females?|ladies|women)\\b",
+    "\\b(?:females?|ladies|women)\\s+(?:candidates?\\s+|applicants?\\s+)?(?:only|required|needed|wanted)\\b", "gender\\W{1,4}female\\b"
+  ],
+  "nationals_title": [
+    "\\b(?:uae|emirati|saudi|omani|qatari|kuwaiti|bahraini)s?\\s+(?:nationals?|locals?|citizens?)\\b", "\\bnationals? only\\b",
+    "\\bemirati[sz]ation", "\\bsaudi[sz]ation", "\\bomani[sz]ation", "\\bomanis? only\\b"
+  ],
+  "nationals_text": [
+    "\\bnationals? only\\b", "\\bonly (?:for )?(?:uae|saudi|omani|qatari|kuwaiti|bahraini) nationals?\\b"
+  ],
+  "any_graduate": [
+    "\\bany\\s+(?:graduates?|graduation|degree|stream|discipline|background|speciali[sz]ation|qualification|bachelor'?s?)\\b",
+    "\\bgraduat\\w*\\s+(?:in|from|of|with)\\s+any\\b", "\\b(?:degree|bachelor'?s?(?: degree)?)\\s+in\\s+any\\b",
+    "\\b(?:all|any)\\s+(?:graduates|streams|disciplines)\\b", "\\bfrom any (?:background|stream|discipline|field)\\b",
+    "\\b(?:12th|hsc|intermediate|higher secondary)\\s*(?:pass|/|or|and)", "\\bunder-?\\s?graduates?\\b",
+    "\\bgraduates?\\s+(?:preferred|required|can apply|or above)\\b",
+    "\\bqualification\\W{1,6}(?:graduate|graduation|bachelor'?s? degree)\\b"
+  ],
+  "freshers_ok": [
+    "\\bfreshers?\\b", "\\bno (?:prior |previous )?experience (?:is )?(?:required|needed|necessary)", "\\bfull training",
+    "\\btraining (?:will be|is) provided", "\\bentry[- ]level\\b", "\\b0\\s*(?:-|–|to)\\s*[12]\\s*(?:years?|yrs?)\\b"
+  ],
+  "other_degree": [
+    "\\b(?:b\\.?\\s?com|m\\.?\\s?com|ca[- ]?inter|icai|icwa|cma|b\\.?\\s?pharm\\w*|m\\.?\\s?pharm\\w*|bds|mbbs|bpt|mpt|gnm|anm|bams|bhms|b\\.?\\s?ed|ll\\.?\\s?b|b\\.?\\s?arch|hotel management|b\\.?\\s?sc|m\\.?\\s?sc|nursing|journalism|mass communication)\\b",
+    "\\bm\\.?\\s?tech[- (]*cse\\b",
+    "\\b(?:civil|electrical|electronics|computer science|cse|ece|eee)\\s+(?:engineering|engineer|degree|graduate)\\b"
+  ],
+  "your_degree": [
+    "\\b(?:mechanical|production|industrial)\\s+(?:engineering|engineer|degree|background)", "\\bb\\.?\\s?(?:e|tech)\\b",
+    "\\bengineering (?:degree|graduate)", "\\bany (?:engineering|graduate|degree|stream)"
+  ]
+}

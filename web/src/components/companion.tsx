@@ -72,10 +72,11 @@ export function Companion() {
 
   return (
     <>
+      {open && <div aria-hidden onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-black/70 sm:hidden" />}
       {open && (
         <div role="dialog" aria-label="Sky, your assistant"
-          className="glass-strong pop-in fixed inset-x-3 bottom-24 z-50 flex max-h-[min(75dvh,620px)] flex-col overflow-hidden rounded-[18px] sm:inset-x-auto sm:bottom-28 sm:right-6 sm:w-[400px] lg:bottom-28">
-          <div className="flex items-center gap-3 border-b border-[var(--stroke)] px-4 py-3">
+          className="sheet pop-in fixed inset-x-3 bottom-24 z-50 flex max-h-[min(75dvh,620px)] flex-col overflow-hidden rounded-[18px] sm:inset-x-auto sm:bottom-28 sm:right-6 sm:w-[400px] lg:bottom-28">
+          <div className="flex shrink-0 items-center gap-3 border-b border-[var(--stroke)] px-4 py-3">
             <SkyOrb size={40} busy={busy} />
             <div className="min-w-0 flex-1">
               <p className="font-display text-[17px] leading-tight">Sky</p>
@@ -86,7 +87,7 @@ export function Companion() {
             )}
             <button onClick={() => setOpen(false)} aria-label="Close assistant" className="grid h-9 w-9 place-items-center rounded-full text-muted hover:bg-[var(--glass)]"><X size={18} /></button>
           </div>
-          <div ref={list} className="flex-1 space-y-3 overflow-y-auto scroll-thin px-4 py-4">
+          <div ref={list} className="min-h-0 flex-1 space-y-3 overflow-y-auto scroll-thin px-4 py-4">
             {msgs.length === 0 && (
               <div className="rounded-[18px] border border-[var(--stroke)] bg-[var(--glass)] p-4 text-sm">
                 <p className="font-semibold">Hi, I&apos;m Sky</p>
@@ -113,7 +114,7 @@ export function Companion() {
               {[0, 1, 2].map((d) => <span key={d} className="h-2 w-2 animate-bounce rounded-full bg-[var(--lagoon)]" style={{ animationDelay: `${d * 120}ms` }} />)}
             </div></div>}
           </div>
-          <div className="border-t border-[var(--stroke)] p-3">
+          <div className="shrink-0 border-t border-[var(--stroke)] p-3">
             <div className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto">
               {ctx.chips.map((c) => (
                 <button key={c} onClick={() => send(c)} disabled={busy}
@@ -132,9 +133,9 @@ export function Companion() {
         </div>
       )}
 
-      <div className="fixed bottom-24 right-3 z-40 flex items-end gap-2 sm:right-6 lg:bottom-6">
+      <div className={cn("fixed bottom-24 right-3 z-40 items-end gap-2 sm:right-6 lg:bottom-6", open ? "hidden sm:flex" : "flex max-sm:[html[data-panel]_&]:hidden")}>
         {bubble && !open && (
-          <button onClick={() => setOpen(true)} className="glass-strong pop-in mb-8 hidden max-w-[220px] sm:block rounded-[16px] rounded-br-sm px-3.5 py-2 text-left text-[13px] font-medium">
+          <button onClick={() => setOpen(true)} className="sheet pop-in mb-8 hidden max-w-[220px] sm:block rounded-[16px] rounded-br-sm px-3.5 py-2 text-left text-[13px] font-medium">
             {bubble}
           </button>
         )}

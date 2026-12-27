@@ -1,13 +1,19 @@
 import "server-only";
 import type { DbClient as SupabaseClient } from "@/lib/db/server";
 import { chunks } from "@/lib/db/chunks";
+import { verdict, worthApplying } from "@/lib/fields";
 
 /** Same rules as radar/mailer.py: who to write to (fits), recruiter email, not nationals-only, recent, nothing in the
  *  outbox, one company per 30 days. */
 export type ApplyCfg = { min_score?: number; daily_cap?: number; max_age_days?: number; lookups_per_day?: number;
-  rule?: "score" | "fresher_pay"; min_monthly_inr?: number; include_unlisted_salary?: boolean; max_experience_years?: number };
+  rule?: "score" | "my_fields" | "fresher_pay"; min_monthly_inr?: number; include_unlisted_salary?: boolean; max_experience_years?: number };
 export type Eligible = { id: string; title: string; company: string; location: string; description: string; ai_score: number | null;
-  ai_reason: string | null; matched_skills: string[]; emails: string[]; salary?: string | null; min_experience?: number | null };
+  ai_reason: string | null; matched_skills: string[]; emails: string[]; salary?: string | null; min_experience?: number | null;
+  flags?: string[] | null; nationality_restricted?: boolean | null };
+
+/** "my_fields" in Settings ("fresher_pay" is its old name): your fields first, then entry-level jobs open to any graduate. */
+export const byFields = (cfg: ApplyCfg) => cfg.rule === "my_fields" || cfg.rule === "fresher_pay";
+const OPEN_SHARE = 0.3; // at most this part of the daily cap goes to jobs outside your fields
 
 const FX_INR: Record<string, number> = { INR: 1, AED: 22.7, OMR: 216, SAR: 22.2, QAR: 22.9, KWD: 270, BHD: 220, USD: 84, EUR: 90, GBP: 105 };
 
@@ -32,9 +38,10 @@ export function monthlyInr(salary: string | null | undefined): number | null {
   return perMonth * rate;
 }
 
-export function fits(j: Pick<Eligible, "ai_score" | "salary" | "min_experience">, cfg: ApplyCfg) {
-  if (cfg.rule !== "fresher_pay") return (j.ai_score ?? 0) >= (cfg.min_score ?? 80);
-  if (j.min_experience != null && j.min_experience > (cfg.max_experience_years ?? 1)) return false;
+export function fits(j: Pick<Eligible, "title" | "description" | "flags" | "nationality_restricted" | "ai_score" | "salary" | "min_experience">, cfg: ApplyCfg) {
+  if (!byFields(cfg)) return (j.ai_score ?? 0) >= (cfg.min_score ?? 80) && verdict(j) !== "never";
+  if (!worthApplying(j)) return false;
+  if (j.min_experience != null && j.min_experience > (cfg.max_experience_years ?? 3)) return false;
   const pay = monthlyInr(j.salary);
   return pay == null ? cfg.include_unlisted_salary ?? true : pay >= (cfg.min_monthly_inr ?? 35000);
 }
@@ -64,16 +71,17 @@ export function omanDayStart(now = Date.now()) {
 export async function eligibleJobs(supabase: SupabaseClient, cfg: ApplyCfg): Promise<Eligible[]> {
   const maxAge = cfg.max_age_days ?? 21;
   const now = Date.now();
-  const byPay = cfg.rule === "fresher_pay";
+  const mine = byFields(cfg);
   let q = supabase.from("jobs")
     .select("id,title,company,location,description,ai_score,ai_reason,matched_skills,emails,salary,min_experience,flags")
     .in("status", ["new", "saved"]).eq("nationality_restricted", false)
     .not("emails", "eq", "{}").gte("found_at", new Date(now - maxAge * DAY).toISOString());
-  q = byPay ? q.order("found_at", { ascending: false }).limit(300)
+  q = mine ? q.gte("ai_score", 15).order("ai_score", { ascending: false }).limit(300)
     : q.gte("ai_score", cfg.min_score ?? 80).order("ai_score", { ascending: false }).limit(80);
   const { data: rows } = await q;
-  const jobs = ((rows ?? []) as (Eligible & { flags?: string[] | null })[])
-    .filter((j) => recruiterEmail(j.emails) && fits(j, cfg) && !(j.flags ?? []).some((f) => f.includes("scam")));
+  const jobs = ((rows ?? []) as Eligible[])
+    .filter((j) => recruiterEmail(j.emails) && fits(j, cfg) && !(j.flags ?? []).some((f) => f.includes("scam")))
+    .map((j) => ({ j, own: verdict(j) === "own" })).sort((a, b) => Number(b.own) - Number(a.own)).map((x) => x.j); // yours first
   if (!jobs.length) return [];
 
   const [queuedParts, { data: recent }] = await Promise.all([
@@ -84,8 +92,9 @@ export async function eligibleJobs(supabase: SupabaseClient, cfg: ApplyCfg): Pro
   const seen = new Set(((recent ?? []) as { jobs: { company: string } | { company: string }[] | null }[])
     .flatMap((r) => (Array.isArray(r.jobs) ? r.jobs : r.jobs ? [r.jobs] : []).map((j) => companyKey(j.company))).filter(Boolean));
   const out: Eligible[] = [];
+  let open = mine ? Math.max(1, Math.round((cfg.daily_cap ?? 5) * OPEN_SHARE)) : Infinity;
   for (const j of jobs) {
-    if (done.has(j.id)) continue;
+    if (done.has(j.id) || (verdict(j) === "open" && open-- <= 0)) continue;
     const key = companyKey(j.company);
     if (key && seen.has(key)) continue;
     if (key) seen.add(key);

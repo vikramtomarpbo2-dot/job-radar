@@ -139,7 +139,7 @@ export function Shell({ children, newCount, lastScan, bell, initial, name }: {
       </aside>
 
       <div className="mx-auto w-full min-w-0 max-w-[1240px] px-4 pb-32 md:px-8 lg:pb-12">
-        <header className="sticky top-0 z-30 -mx-4 flex items-center justify-between gap-3 bg-[linear-gradient(to_bottom,rgba(5,6,10,0.92)_55%,transparent)] px-4 pb-5 pt-3 md:-mx-8 md:px-8 lg:static lg:mx-0 lg:bg-none lg:px-0 lg:py-5">
+        <header className="sticky top-0 z-30 -mx-4 flex items-center justify-between gap-3 bg-[linear-gradient(to_bottom,var(--bg)_78%,transparent)] px-4 pb-5 pt-3 md:-mx-8 md:px-8 lg:static lg:mx-0 lg:bg-none lg:px-0 lg:py-5">
           <div className="flex items-center gap-3 lg:hidden">
             <Link href="/profile" aria-label="Profile"><Avatar initial={initial} className="h-10 w-10" /></Link>
             <span className="font-display text-[17px] leading-none">{APP_NAME}</span>
@@ -162,8 +162,9 @@ export function Shell({ children, newCount, lastScan, bell, initial, name }: {
       <Companion />
       <CommandPalette />
 
-      {/* Mobile tab bar */}
-      <nav aria-label="Main" className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-md items-stretch justify-between rounded-[22px] border border-[var(--stroke-strong)] bg-[var(--dock-bg)] p-1.5 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.9)] backdrop-blur-2xl lg:hidden"
+      {/* Mobile tab bar, with the page fading out behind it */}
+      <div aria-hidden className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-28 bg-[linear-gradient(to_top,var(--bg)_30%,transparent)] lg:hidden" />
+      <nav aria-label="Main" className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-md items-stretch justify-between rounded-[22px] border border-[var(--stroke-strong)] bg-[var(--dock-bg)] p-1.5 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.9)] lg:hidden"
         style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
         {TABS.map(({ href, label, icon: Icon }) => {
           const active = isActive(path, href);
@@ -185,7 +186,7 @@ export function Shell({ children, newCount, lastScan, bell, initial, name }: {
 
       {more && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => setMore(false)}>
-          <div role="dialog" aria-label="More" className="glass-strong sheet-up absolute inset-x-0 bottom-0 rounded-t-[26px] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-label="More" className="sheet sheet-up absolute inset-x-0 bottom-0 rounded-t-[26px] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[var(--stroke-strong)]" />
             <div className="mb-3 flex items-center justify-between">
               <span className="flex items-center gap-2 text-xs text-muted" suppressHydrationWarning><span className="live-dot" />{synced}</span>

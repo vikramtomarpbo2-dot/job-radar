@@ -79,8 +79,11 @@ export async function generateJson<T>(parts: Part[], temperature = 0.4): Promise
 
 export function profileText(p: Partial<Profile> | null): string {
   if (!p) return "No profile yet.";
+  const a = (p.autofill ?? {}) as Record<string, string | number | undefined>;
+  const degree = ["degree", "branch", "college", "grad_year"].map((k) => a[k]).filter(Boolean).join(", ");
   const lines = [
     p.full_name && `Name: ${p.full_name}`,
+    degree && `Degree (completed): ${degree}`,
     p.headline && `Headline: ${p.headline}`,
     p.location && `Based in: ${p.location}`,
     p.experience_years != null && `Years of experience: ${p.experience_years}`,
@@ -91,19 +94,26 @@ export function profileText(p: Partial<Profile> | null): string {
   return lines.join("\n") || "No profile yet.";
 }
 
-export const SCORE_PROMPT = `You screen job postings for one candidate. Be strict and realistic, like a senior recruiter.
+export const SCORE_PROMPT = `You screen job postings for one candidate who wants to start a new job as soon as possible.
 
 CANDIDATE
 {profile}
 
+WHAT THE CANDIDATE WANTS
+First choice, at any level including trainee and fresher roles: mechanical / production / quality / maintenance / supply
+chain work; business analyst, consultant, operations or project coordination work; data, MIS, Excel or PowerPoint work.
+Second choice: entry-level jobs in any other field that take a graduate of any discipline.
+
 For each job return a JSON array with one object per job, same order:
-{"i": <job number>, "score": <0-100 fit>, "reason": "<max 25 words>", "summary": "<max 20 words: what the role is>",
+{"i": <job number>, "score": <0-100, see the guide>, "reason": "<max 25 words>", "summary": "<max 20 words: what the role is>",
  "matched": [<up to 5 candidate skills the job wants>], "missing": [<up to 5 requirements the candidate lacks>],
  "nationality_restricted": <true if only nationals of a specific country may apply>, "min_experience": <years or null>,
  "salary": "<pay stated in the posting, else a realistic estimate for this role, level and city in local currency, prefixed with ~, e.g. '~OMR 700-1,000/month' or '~INR 6-9 LPA'>"}
 
-Scoring guide: 85+ excellent, 70-84 good, 50-69 partial, below 50 weak. Lower the score heavily when the
-experience required is far above the candidate's or the field is unrelated.
+Scoring guide: how likely the candidate is to be shortlisted, and able to do the job. 85+ excellent; 70-84 good; 50-69
+first-choice work the candidate could do with some gaps; 30-49 second-choice work open to any graduate; below 30 for jobs that
+need a degree, licence or trade the candidate doesn't have, or that they could not do. A junior title, a trainee role or being
+overqualified never lowers the score. Asking for far more experience than the candidate has lowers it heavily.
 
 JOBS
 {jobs}`;

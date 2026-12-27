@@ -1,23 +1,27 @@
-"""Finds a recruiter email for strong matches whose posting doesn't list one, so auto-apply can reach them.
+"""Finds a recruiter email for good matches whose posting doesn't list one, so auto-apply can reach them.
 
-Uses Hunter.io's company search (HUNTER_API_KEY; the free plan has about 25 searches a month). Only addresses
-that are clearly for hiring are kept: a generic careers/jobs/HR inbox, or a named person in HR or recruiting,
-with high confidence and not marked invalid. Every company is looked up at most once (results, including
-"nothing found", are cached in the `contacts` table and re-checked after 60 days), and lookups per day are capped.
+First the company's own website (company_site.py; free, SITE_LOOKUPS companies a scan), then, with a HUNTER_API_KEY,
+Hunter.io's company search (the free plan has about 25 searches a month). From Hunter only addresses that are clearly for
+hiring are kept: a generic careers/jobs/HR inbox, or a named person in HR or recruiting, with high confidence and not marked
+invalid. Every company is looked up at most once (results, including "nothing found", are cached in the `contacts` table and
+re-checked after 60 days).
 """
 import datetime as dt
 import logging
 import os
 import re
+from types import SimpleNamespace
 
 import requests
 
-from . import db, notify, usage
+from . import company_site, db, fields, notify, usage, web_search
 from .models import norm
 
 log = logging.getLogger("radar")
 API = "https://api.hunter.io/v2/domain-search"
 RECHECK_DAYS = 60
+SITE_LOOKUPS = 24      # company websites read in one scan
+SITE_SEARCHES = 40     # Google searches a day for websites that can't be guessed (Serper's free credit is limited)
 GENERIC_OK = re.compile(r"^(careers?|jobs?|hr|hiring|recruit\w*|talent\w*|people|resumes?|cv|apply|vacanc\w*|employment|humanresources)[._-]?\w*@", re.I)
 HR_ROLE = re.compile(r"\b(hr|human resources?|recruit\w*|talent|hiring|people (?:partner|operations)|staffing)\b", re.I)
 
@@ -82,25 +86,26 @@ def account():
 
 
 def find(cfg: dict, now: dt.datetime) -> list:
-    """Looks up recruiter emails for today's best email-less matches and fills them into the jobs.
+    """Looks up recruiter emails for the best email-less matches and fills them into the jobs.
     Returns Telegram lines describing what was found."""
-    if not enabled():
-        return []
-    account()
-    min_score = int(cfg.get("min_score", 80))
-    per_day = int(cfg.get("lookups_per_day", 1))
-    max_age = int(cfg.get("max_age_days", 21))
+    from .mailer import MY_FIELDS
+    mine = cfg.get("rule") in MY_FIELDS
+    min_score = 50 if mine else int(cfg.get("min_score", 80))
+    per_day = int(cfg.get("lookups_per_day", 1)) if enabled() else 0
+    if enabled():
+        account()
+    max_age = min(int(cfg.get("max_age_days", 21)), 14)
     try:
-        jobs = db.rows(f"jobs?select=id,title,company,ai_score&status=in.(new,saved)&ai_score=gte.{min_score}"
+        jobs = db.rows(f"jobs?select=id,title,company,ai_score,flags,nationality_restricted&status=in.(new,saved)&ai_score=gte.{min_score}"
                        f"&nationality_restricted=eq.false&emails=eq.{{}}&company=neq.&company=not.is.null"
-                       f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}&order=ai_score.desc&limit=300")
+                       f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}&order=ai_score.desc&limit=400")
     except RuntimeError as ex:
         log.warning("Email finder: jobs unavailable: %s", ex)
         return []
     groups = {}
     for j in jobs:
         key = norm(j.get("company"))
-        if key:
+        if key and (not mine or fields.verdict(SimpleNamespace(**j))[0] == "own"):
             groups.setdefault(key, {"company": j["company"], "ids": [], "best": j.get("ai_score") or 0})["ids"].append(j["id"])
     if not groups:
         return []
@@ -113,6 +118,7 @@ def find(cfg: dict, now: dt.datetime) -> list:
             for c in db.rows(f"contacts?select=company_key,email,checked_at&company_key=in.({','.join(keys[i:i + 100])})"):
                 known[c["company_key"]] = c
         used = len(db.rows(f"contacts?select=company_key&source=eq.hunter&checked_at=gte.{db.iso(day_start)}"))
+        read_today = len(db.rows(f"contacts?select=company_key&source=eq.website&checked_at=gte.{db.iso(day_start)}"))
     except RuntimeError as ex:
         log.warning("Email finder: contacts table unavailable: %s", ex)
         return []
@@ -125,10 +131,20 @@ def find(cfg: dict, now: dt.datetime) -> list:
 
     todo = [k for k in sorted(groups, key=lambda k: groups[k]["best"], reverse=True)
             if k not in known or (not known[k].get("email") and known[k]["checked_at"][:19] < recheck_before[:19])]
-    for key in todo[: max(0, per_day - used)]:
-        g = groups[key]
+    # 1. their own website
+    batch = todo[:SITE_LOOKUPS]
+    search = (lambda q: web_search.search(q, tbs="", num=6)) if web_search.enabled() and read_today < SITE_SEARCHES else None
+    results = company_site.find_many([groups[k]["company"] for k in batch], search) if batch else {}
+    for key in batch:
+        domain, contact = results.get(groups[key]["company"], (None, None))
+        if _remember(key, groups[key], domain, contact, "website", now) and contact:
+            found.append((groups[key], contact))
+    if batch:
+        log.info("Email finder: read %d company websites, %d with an address, %d companies still to check", len(batch), len(found), len(todo) - len(batch))
+    # 2. Hunter, for the best ones their website had nothing for
+    for key in [k for k in batch if not (results.get(groups[k]["company"]) or (None, None))[1]][: max(0, per_day - used)]:
         try:
-            domain, contact = lookup(g["company"])
+            domain, contact = lookup(groups[key]["company"])
         except QuotaError as ex:
             usage.hit("hunter", error=True)
             log.warning("Email finder stopped: %s", ex)
@@ -136,31 +152,34 @@ def find(cfg: dict, now: dt.datetime) -> list:
         except RuntimeError as ex:
             log.warning("Email finder: %s", ex)
             break
-        row = {"company_key": key, "company": g["company"][:200], "domain": domain, "source": "hunter",
-               "checked_at": db.iso(now), "email": None, "name": None, "position": None, "confidence": None}
-        if contact:
-            row.update(contact)
-        try:
-            db.post("contacts?on_conflict=company_key", row, "return=minimal,resolution=merge-duplicates")
-        except RuntimeError as ex:
-            log.warning("Email finder: could not save %s: %s", g["company"], ex)
-            continue
-        if contact:
-            _fill(g["ids"], contact["email"])
-            found.append((g, contact))
-            notify.add("assistant", "contact_found", f"Found a recruiter email for {g['company']}",
-                       f"{contact['email']}{' (' + contact['position'] + ')' if contact.get('position') else ''}. Auto-apply can reach them now.",
-                       f"/jobs/{g['ids'][0]}")
-            log.info("Email finder: %s → %s (%s%%)", g["company"], contact["email"], contact["confidence"])
-        else:
-            log.info("Email finder: no hiring address for %s", g["company"])
+        if _remember(key, groups[key], domain, contact, "hunter", now) and contact:
+            found.append((groups[key], contact))
 
     if not found:
         return []
+    notify.add("assistant", "contact_found", f"Found a recruiter email for {found[0][0]['company']}" + (f" and {len(found) - 1} more" if len(found) > 1 else ""),
+               "; ".join(f"{g['company']}: {c['email']}" for g, c in found)[:400] + ". Auto-apply can reach them now.", f"/jobs/{found[0][0]['ids'][0]}")
     from .telegram import _e
     lines = [f"• <b>{_e(g['company'])}</b> → {_e(c['email'])}{' (' + _e(c['position']) + ')' if c.get('position') else ''}"
              for g, c in found]
-    return [f"🔎 <b>Found recruiter email{'s' if len(found) > 1 else ''}</b> for strong matches\n" + "\n".join(lines)]
+    return [f"🔎 <b>Found recruiter email{'s' if len(found) > 1 else ''}</b> for good matches\n" + "\n".join(lines)]
+
+
+def _remember(key, g, domain, contact, source, now) -> bool:
+    """Saves what was found (or that nothing was) and fills the address into the company's postings."""
+    row = {"company_key": key, "company": g["company"][:200], "domain": domain, "source": source,
+           "checked_at": db.iso(now), "email": None, "name": None, "position": None, "confidence": None}
+    if contact:
+        row.update(contact)
+    try:
+        db.post("contacts?on_conflict=company_key", row, "return=minimal,resolution=merge-duplicates")
+    except RuntimeError as ex:
+        log.warning("Email finder: could not save %s: %s", g["company"], ex)
+        return False
+    if contact:
+        _fill(g["ids"], contact["email"])
+        log.info("Email finder: %s → %s (%s, %s%%)", g["company"], contact["email"], source, contact["confidence"])
+    return True
 
 
 def _fill(ids, email):
@@ -168,3 +187,19 @@ def _fill(ids, email):
         db.patch(f"jobs?id=in.({','.join(ids)})&emails=eq.{{}}", {"emails": [email]})
     except RuntimeError as ex:
         log.warning("Email finder: could not update jobs: %s", ex)
+
+
+def preview(cfg: dict, now: dt.datetime, n: int = 60) -> None:
+    """Reads n company websites and prints what it finds; saves nothing (python main.py --mode test-contacts)."""
+    rows = db.rows(f"jobs?select=title,company,ai_score,flags,nationality_restricted&status=eq.new&ai_score=gte.60&emails=eq.{{}}&company=neq."
+                   f"&found_at=gte.{db.iso(now - dt.timedelta(days=5))}&order=found_at.desc&limit=600")
+    names = list(dict.fromkeys(r["company"] for r in rows if fields.verdict(SimpleNamespace(**r))[0] == "own"))[:n]
+    search = (lambda q: web_search.search(q, tbs="", num=6)) if web_search.enabled() else None
+    found = company_site.find_many(names, search)
+    for name, (site, contact) in found.items():
+        log.info("CONTACT %-45s %-32s %s", name[:45], site or "-", f"{contact['email']} ({contact['confidence']}%)" if contact else "-")
+    log.info("%d companies, %d websites, %d addresses", len(found), sum(bool(s) for s, _ in found.values()), sum(bool(c) for _, c in found.values()))
+    if web_search.enabled():
+        k = now.timetuple().tm_yday * 24 + now.hour
+        for j in web_search.hiring_posts(cfg, k) + web_search.hiring_posts(cfg, k + 5) + web_search.hiring_posts(cfg, k + 11):
+            log.info("POST %s | %s | %s | %s", j.title, j.company or "?", j.emails, j.description[:90].replace("\n", " "))

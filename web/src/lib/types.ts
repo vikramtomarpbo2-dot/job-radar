@@ -63,8 +63,15 @@ export type TailoredCv = {
   contact: { email?: string; phone?: string; location?: string; linkedin?: string };
   summary: string; skills: string[];
   experience: { role: string; company: string; period: string; bullets: string[] }[];
+  projects?: { name: string; bullets: string[] }[];
   education: { degree: string; school: string; year: string }[];
   certifications: string[];
+};
+
+/** A recruiter's answer to an application, and what went back (radar/replies.py). */
+export type Reply = {
+  id: string; job_id: string; from_email: string; subject: string; body: string; received_at: string; kind: string; summary: string | null;
+  open_questions: string[]; state: "noted" | "needs_you" | "answering" | "answered" | "done"; answer: string | null; answered_at: string | null;
 };
 
 export type Watch = {
@@ -107,7 +114,8 @@ export type SearchConfig = {
   };
   digest?: { max_jobs?: number; notify_when_empty?: boolean };
   apply?: { min_score?: number; daily_cap?: number; max_age_days?: number; lookups_per_day?: number; cv_mode?: "uploaded" | "tailored";
-    rule?: "score" | "fresher_pay"; min_monthly_inr?: number; include_unlisted_salary?: boolean; max_experience_years?: number };
+    rule?: "score" | "my_fields" | "fresher_pay"; min_monthly_inr?: number; include_unlisted_salary?: boolean; max_experience_years?: number };
+  replies?: { auto?: boolean; based_in?: string; utc_offset?: number; from?: string; to?: string };
   jobspy?: { enabled?: boolean; daily?: number; workers?: number; sites?: string[]; hours_old?: number; results_per_search?: number; keywords?: string[];
     locations?: { name: string; country: string; label: string }[] };
   [k: string]: unknown;

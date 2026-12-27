@@ -18,12 +18,13 @@ WATI: official WhatsApp Business API; needs a verified business and an approved 
 Both:
   WATI_SLOTS          local hours to send at (WATI default 8,10,12,16,20; WAHA default every hour 8 AM to 11 PM)
   WATI_UTC_OFFSET     hours ahead of UTC for those slots (default 4, Oman)
-  WATI_MONTHLY_CAP    most messages a month (WATI default 200, never more than 950; WAHA: no cap unless set)
+  WATI_MONTHLY_CAP    most messages a month (WATI default 300: the slots plus recruiter replies, never over 950; WAHA: no cap unless set)
   WATI_SEND_EMPTY     1 = still send a short "no new jobs" note in a slot with nothing new (WATI default 1, WAHA 0)
 
 While either is on, it is the only WhatsApp sender: every other WhatsApp message the scanner would send is held back,
 and each slot sends ONE message summarising the jobs found since the previous slot (flattened to one line for a WATI
-template, which can't hold line breaks). Sends are counted in the api_usage table (source "wati") straight away,
+template, which can't hold line breaks). Recruiter replies don't wait for a slot: alert() sends one message in the scan that
+finds them. Sends are counted in the api_usage table (source "wati") straight away,
 which is how a slot is never sent twice and the monthly cap holds even if a scan crashes later.
 """
 import datetime as dt
@@ -85,14 +86,14 @@ def offset() -> dt.timedelta:
 
 
 def monthly_cap() -> int | None:
-    """None = no cap (WAHA, unless WATI_MONTHLY_CAP is set). WATI: default 200, never over HARD_CAP."""
+    """None = no cap (WAHA, unless WATI_MONTHLY_CAP is set). WATI: default 300, never over HARD_CAP."""
     raw = _env("WATI_MONTHLY_CAP")
     if provider() == "waha" and not raw:
         return None
     try:
-        cap = int(raw or "200")
+        cap = int(raw or "300")
     except ValueError:
-        cap = 200
+        cap = 300
     return max(0, cap) if provider() == "waha" else max(0, min(cap, HARD_CAP))
 
 
@@ -276,7 +277,7 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
     try:
         last, month = sent_counts(now_utc)
     except RuntimeError as ex:
-        log.warning("WATI: can't read the send count, so not sending (%s)", ex)
+        log.warning("WhatsApp alerts: can't read the send count, so not sending (%s)", ex)
         return False
     slot = due_slot(now_utc, last)
     if slot is None:
@@ -297,6 +298,39 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
     ok, detail = send(text)
     _record(now_utc, ok, slot if ok else None, error=not ok)
     (log.info if ok else log.warning)(provider().upper() + " %s slot: %s", _hour((slot + offset()).hour), detail)
+    return ok
+
+
+def reply_alert(found: list[dict], app_url: str = "") -> str:
+    """One line for this scan's recruiter replies: who, what they want, what was answered."""
+    from . import whatsapp
+    parts = []
+    for r in found[:4]:
+        done = ("Answered for you." if r["state"] == "answered" else "NEEDS YOUR ANSWER in Gmail." if r["state"] == "needs_you" else "")
+        if r.get("open"):
+            done += f" Please answer: {'; '.join(r['open'][:2])}."
+        parts.append(f"{whatsapp._clean(r['company'], 32)} ({whatsapp._title(r['title'], 40)}): {whatsapp._clean(r['what'], 130)}. {done}".replace("..", ".").strip())
+    more = f" +{len(found) - 4} more." if len(found) > 4 else ""
+    head = "Recruiter reply: " if len(found) == 1 else f"{len(found)} recruiter replies: "
+    return head + "\n".join(parts) + more + (f"\n{app_url.rstrip('/')}/tracker" if app_url else "")
+
+
+def alert(now_utc: dt.datetime, text: str) -> bool:
+    """One message right away, outside the slots. Counts toward the monthly cap."""
+    if not enabled() or not db.enabled() or not text:
+        return False
+    try:
+        _, month = sent_counts(now_utc)
+    except RuntimeError as ex:
+        log.warning("WhatsApp alerts: can't read the send count, so not sending (%s)", ex)
+        return False
+    cap = monthly_cap()
+    if cap is not None and month >= cap:
+        log.warning("WhatsApp alerts: monthly cap reached (%d of %d), reply alert not sent", month, cap)
+        return False
+    ok, detail = send(text)
+    _record(now_utc, ok, error=not ok)  # not a slot, so it never uses up a slot's turn
+    (log.info if ok else log.warning)(provider().upper() + " reply alert: %s", detail)
     return ok
 
 

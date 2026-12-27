@@ -45,6 +45,17 @@ export default async function CvPage({ params }: { params: Promise<{ id: string 
             ))}
           </section>
         )}
+        {(cv.projects ?? []).length > 0 && (
+          <section>
+            <h2>Projects</h2>
+            {cv.projects!.map((p, i) => (
+              <div key={i} className="cv-job">
+                <div className="cv-row"><strong>{p.name}</strong></div>
+                <ul>{p.bullets.map((b, k) => <li key={k}>{b}</li>)}</ul>
+              </div>
+            ))}
+          </section>
+        )}
         {cv.education.length > 0 && (
           <section>
             <h2>Education</h2>
