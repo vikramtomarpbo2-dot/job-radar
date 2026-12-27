@@ -143,6 +143,21 @@ class Answers(unittest.TestCase):
         self.assertIn("I will confirm this separately: Do you own a car", text)
         self.assertEqual(w.found[0]["open"], ["Do you own a car"])
 
+    def test_details_and_a_visit_in_one_mail(self):
+        body = "Please share:\n1. Current CTC:\n2. Notice Period:\n\nNote: Can you attend the interview face to face? on Monday?"
+        w = World([(message("hr@fabrikam.example", body), "77")], [app()], read_as("details", ["Current CTC", "Notice Period"], when="Monday"))
+        text = w.text()
+        self.assertIn("I can't come to your office for this round. Could we hold it online instead?", text)
+        self.assertIn("- Current salary: 5 LPA", text)
+
+    def test_plain_punctuation(self):
+        def ai_(prompt):
+            if "QUESTIONS" in prompt:
+                return {"items": [{"question": "Retail experience", "label": "Retail", "answer": "Not directly yet \u2014 I bring data\u2011driven\u202fExcel reporting."}]}
+            return read_as("details", ["Retail experience"])
+        w = World([(message("hr@fabrikam.example", "Any retail experience?"), "77")], [app()], ai_)
+        self.assertIn("- Retail: Not directly yet, I bring data-driven Excel reporting.", w.text())
+
     def test_an_answer_with_a_number_the_cv_does_not_have_is_dropped(self):
         def ai_(prompt):
             if "QUESTIONS" in prompt:

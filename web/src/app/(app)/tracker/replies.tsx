@@ -37,7 +37,7 @@ export function Replies({ initial }: { initial: ReplyRow[] }) {
               <summary className="flex cursor-pointer list-none items-start gap-3">
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{r.company || r.from_email} <span className="font-normal text-muted">· {r.title}</span></span>
-                  <span className="mt-0.5 block text-sm text-muted">{r.summary || KIND[r.kind] || "Reply"}</span>
+                  {r.summary && <span className="mt-0.5 block text-sm text-muted">{r.summary}</span>}
                   <span className="mt-2 flex flex-wrap items-center gap-1.5">
                     <Chip tone={r.kind === "in_person" || r.kind === "online" ? "good" : r.kind === "money" || r.kind === "rejected" ? "rose" : undefined}>{KIND[r.kind] ?? "Reply"}</Chip>
                     {r.state === "answered" && <Chip tone="lagoon"><Check size={13} />Answered for you</Chip>}

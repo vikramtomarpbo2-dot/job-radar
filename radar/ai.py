@@ -314,6 +314,16 @@ def _groq(prompt: str, deadline_s: float, kind: str, schema: dict | None = None)
     raise TryNext(last or "free daily quota used up on every model")
 
 
+_PLAIN = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2212": "-", "\u00a0": " ", "\u2009": " ", "\u202f": " ", "\u200b": "",
+                         "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2026": "..."})
+
+
+def tidy(s) -> str:
+    """AI text as a person types it: plain hyphens, quotes and spaces, no long dashes, no markdown stars."""
+    s = str(s or "").translate(_PLAIN).replace("**", "")
+    return re.sub(r"\s*\u2014\s*", ", ", s)
+
+
 def parse_json_array(raw: str) -> list:
     """The model's JSON array; if it came back cut off or slightly broken, keep every complete object."""
     raw = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip()).strip()

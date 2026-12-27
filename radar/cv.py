@@ -60,7 +60,7 @@ def _nums(s: str) -> set:
 
 
 def _clean(s, n: int = 400) -> str:
-    return re.sub(r"\s+", " ", str(s or "")).strip()[:n]
+    return re.sub(r"\s+", " ", ai.tidy(s)).strip()[:n]
 
 
 def jobs_held(cv_text: str) -> list[dict]:

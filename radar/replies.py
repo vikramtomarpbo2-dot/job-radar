@@ -54,6 +54,8 @@ PORTAL = re.compile(r"(?:apply|application|submit\w*|upload\w*)\b.{0,80}\b(?:car
 INTERVIEW = re.compile(r"\binterview|walk[- ]?in|\bf2f\b|face[- ]to[- ]face|meet (?:you|with)|visit (?:our|the) office|come (?:to|down|for)|assessment|next round|discussion", re.I)
 IN_PERSON = re.compile(r"face[- ]to[- ]face|\bf2f\b|in[- ]person|walk[- ]?in|at our office|visit (?:our|the) office|come (?:to|down|for|today|tomorrow)|\bvenue\b|"
                        r"(?:location|address)\s*[:\-]", re.I)
+VISIT = re.compile(r"face[- ]to[- ]face|\bf2f\b|\b(?:interview|meet\w*|attend|come|visit)\b.{0,40}\bin[- ]person\b|walk[- ]?in\b|(?:at|visit|to) our office|"
+                   r"\bcome (?:to|down|for|in)\b.{0,40}\b(?:interview|office|meeting|discussion)", re.I)  # they want you there, whatever else they ask
 ONLINE = re.compile(r"google meet|meet\.google|zoom|\bteams\b|video (?:call|interview)|virtual|online interview|telephonic|phone (?:call|interview)|"
                     r"(?:schedule|available for|have) (?:a |your )?(?:quick |short )?call|\bskype\b|webex", re.I)
 DETAILS = re.compile(r"(?:current|expected|last|present) (?:ctc|salary|remuneration|location)|\bctc\b|notice period|following (?:details|information)|"
@@ -268,6 +270,7 @@ EMAIL:
 Return JSON:
 {{"kind": "<one of:
    in_person  they invite the candidate to an interview, walk-in, test or meeting at a place, or ask if the candidate can come in
+              or attend face to face, even when they also ask for details
    online     they invite the candidate to a video or phone interview, or ask when the candidate can talk
    details    they ask questions or want information first (salary, notice period, location, experience...)
    offer      a job offer, joining date, or salary negotiation
@@ -335,8 +338,10 @@ def understand(m: dict) -> dict:
         kind = "offer"
     elif kind in ANSWERED and DOCUMENTS.search(words):
         kind = "documents"
-    text = lambda k, n: re.sub(r"\s+", " ", str(d.get(k) or "")).strip()[:n]  # noqa: E731
-    asks = [re.sub(r"\s+", " ", str(a)).strip(" :?-")[:90] for a in (d.get("asks") or []) if str(a).strip()] if isinstance(d.get("asks"), list) else []
+    elif kind == "details" and VISIT.search(words):
+        kind = "in_person"
+    text = lambda k, n: re.sub(r"\s+", " ", ai.tidy(d.get(k))).strip()[:n]  # noqa: E731
+    asks = [re.sub(r"\s+", " ", ai.tidy(a)).strip(" :?-")[:90] for a in (d.get("asks") or []) if str(a).strip()] if isinstance(d.get("asks"), list) else []
     return {"kind": kind, "asks": asks[:12] or plain["asks"][:12], "when": text("when", 80), "where": text("where", 160),
             "contact": text("contact", 30), "summary": text("summary", 200), "by": "ai"}
 
@@ -344,8 +349,13 @@ def understand(m: dict) -> dict:
 # ------------------------------------------------------------------ writing the answer
 ANSWER = """A recruiter asked a job candidate the questions below. Answer each one for the candidate, in the first person.
 Use only the CV and the saved details. Never claim experience, tools or facts they don't show. When the CV shows no such
-experience, say so plainly and name the closest real experience in it. Max 30 words per answer, plain English.
-When the answer is a personal fact or preference that is in neither (owning a laptop, a shift, a date), use an empty answer.
+experience, say "Not directly yet" and add one real strength from the CV that would help in this job (Excel reporting, data
+analysis, process improvement, client work...). Never mention job searching or tools built for it. Max 25 words per answer,
+plain English. When the answer is a personal fact or preference that is in neither (owning a laptop, a shift, a date), use an
+empty answer.
+
+THE JOB
+{job}
 
 QUESTIONS
 {asks}
@@ -363,14 +373,15 @@ def _numbers(s: str) -> set:
     return set(re.findall(r"\d+(?:\.\d+)?", s or ""))
 
 
-def from_cv(asks: list[str], profile: dict, facts: list) -> dict:
+def from_cv(asks: list[str], profile: dict, facts: list, job: dict | None = None) -> dict:
     """{question: (label, answer)} for questions the saved details don't cover. Empty when the AI isn't available."""
     if not asks:
         return {}
     saved = "\n".join(f"{label}: {v}" for _, label, v in facts if v and label not in ("Phone", "Email", "Name"))
     cv = ai._profile_text(profile, 8000)
     try:
-        raw = ai._generate(ANSWER.format(asks="\n".join(f"- {a}" for a in asks), facts=saved, cv=cv), deadline_s=80, kind="write")
+        about = " at ".join(x for x in ((job or {}).get("title"), (job or {}).get("company")) if x) or "?"
+        raw = ai._generate(ANSWER.format(job=about, asks="\n".join(f"- {a}" for a in asks), facts=saved, cv=cv), deadline_s=80, kind="write")
         items = [x for x in ai.parse_json_array(raw) if isinstance(x, dict)]
     except RuntimeError as ex:
         log.info("Questions left to you: %s", str(ex)[:160])
@@ -378,9 +389,9 @@ def from_cv(asks: list[str], profile: dict, facts: list) -> dict:
     ok, out = _numbers(cv + saved), {}
     for i, a in enumerate(asks):
         x = next((x for x in items if str(x.get("question") or "").strip().lower()[:30] == a.lower()[:30]), items[i] if i < len(items) and len(items) == len(asks) else {})
-        text = re.sub(r"\s+", " ", str(x.get("answer") or "")).strip()
+        text = re.sub(r"\s+", " ", ai.tidy(x.get("answer"))).strip()
         if len(text) >= 2 and len(text) <= 320 and not (_numbers(text) - ok - _numbers(a)) and not re.search(r"\[[^\]]+\]|n/?a$", text, re.I):
-            out[a] = (re.sub(r"\s+", " ", str(x.get("label") or a)).strip(" :?")[:50], text)
+            out[a] = (re.sub(r"\s+", " ", ai.tidy(x.get("label") or a)).strip(" :?")[:50], text)
     return out
 
 
@@ -396,7 +407,7 @@ def answers(asks: list[str], profile: dict, job: dict, s: dict) -> tuple[list[tu
                 rows.append(hit)
         elif not re.search(r"interview|face[- ]to[- ]face|\bf2f\b|\bcv\b|resume|come (?:to|for)|attend|available|availability", a, re.I):
             open_.append(a)
-    more = from_cv(open_, profile, facts)
+    more = from_cv(open_, profile, facts, job)
     for a in open_:
         if a in more and more[a][0].lower() not in seen:
             seen.add(more[a][0].lower())

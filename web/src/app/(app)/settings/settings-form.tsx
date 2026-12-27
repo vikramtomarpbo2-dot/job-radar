@@ -10,7 +10,7 @@ import { LOCATION_GROUPS, PRIORITIES, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURC
 const MODES = [
   { v: "approve", t: "I send each one myself", d: "AI writes the email in the job's Apply kit; you press Send in the app." },
   { v: "auto_score", t: "Ask me on Telegram (recommended)", d: "For strong matches with a recruiter email, AI drafts the email and Telegram shows it. Tap Send and it goes out from your Gmail with your CV." },
-  { v: "full_auto", t: "Send automatically", d: "Strong matches with a recruiter email get the application straight away, no questions asked. Telegram tells you what was sent." },
+  { v: "full_auto", t: "Send automatically", d: "Jobs that fit the rule below and have a recruiter email get the application straight away, no questions asked. Telegram tells you what was sent." },
 ] as const;
 
 const REPLY_DEFAULTS = { auto: true, based_in: "Oman", utc_offset: 4, from: "09:00", to: "17:30" };
@@ -270,8 +270,8 @@ export function SettingsForm({ initial, status, suggest }: {
               </label>
               <label className="block">
                 <span className="text-sm text-muted">
-                  Email finder: look up {ap.lookups_per_day ?? 1} compan{(ap.lookups_per_day ?? 1) === 1 ? "y" : "ies"} a day
-                  {(ap.lookups_per_day ?? 1) === 0 ? " (off)" : ""} <span className="text-faint">· free Hunter plan ≈ 1 a day</span>
+                  Hunter lookups for recruiter emails: {(ap.lookups_per_day ?? 1) === 0 ? "off" : `${ap.lookups_per_day ?? 1} a day`}
+                  <span className="text-faint"> · on top of the company websites each scan reads for free</span>
                 </span>
                 <input type="range" min={0} max={5} value={ap.lookups_per_day ?? 1} className="mt-2 w-full"
                   onChange={(e) => setAp({ lookups_per_day: Number(e.target.value) })} />
@@ -293,7 +293,7 @@ export function SettingsForm({ initial, status, suggest }: {
               </div>
               <p className="text-xs text-faint">
                 Always skipped: postings without a recruiter email, nationals-only roles, and any company you emailed in the last 30 days.
-                Emails go out from your Gmail with the CV on your Profile attached.
+                Emails go out from your Gmail.
               </p>
             </div>
           )}
@@ -311,8 +311,8 @@ export function SettingsForm({ initial, status, suggest }: {
             Offers, documents and anything about money are left to you.
           </p>
           {rep.auto && (
-            <div className="mt-4 grid grid-cols-3 gap-3 text-sm">
-              <label className="text-muted">I&apos;m in
+            <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+              <label className="col-span-2 text-muted">I&apos;m in
                 <select className="field mt-1.5" value={rep.based_in}
                   onChange={(e) => setRep({ based_in: e.target.value, utc_offset: COUNTRIES.find(([c]) => c === e.target.value)?.[1] ?? 4 })}>
                   {COUNTRIES.map(([c]) => <option key={c}>{c}</option>)}
