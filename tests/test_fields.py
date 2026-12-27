@@ -12,14 +12,17 @@ from .sample import job
 ROOT = pathlib.Path(__file__).parent.parent
 OWN = ["Mechanical Engineer", "Graduate Engineer Trainee - Production", "Quality Engineer", "Maintenance Engineer", "Business Analyst",
        "Management Consultant", "MIS Executive", "Data Entry Operator", "Data Analyst (Fresher)", "Supply Chain Executive", "Excel Executive",
-       "Logistics Analyst", "Sales MIS Executive", "HR Data Analyst", "Business Analyst - Hotels", "Back Office Executive (Non Voice)", "Analyst"]
+       "Logistics Analyst", "Sales MIS Executive", "HR Data Analyst", "Business Analyst - Hotels", "Back Office Executive (Non Voice)", "Analyst",
+       "Business Analyst - Real Estate", "Healthcare Business Analyst", "Insurance Operations Executive", "Travel Operations Executive"]
 FOCUS = ["Business Analyst", "Business Consultant", "Business Operations Analyst", "Operations Consultant", "Process Improvement Analyst",
          "Management Analyst", "Project Coordinator", "Operations Manager", "Strategy & Business Operations", "Junior Business Analyst", "PMO Analyst",
          "Lean Consultant", "MIS Executive", "Sales Operations Analyst"]
 UNWANTED = ["Sales Executive", "Sales Engineer", "Inside Sales Executive", "Business Development Executive", "Telecaller", "International Voice Process Executive",
             "Freight Forwarding Executive", "Logistics Executive", "Warehouse Executive", "Dispatch Executive", "Export Documentation Executive",
             "Store Keeper", "Customs Clearance Executive", "Digital Marketing Executive", "Relationship Manager", "Management Trainee - Sales",
-            "Customer Support Executive", "HR Executive", "Human Resource Executive", "Hotel Management Trainee", "Stock Market Trader", "Accountant"]
+            "Customer Support Executive", "HR Executive", "Human Resource Executive", "Hotel Management Trainee", "Stock Market Trader", "Accountant",
+            "Real Estate Salesperson", "Property Consultant", "Travel Consultant", "Event Management Trainee",
+            "Management Trainee (US Recruitment)"]
 NEVER = ["Dentist", "Dental Surgeon - Fresher", "Physiotherapist", "Staff Nurse", "English Teacher", "Pharmacist", "Chartered Accountant",
          "Makeup Artist Trainer", "Civil Site Engineer", "Female Receptionist", "Full time orthodontist", "Playgroup Assistant"]
 
@@ -55,7 +58,7 @@ class Fields(unittest.TestCase):
     def test_open_to_any_graduate(self):
         self.assertEqual(fields.verdict(job("Office Executive", "Any graduate can apply, freshers welcome."))[0], "open")
         self.assertEqual(fields.verdict(job("Office Executive", "Needs 5 years in telecom."))[0], "")
-        self.assertEqual(fields.verdict(job("Travel Desk Executive", flags=[fields.OPEN]))[0], "open")
+        self.assertEqual(fields.verdict(job("Office Assistant", flags=[fields.OPEN]))[0], "open")
         self.assertEqual(fields.verdict(job("Mechanical Engineer", flags=[fields.NOT_YOURS]))[0], "")
 
     def test_worth_applying_needs_a_score(self):

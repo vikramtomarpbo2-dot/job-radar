@@ -17,7 +17,9 @@ const RX = {
 export type FieldJob = { title: string; description?: string | null; flags?: string[] | null; ai_score?: number | null; nationality_restricted?: boolean | null };
 
 function yours(title: string) {
-  return RX.data.test(title) || RX.mechanical.test(title) || (RX.business.test(title) && !RX.notConsulting.test(title));
+  // "Associate Consultant - Real Estate" sells houses; "Business Analyst - Insurance" and "Insurance Operations Executive" are your work
+  const otherConsulting = title.toLowerCase().includes("consult") && RX.notConsulting.test(title) && !RX.analyst.test(title);
+  return RX.data.test(title) || RX.mechanical.test(title) || (RX.business.test(title) && !otherConsulting);
 }
 
 /** A line of work you leave out: sales, telecalling, freight, logistics, stores. "Logistics Analyst" and "Sales MIS" are fine. */

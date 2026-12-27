@@ -32,7 +32,8 @@ def group(title: str) -> str:
         return "data"
     if _RX["mechanical"].search(t):
         return "mechanical"
-    if _RX["business"].search(t) and not _RX["not_consulting"].search(t):
+    # "Associate Consultant - Real Estate" sells houses; "Business Analyst - Insurance" and "Insurance Operations Executive" are your work
+    if _RX["business"].search(t) and not ("consult" in t.lower() and _RX["not_consulting"].search(t) and not _RX["analyst"].search(t)):
         return "business"
     return ""
 

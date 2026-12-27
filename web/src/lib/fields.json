@@ -49,7 +49,7 @@
     "\\bbd[em]\\b", "lead gen", "wealth", "client acquisition", "customer acquisition", "acquisition (?:manager|exec|officer)", "admissions? (?:exec|officer|counsel|coord|manager)", "(?:equity|stock|share|forex|commodity)(?: market)? (?:trader|dealer|advis|brok)", "customer (?:support|service|care)", "people operations", "\\baccountant\\b", "recruiter\\b", "\\bhr recruit", "talent acquisition", "digital market", "\\bseo\\b", "social media",
     "marketing (?:exec|trainee|intern|associate|officer|manager|represent)", "field (?:officer|boy|sales|marketing)", "sales (?:exec|officer|manager|rep|engineer|promoter|consult|person|man\\b|girl)",
     "\\bstores?\\b (?:exec|in-?charge|keep|assist|manager|officer|supervisor|associate|help)", "store[- ]?keeper", "(?:retail|showroom|shop) (?:assoc|assist|sales|exec|store)",
-    "\\bpickers?\\b", "\\bpackers?\\b", "\\bloaders?\\b", "\\bhelpers?\\b", "office boy", "\\bpeon\\b", "data cent(?:er|re) (?:logistic|tech)"
+    "\\bpickers?\\b", "\\bpackers?\\b", "\\bloaders?\\b", "\\bhelpers?\\b", "office boy", "\\bpeon\\b", "data cent(?:er|re) (?:logistic|tech)", "\\bsales(?:person|man|woman|people)\\b", "(?:property|real estate|realty) (?:consult|advis|agent|sales|exec|trainee|intern|associate|broker)", "fund[- ]?rais", "\\bwedding", "\\bevents? (?:manage|plann|co-?ord|exec|intern|trainee)", "\\b(?:travel|tours?|visa|holidays?) (?:consult|exec|agent|advis|sales|desk)", "\\b(?:us|uk|it|bench) recruit"
   ],
   "unwanted_unless_analyst": [
     "\\bsales\\b", "business develop", "logistic", "warehous", "transport", "\\bshipping\\b", "\\b(?:dis|des)patch", "\\b(?:import|export)s?\\b", "\\bexim\\b", "\\bfleet\\b", "hotel", "human resources?", "\\bhr\\b"
