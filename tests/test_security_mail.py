@@ -1,4 +1,5 @@
 """Security: nobody can get the app to email your phone number and salary by writing in a recruiter's name."""
+import datetime as dt
 import unittest
 from unittest import mock
 
@@ -117,10 +118,48 @@ class Filters(unittest.TestCase):
 
     def test_a_bounce_cannot_add_a_filter(self):
         with mock.patch.object(db, "post"), mock.patch.object(db, "patch") as patch:
-            import datetime as dt
             bounces.block("a&state=neq.x@b.example", "gone", dt.datetime(2026, 12, 27))
             self.assertNotIn("&state=neq", patch.call_args[0][0])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Bounces(unittest.TestCase):
+    """Only a real bounce stops the app from writing to a recruiter."""
+    GMAIL = "mx.google.com; dkim=pass header.i=@googlemail.com header.s=s1; spf=pass smtp.helo=x.google.com; dmarc=pass header.from=googlemail.com"
+    MINE = {"<app-1@example.org>"}
+
+    def bounce(self, sender, auth=None, quoted="", to="hr@fabrikam.example"):
+        m = message(sender, f"The response was: address not found\nYour message wasn't delivered to {to} because it doesn't exist.\n{quoted}",
+                    subject="Delivery Status Notification (Failure)", Authentication_Results=auth or "")
+        self.assertEqual(bounces.failed_recipients(m), {to})
+        return bounces.proven(m.as_bytes(), to, self.MINE)
+
+    def test_real_ones_count(self):
+        self.assertTrue(self.bounce("mailer-daemon@googlemail.com", self.GMAIL))
+        self.assertTrue(self.bounce("postmaster@fabrikam.example", PASS))
+        self.assertTrue(self.bounce("postmaster@mail.other.example", None, "Message-ID: <app-1@example.org>"))
+
+    def test_fake_ones_do_not(self):
+        self.assertFalse(self.bounce("mailer-daemon@googlemail.com"))
+        self.assertFalse(self.bounce("mailer-daemon@googlemail.com", FAIL))
+        self.assertFalse(self.bounce("mailer-daemon@evil.example", "mx.google.com; dkim=pass header.i=@evil.example; dmarc=pass header.from=evil.example"))
+        self.assertFalse(self.bounce("mailer-daemon.x@gmail.com", "mx.google.com; dkim=pass header.i=@gmail.com; dmarc=pass header.from=gmail.com"))
+        self.assertFalse(self.bounce("postmaster@evil.example", None, "Message-ID: <another@example.org>"))
+        self.assertFalse(bounces.proven(message("postmaster@evil.example", "x").as_bytes(), "hr@fabrikam.example", set()))
+
+    def test_a_fake_one_blocks_nobody(self):
+        """The whole check, with a mailbox that holds one real and one fake bounce."""
+        real = message("mailer-daemon@googlemail.com", "Your message wasn't delivered to gone@fabrikam.example because", Authentication_Results=self.GMAIL)
+        fake = message("mailer-daemon@googlemail.com", "Your message wasn't delivered to hr@fabrikam.example because", Authentication_Results=FAIL)
+        imap = mock.Mock()
+        imap.select.return_value = ("OK", [b"2"])
+        imap.search.side_effect = [("OK", [b"1 2"]), ("OK", [b""])]
+        imap.fetch.side_effect = [("OK", [(b"1", real.as_bytes())]), ("OK", [(b"2", fake.as_bytes())])]
+        rows = [{"to_email": "hr@fabrikam.example", "message_id": "<app-1@example.org>"}, {"to_email": "gone@fabrikam.example", "message_id": None}]
+        with mock.patch.object(bounces.imaplib, "IMAP4_SSL", return_value=imap), mock.patch("radar.mailer.creds", return_value=("me", "pw")), \
+             mock.patch.object(db, "rows", side_effect=lambda q: rows if q.startswith("outbox") else []), mock.patch.object(bounces, "block") as block:
+            self.assertEqual(bounces.check(dt.datetime(2026, 12, 27, tzinfo=dt.timezone.utc)), ["gone@fabrikam.example"])
+        self.assertEqual(block.call_count, 1)
