@@ -21,6 +21,8 @@ SCANNER_SG = "sg-081a5b34aecbc77de"
 SUBNET = "subnet-07f0d36783d64274d"
 TASK_FAMILY, EXEC_ROLE = "seekers-rest-scanner", "seekers-rest-scanner-exec"
 TAGS = [{"Key": "app", "Value": APP}]
+# This exact build, by checksum: "latest" would run whatever was published last, next to a linked WhatsApp account
+IMAGE = "devlikeapro/waha:latest-2026.11.1@sha256:10269d02a020472ca6ed6d58a3a7c3a67cae6a551bb45ebdfe3492077121feaf"
 
 USER_DATA = """#!/bin/bash
 set -euo pipefail
@@ -35,7 +37,7 @@ docker run -d --name waha --restart unless-stopped -p 3000:3000 \\
   -e WAHA_API_KEY="$KEY" -e WHATSAPP_API_KEY="$KEY" \\
   -e WHATSAPP_DEFAULT_ENGINE=NOWEB -e WHATSAPP_START_SESSION=default -e WHATSAPP_RESTART_ALL_SESSIONS=True \\
   -e WHATSAPP_SWAGGER_ENABLED=False -e WAHA_DASHBOARD_ENABLED=False -e WAHA_PRINT_QR=False \\
-  devlikeapro/waha:latest
+  IMAGE_REF
 """
 
 
@@ -81,8 +83,8 @@ def main():
         inst = running[0]["Instances"][0]
     else:
         ami = ssm.get_parameter(Name="/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64")["Parameter"]["Value"]
-        inst = ec2.run_instances(ImageId=ami, InstanceType="t3.micro", MinCount=1, MaxCount=1, UserData=USER_DATA,
-                                 IamInstanceProfile={"Name": role}, MetadataOptions={"HttpTokens": "required"},
+        inst = ec2.run_instances(ImageId=ami, InstanceType="t3.micro", MinCount=1, MaxCount=1, UserData=USER_DATA.replace("IMAGE_REF", IMAGE),
+                                 IamInstanceProfile={"Name": role}, MetadataOptions={"HttpTokens": "required", "HttpPutResponseHopLimit": 1},  # the container can't ask for the server's own rights
                                  NetworkInterfaces=[{"DeviceIndex": 0, "SubnetId": SUBNET, "Groups": [sg], "AssociatePublicIpAddress": True}],
                                  BlockDeviceMappings=[{"DeviceName": "/dev/xvda", "Ebs": {"VolumeSize": 8, "VolumeType": "gp3", "Encrypted": True}}],
                                  TagSpecifications=[{"ResourceType": "instance", "Tags": TAGS + [{"Key": "Name", "Value": f"{APP}-waha"}]}])["Instances"][0]

@@ -1,0 +1,88 @@
+name: Checks
+
+# Runs on every pull request, on main and once a week: all tests (attacks on the website, the extension, the database rules, mail
+# and scanner included), known holes in packages, and a real build. Reads the code only: it gets no key and sends nothing.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 5 * * 1"   # new holes in packages turn up without any change here
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scanner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install exactly as the scanner on AWS does
+        run: pip install --quiet --disable-pip-version-check -r requirements.txt -r requirements-jobspy.txt
+      - name: Throwaway database
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -qc "create role checks superuser login password 'checks'"
+      - name: Tests
+        env:
+          TEST_DB: host=127.0.0.1 user=checks password=checks
+        run: python -m unittest discover -s tests -t . -v
+      - name: Starts and loads every part
+        run: |
+          python main.py --help > /dev/null
+          python -c "import jobspy, fpdf, pywebpush, boto3, curl_cffi; print('packages load')"
+      - name: Known holes in packages
+        run: |
+          python -m venv "$RUNNER_TEMP/audit" && "$RUNNER_TEMP/audit/bin/pip" install --quiet pip-audit==2.10.1
+          for f in requirements.txt requirements-jobspy.txt; do
+            # CVE-2026-137940 (pillow): no fixed version exists yet. Remove the exception when one does.
+            "$RUNNER_TEMP/audit/bin/pip-audit" -r "$f" --require-hashes --disable-pip --ignore-vuln CVE-2026-137940
+          done
+
+  website:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    env:
+      AMPLIFY_BACKEND_URL: http://127.0.0.1:4801   # the tests' own invented backend
+      AMPLIFY_BACKEND_PUBLISHABLE_KEY: test
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx eslint src
+      - run: npx next build
+      - run: npm test
+      - name: The served extension is the one in the repo
+        run: |
+          mkdir "$RUNNER_TEMP/ext" && unzip -q public/seekers-autofill.zip -d "$RUNNER_TEMP/ext"
+          for f in manifest.json background.js content.js engine.js popup.html popup.js; do cmp "../extension/$f" "$RUNNER_TEMP/ext/$f"; done
+      - name: Known holes in packages
+        # better-auth's phone sign-in hole (GHSA-q747-mqgr-4gh7) has no fix for Amplify's library yet; this app has no phone sign-in.
+        run: |
+          npm audit --json > "$RUNNER_TEMP/audit.json" || true
+          node -e '
+            const known = new Set(["GHSA-q747-mqgr-4gh7"]);
+            const all = Object.values(JSON.parse(require("fs").readFileSync(process.argv[1])).vulnerabilities);
+            const found = all.flatMap((v) => v.via).filter((v) => typeof v === "object" && !known.has(v.url.split("/").pop()));
+            for (const v of found) console.log(`${v.severity}: ${v.title} ${v.url}`);
+            console.log(found.length ? "" : "nothing new");
+            process.exit(found.length ? 1 : 0);' "$RUNNER_TEMP/audit.json"

@@ -532,9 +532,8 @@ def main():
         if scan == "morning":
             daily_notifications(now, min_alert)
             if scale_blocked:
-                notify.add("system", "scale_blocked", "Free max is waiting for your own scanning computer",
-                           "Scans still run on GitHub's free minutes with normal limits. Set up a runner (docs/RUNNER.md) "
-                           "or tick “My repository is public” in Settings.", "/settings")
+                notify.add("system", "scale_blocked", "Free max needs the scans on AWS",
+                           "This scan ran on GitHub's free minutes with normal limits. The hourly scans belong on AWS (infra/aws/README.md).", "/settings")
             for r in usage.rows(now):
                 lim, left = r.get("quota_limit"), r.get("quota_remaining")
                 if lim and left is not None and left < lim * 0.2:

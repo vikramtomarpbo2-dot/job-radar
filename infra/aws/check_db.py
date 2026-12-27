@@ -1,4 +1,4 @@
-"""Read-only health check of an Amplify backend's Data API, as the scanner uses it (run by aws-data.yml, mode=check).
+"""Read-only health check of an Amplify backend's Data API, as the scanner uses it (run by hand).
 Prints status codes only, never row contents. Env: AMPLIFY_BACKEND_URL, AWS_REGION."""
 import collections
 import os
