@@ -617,9 +617,11 @@ def replies_update(replies: list) -> str:
             w = r["when"]
             cal = short(calendar_link(f"Interview: {r.get('title') or ''} · {r.get('company') or ''}", w, r.get("subject") or ""))
             out.append(f"📅 {w:%a %d %b, %I:%M %p}".replace(" 0", " ") + f" → add to calendar: {cal}")
-        if r.get("suggested"):
-            out += ["", "✍️ *Suggested reply:*", _clean(r["suggested"], 700)]
-        if r.get("addr"):
+        if r.get("state") == "answered":
+            out += ["", "✅ *Answered for you:*", _clean(r.get("answer"), 700)]
+        if r.get("open"):
+            out.append("✋ They also asked: " + _clean("; ".join(r["open"][:3]), 200))
+        if r.get("addr") and r.get("state") != "answered":
             out.append("📧 Reply in Gmail: " + short("https://mail.google.com/mail/u/0/#search/" + quote(f"from:{r['addr']}")))
     return "\n".join(out)
 

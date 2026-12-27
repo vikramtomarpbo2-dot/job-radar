@@ -7,6 +7,7 @@ import { Panel, PanelTitle, ScoreOrb, Chip, btn } from "@/components/ui";
 import { cn, flagOf, recruiterSearchUrl, scoreWord, shortDate, timeAgo } from "@/lib/format";
 import { aiConfigured } from "@/lib/gemini";
 import { companyKey } from "@/lib/autoapply";
+import { OPEN } from "@/lib/fields";
 import { StatusControl, NotesBox, ScoreButton, CopyButton, InterviewBox } from "./job-actions";
 import { KitPanel } from "./kit-panel";
 
@@ -89,11 +90,12 @@ export default async function JobPage({ params, searchParams }: {
             <PanelTitle aside={<ScoreButton id={j.id} scored={j.ai_score != null} aiReady={aiConfigured()} />}>AI analysis</PanelTitle>
             {j.ai_reason ? <p className="leading-relaxed">{j.ai_reason}</p>
               : <p className="text-sm text-muted">Not scored yet. Score it to see how well it fits your CV.</p>}
-            {(j.nationality_restricted || j.flags.length > 0 || (j.min_experience ?? 0) > 3) && (
+            {j.flags.includes(OPEN) && <p className="mt-4"><Chip tone="good">Open to any graduate</Chip></p>}
+            {(j.nationality_restricted || j.flags.some((f) => f !== OPEN) || (j.min_experience ?? 0) > 3) && (
               <ul className="mt-4 space-y-2 text-sm">
                 {j.nationality_restricted && <li className="flex gap-2 text-rose"><ShieldAlert size={16} className="mt-0.5 shrink-0" />Open only to nationals of a specific country.</li>}
                 {(j.min_experience ?? 0) > 3 && <li className="flex gap-2 text-amber"><TriangleAlert size={16} className="mt-0.5 shrink-0" />Asks for at least {j.min_experience} years of experience.</li>}
-                {j.flags.map((f) => <li key={f} className="flex gap-2 text-amber"><TriangleAlert size={16} className="mt-0.5 shrink-0" />{f}</li>)}
+                {j.flags.filter((f) => f !== OPEN).map((f) => <li key={f} className="flex gap-2 text-amber"><TriangleAlert size={16} className="mt-0.5 shrink-0" />{f}</li>)}
               </ul>
             )}
             {j.matched_skills.length > 0 && (

@@ -3,11 +3,15 @@
 Settings → "How applications are sent":
   approve    you send each one from the app; this only delivers emails you queued there
   auto_score AI drafts emails for strong matches and Telegram asks you; one tap and the next scan sends it
-  full_auto  AI drafts and sends to strong matches by itself, within a daily cap
+  full_auto  AI drafts and sends by itself, within a daily cap
 
-Safety rails: only postings that list a real recruiter email (from the posting, or found by contacts.py), never
-nationality-restricted roles, one email per company per 30 days, a daily cap, and every send is logged in the outbox
-and reported on Telegram.
+Who gets one (fields.py): jobs in your own fields first, best match first, then entry-level jobs open to any graduate,
+which take at most OPEN_SHARE of the daily cap. Each gets its own email and its own one-page CV (cv.py). Automatic ones
+are written at any hour and go out while the recruiter is at work (9 AM to 6 PM on a working day there), a few per scan.
+
+Safety rails: only postings that list a real recruiter email (from the posting, or found by contacts.py), never jobs from
+another profession or limited to women or nationals, one email per company per 30 days, a daily cap, and every send is
+logged in the outbox and reported on Telegram.
 
 Candidates are this scan's new jobs plus earlier strong matches still waiting for review (status new or saved,
 found in the last `max_age_days`, nothing in the outbox yet), so switching auto-apply on also covers jobs already
@@ -19,10 +23,13 @@ import logging
 import os
 import re
 import smtplib
+import time
+from types import SimpleNamespace
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from . import ai, bounces, db, notify, usage
+from . import ai, availability, bounces, db, fields, notify, usage
+from . import cv as cvs
 
 log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
@@ -36,6 +43,9 @@ NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|a
 MANGLED = re.compile(r"^[._-]|[._-]@|\.\.|^([^@]+)-\1@")  # also "name-name@", a doubled scrape
 MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
+DRAFTS_PER_SCAN = 12  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
+OPEN_SHARE = 0.3  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
+MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
 
 
 def creds():
@@ -125,42 +135,15 @@ def check(now):
 
 
 # ------------------------------------------------------------------ drafting
-PROMPT = """You are an expert career coach. Write the application email this candidate sends to the recruiter.
-Plain, confident English. Never invent experience, employers, degrees or numbers the profile doesn't support.
-
-CANDIDATE
-{profile}
-
-JOB
-Title: {title}
-Company: {company}
-Location: {location}
-Why it fits: {reason}  Matched skills: {matched}
-Description:
-{description}
-
-Return JSON: {{"subject": "<subject line, max 12 words, includes the job title>",
- "body": "<email body, 110-160 words: greeting, why this role, 2 concrete matching strengths, mentions the CV is attached,
- polite close, sign-off with the candidate's name{name_hint}>"}}"""
+def draft(job, profile, cfg=None):
+    """(subject, body, CV made for this job or None)"""
+    d = cvs.write(job, profile, cfg, with_cv=((cfg or {}).get("apply") or {}).get("cv_mode", "tailored") == "tailored")
+    return d["subject"], d["body"], d["cv"]
 
 
-def draft(job, profile):
-    raw = ai._generate(deadline_s=90, kind="write", prompt=PROMPT.format(
-        profile=ai._profile_text(profile), title=job.title, company=job.company or "the company", location=job.location,
-        reason=job.ai_reason, matched=", ".join(job.matched_skills), description=(job.description or "")[:5000] or "(none)",
-        name_hint=f" ({profile['full_name']})" if profile.get("full_name") else ""))
-    try:
-        d = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()))
-    except ValueError:
-        raise ValueError("draft wasn't valid JSON") from None
-    if isinstance(d, list):  # the model sometimes wraps the object in a list
-        d = next((x for x in d if isinstance(x, dict)), {})
-    if not isinstance(d, dict):
-        raise ValueError("draft wasn't a JSON object")
-    subject, body = str(d.get("subject") or "").strip(), str(d.get("body") or "").strip()
-    if not subject or len(body) < 60:
-        raise ValueError("empty draft")
-    return subject[:200], body
+def _kit(uid, subject, body, cv) -> dict:
+    """The application as the job page shows it."""
+    return dict({"job_id": uid, "email_subject": subject, "email_body": body}, **({"tailored_cv": cv} if cv else {}))
 
 
 JOB_COLS = ("id,title,company,location,description,ai_score,ai_reason,matched_skills,emails,nationality_restricted,"
@@ -201,12 +184,15 @@ def monthly_inr(salary: str) -> float | None:
 
 
 def fits(j, cfg) -> bool:
-    """Who auto-apply writes to. rule "fresher_pay": every fresher job (any field) that pays at least min_monthly_inr a
-    month, or doesn't say when include_unlisted_salary is on. Otherwise strong matches only (min_score)."""
-    if cfg.get("rule") != "fresher_pay":
-        return (j.ai_score or 0) >= int(cfg.get("min_score", 80))
+    """Who auto-apply writes to. rule "my_fields": your fields and entry-level jobs open to any graduate, asking for at most
+    max_experience_years and, when the posting says what it pays, paying at least min_monthly_inr a month. Otherwise strong
+    matches only (min_score). Jobs from another profession, or limited to women or nationals, are out either way."""
+    if cfg.get("rule") not in MY_FIELDS:
+        return (j.ai_score or 0) >= int(cfg.get("min_score", 80)) and fields.verdict(j)[1] in ("", "not your field")
+    if not fields.worth_applying(j):
+        return False
     exp = getattr(j, "min_experience", None)
-    if exp is not None and exp > float(cfg.get("max_experience_years", 1)):
+    if exp is not None and exp > float(cfg.get("max_experience_years", 3)):
         return False
     pay = monthly_inr(getattr(j, "salary", "") or "")
     if pay is None:
@@ -218,10 +204,11 @@ def pending(cfg, now, limit=60):
     """Earlier jobs auto-apply would write to (fits) with a recruiter email that nobody has applied to or drafted for yet."""
     from .models import Job
     min_score, max_age = int(cfg.get("min_score", 80)), int(cfg.get("max_age_days", 21))
-    order = "&order=found_at.desc" if cfg.get("rule") == "fresher_pay" else f"&ai_score=gte.{min_score}&order=ai_score.desc"
+    mine = cfg.get("rule") in MY_FIELDS
+    order = f"&ai_score=gte.{min(fields.MIN_OWN, fields.MIN_OPEN) if mine else min_score}&order=ai_score.desc"
     rows = db.rows(f"jobs?select={JOB_COLS}&status=in.(new,saved)&nationality_restricted=eq.false&emails=neq.{{}}"
                    f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}{order}"
-                   f"&limit={limit * 3 if cfg.get('rule') == 'fresher_pay' else limit}")
+                   f"&limit={limit * 5 if mine else limit}")
     if not rows:
         return []
     done = {r["job_id"] for r in db.rows(f"outbox?select=job_id&job_id=in.({','.join(r['id'] for r in rows)})")}
@@ -235,7 +222,7 @@ def pending(cfg, now, limit=60):
                 nationality_restricted=bool(r.get("nationality_restricted")), salary=r.get("salary") or "",
                 min_experience=r.get("min_experience"), flags=r.get("flags") or [], country=r.get("country") or "")
         j.uid = r["id"]
-        if fits(j, cfg):
+        if recruiter_email(j.emails) and fits(j, cfg):
             jobs.append(j)
     return jobs
 
@@ -243,14 +230,15 @@ def pending(cfg, now, limit=60):
 EVENTS: dict = {"drafted": [], "sent": [], "failed": [], "followed": []}  # this run's activity, for the WhatsApp update
 
 
-def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
-    """Drafts applications for strong matches (this scan's and earlier ones). Returns Telegram messages for review mode."""
+def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, full_cfg=None):
+    """Drafts applications for the jobs that fit (this scan's and earlier ones). Returns Telegram messages for review mode."""
     if mode not in ("auto_score", "full_auto") or not ai.enabled():
         return []
     cap = int(cfg.get("daily_cap", 5))
     day_start = (now + dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0) - dt.timedelta(hours=4)
     try:
-        today = db.rows(f"outbox?select=job_id&mode=neq.manual&created_at=gte.{db.iso(day_start)}")
+        today = db.rows("outbox?select=job_id,jobs(title,description,flags,ai_score,nationality_restricted)&mode=neq.manual"
+                        f"&created_at=gte.{db.iso(day_start)}")
         recent = db.rows(f"outbox?select=job_id,to_email,jobs(company)&state=neq.skipped"
                          f"&created_at=gte.{db.iso(now - dt.timedelta(days=COMPANY_GAP_DAYS))}")
     except RuntimeError as ex:
@@ -270,9 +258,10 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
     candidates = {j.uid: j for j in new_jobs}
     candidates.update({j.uid: j for j in earlier})  # database copy wins: it has any email the finder just added
     picks = []
-    order = list(candidates.values()) if cfg.get("rule") == "fresher_pay" else \
-        sorted(candidates.values(), key=lambda j: j.ai_score or 0, reverse=True)  # newest first / best match first
-    for j in order:
+    mine = cfg.get("rule") in MY_FIELDS
+    kind = {uid: fields.verdict(j)[0] for uid, j in candidates.items()}
+    open_room = max(1, round(cap * OPEN_SHARE)) - sum(fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0] == "open" for r in today)
+    for j in sorted(candidates.values(), key=lambda j: (kind[j.uid] == "own", j.ai_score or 0), reverse=True):  # yours first, best first
         to = recruiter_email(j.emails)
         if not fits(j, cfg) or not to or j.nationality_restricted or \
                 any("scam" in f for f in (getattr(j, "flags", None) or [])):
@@ -280,17 +269,21 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
         key = _norm(j.company)
         if (key and key in seen) or to in mailed:
             continue
+        if mine and kind[j.uid] == "open":
+            if open_room <= 0:
+                continue
+            open_room -= 1
         seen.add(key)
         mailed.add(to)
         picks.append((j, to))
-        if len(picks) >= room:
+        if len(picks) >= min(room, DRAFTS_PER_SCAN):
             break
 
     auto, msgs = mode == "full_auto", []
     for j, to in picks:
         try:
-            subject, body = draft(j, profile)
-        except RuntimeError as ex:  # Gemini down or too slow: the rest waits for the next scan
+            subject, body, cv = draft(j, profile, full_cfg or {"apply": cfg})
+        except RuntimeError as ex:  # no AI is answering: the rest waits for the next scan
             log.warning("Draft failed for %s: %s", j.title, ex)
             break
         except ValueError as ex:
@@ -302,12 +295,12 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
             row["approved_at"] = db.iso(now)
         try:
             db.post("outbox?on_conflict=job_id", row, "return=minimal,resolution=ignore-duplicates")
-            db.post("apply_kits?on_conflict=job_id", {"job_id": j.uid, "email_subject": subject, "email_body": body},
-                    "return=minimal,resolution=merge-duplicates")
+            db.post("apply_kits?on_conflict=job_id", _kit(j.uid, subject, body, cv), "return=minimal,resolution=merge-duplicates")
         except RuntimeError as ex:
             log.warning("Could not save draft: %s", ex)
             continue
-        log.info("Auto-apply: %s %s → %s", "queued" if auto else "drafted", j.title, to)
+        log.info("Auto-apply: %s %s → %s (%s, %s%%, %s CV)", "queued" if auto else "drafted", j.title, to, kind[j.uid] or "match", j.ai_score,
+                 "own" if cv else "uploaded")
         if not auto:
             EVENTS["drafted"].append({"id": j.uid, "title": j.title, "company": j.company, "score": j.ai_score, "to": to})
             notify.add("applications", "draft_ready", f"Application ready for {j.company or j.title}",
@@ -325,7 +318,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False):
     return msgs
 
 
-def prepare_requested(profile, now) -> int:
+def prepare_requested(profile, now, cfg=None) -> int:
     """Jobs you asked for from WhatsApp ("apply 2"): draft and queue them now, whatever their score or the daily cap."""
     from .models import Job
     if not ai.enabled():
@@ -343,7 +336,7 @@ def prepare_requested(profile, now) -> int:
         j = Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "",
                 description=r.get("description") or "", emails=r.get("emails") or [], ai_score=r.get("ai_score"),
                 ai_reason=r.get("ai_reason") or "", matched_skills=r.get("matched_skills") or [])
-        j.uid = r["id"]
+        j.uid, j.country = r["id"], r.get("country") or ""
         to = recruiter_email(j.emails)
         if not to:
             db.patch(f"apply_requests?job_id=eq.{j.uid}", {"done_at": db.iso(now), "note": "no usable HR email"})
@@ -351,7 +344,7 @@ def prepare_requested(profile, now) -> int:
                                      "why": "no usable HR email in the posting: apply on the job site"})
             continue
         try:
-            subject, body = draft(j, profile)
+            subject, body, cv = draft(j, profile, cfg)
         except (RuntimeError, ValueError) as ex:
             log.warning("Requested application: draft failed for %s (%s); retrying next scan", j.title, ex)
             break
@@ -359,6 +352,7 @@ def prepare_requested(profile, now) -> int:
             db.post("outbox?on_conflict=job_id", {"job_id": j.uid, "to_email": to, "subject": subject, "body": body,
                                                   "state": "approved", "mode": "manual", "approved_at": db.iso(now)},
                     "return=minimal,resolution=merge-duplicates")
+            db.post("apply_kits?on_conflict=job_id", _kit(j.uid, subject, body, cv), "return=minimal,resolution=merge-duplicates")
             db.patch(f"apply_requests?job_id=eq.{j.uid}", {"done_at": db.iso(now), "note": "queued"})
             queued += 1
             log.info("Requested application queued: %s → %s", j.title, to)
@@ -378,7 +372,8 @@ def send_followups(now, profile) -> int:
     if not 9 <= ist.hour < 18 or ist.isoweekday() == 7 or not enabled():
         return 0
     try:
-        rows = db.rows("outbox?select=job_id,to_email,subject,sent_at,message_id,jobs(title,company,status)"
+        rows = db.rows("outbox?select=job_id,to_email,subject,sent_at,message_id,"
+                       "jobs(title,company,status,description,flags,ai_score,nationality_restricted)"
                        "&state=eq.sent&replied_at=is.null&followup_at=is.null"
                        f"&sent_at=lte.{db.iso(now - dt.timedelta(days=FOLLOW_UP_AFTER))}"
                        f"&sent_at=gte.{db.iso(now - dt.timedelta(days=30))}&order=sent_at.asc&limit={FOLLOW_UP_MAX}")
@@ -386,8 +381,8 @@ def send_followups(now, profile) -> int:
         log.warning("Follow-ups unavailable: %s", ex)
         return 0
     rows = [r for r in rows if (r.get("jobs") or {}).get("status") not in ("rejected", "interview", "offer", "hidden")]
-    for r in [r for r in rows if not usable(r.get("to_email"))]:  # bounced or not an application inbox: never chase it
-        rows.remove(r)
+    for r in [r for r in rows if not usable(r.get("to_email")) or not fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0]]:
+        rows.remove(r)  # bounced, not an application inbox, or a job that was never yours: don't chase it
         try:
             db.patch(f"outbox?job_id=eq.{r['job_id']}", {"followup_at": db.iso(now)})
         except RuntimeError:
@@ -444,13 +439,36 @@ def send_followups(now, profile) -> int:
 
 
 # ------------------------------------------------------------------ delivery
-def deliver(now, cfg=None):
-    """Sends every approved email in the outbox. Returns (Telegram messages, warning or '')."""
-    tailored = (cfg or {}).get("cv_mode") == "tailored"
+def _late_cv(job_id, prof, cfg):
+    """The CV for an application whose email was written on the website. None when it can't be made now."""
     try:
-        queue = db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,jobs(title,company,status"
-                        f"{',description' if tailored else ''})"
-                        "&state=eq.approved&order=approved_at.asc&limit=20")
+        job = (db.rows(f"jobs?id=eq.{job_id}&select=title,company,location,country,description") or [None])[0]
+        cv = cvs.write(SimpleNamespace(**job), prof, {"apply": cfg or {}})["cv"] if job else None
+        if cv:
+            db.post("apply_kits?on_conflict=job_id", {"job_id": job_id, "tailored_cv": cv}, "return=minimal,resolution=merge-duplicates")
+        return cv
+    except (RuntimeError, ValueError) as ex:
+        log.info("No CV made for job %s: %s", job_id, str(ex)[:120])
+        return None
+
+
+def due(queue: list[dict], now) -> list[dict]:
+    """What goes out in this scan: everything you sent yourself, and automatic applications whose recruiter is at work,
+    a third of those waiting each time (at least 8), so they don't leave in one burst."""
+    auto = [r for r in queue if r.get("mode") == "auto"]
+    open_now = [r for r in auto if availability.office_open(now, (r.get("jobs") or {}).get("country") or "India")]
+    take = open_now[:max(8, -(-len(auto) // 3))]
+    if len(take) < len(auto):
+        log.info("Applications waiting for office hours or the next scan: %d", len(auto) - len(take))
+    return [r for r in queue if r.get("mode") != "auto"][:40] + take[:40]
+
+
+def deliver(now, cfg=None):
+    """Sends the approved emails in the outbox that are due. Returns (Telegram messages, warning or '')."""
+    tailored = (cfg or {}).get("cv_mode", "tailored") == "tailored"
+    try:
+        queue = due(db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,jobs(title,company,status,country)"
+                            "&state=eq.approved&order=approved_at.asc&limit=300"), now)
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
         return [], ""
@@ -469,8 +487,15 @@ def deliver(now, cfg=None):
         return [], f"{len(queue)} application(s) are waiting: {err}"
 
     user, _ = creds()
-    prof = (db.rows("profile?id=eq.1&select=" + ("*" if tailored else "full_name,cv_path,cv_file_name")) or [{}])[0]
+    prof = (db.rows("profile?id=eq.1&select=*") or [{}])[0]
     cv = db.download("cv", prof["cv_path"]) if prof.get("cv_path") else None
+    made = {}
+    if tailored:
+        try:
+            made = {k["job_id"]: k.get("tailored_cv") for k in db.rows(
+                f"apply_kits?select=job_id,tailored_cv&job_id=in.({','.join(r['job_id'] for r in queue)})")}
+        except RuntimeError as ex:
+            log.warning("Tailored CVs unavailable, sending the uploaded one: %s", ex)
     sent, failed = [], []
     try:
         for r in queue:
@@ -481,10 +506,8 @@ def deliver(now, cfg=None):
             msg["Subject"] = r["subject"]
             msg["Message-ID"] = make_msgid(domain=user.split("@")[-1])
             msg.set_content(r["body"])
-            pdf = None
-            if tailored:  # a one-page CV matched to this job; falls back to the uploaded one
-                from .cv import tailored_pdf
-                pdf = tailored_pdf(job, prof)
+            own = made.get(r["job_id"]) or (_late_cv(r["job_id"], prof, cfg) if tailored else None)
+            pdf = cvs.tailored_pdf(own)  # the CV made for this job; the uploaded one when there is none
             if pdf:
                 who = re.sub(r"[^A-Za-z0-9]+", "_", prof.get("full_name") or "CV").strip("_")
                 co = re.sub(r"[^A-Za-z0-9]+", "_", job.get("company") or "").strip("_")[:30]
@@ -512,12 +535,12 @@ def deliver(now, cfg=None):
                                                          "attempts": (r.get("attempts") or 0) + 1, "message_id": msg["Message-ID"]})
             if job.get("status") in ("new", "saved"):
                 db.patch(f"jobs?id=eq.{r['job_id']}", {"status": "applied"})
-            sent.append((job, r["to_email"], r.get("mode"), bool(cv)))
+            sent.append((job, r["to_email"], r.get("mode"), bool(pdf or cv)))
             EVENTS["sent"].append({"id": r["job_id"], "title": job.get("title", ""), "company": job.get("company", ""),
-                                   "to": r["to_email"], "cv": bool(cv)})
+                                   "to": r["to_email"], "cv": bool(pdf or cv)})
             notify.add("applications", "auto_sent", f"Application sent to {job.get('company') or r['to_email']}",
-                       f"{job.get('title', '')} → {r['to_email']}{' with your CV' if cv else ''}.", f"/jobs/{r['job_id']}")
-            log.info("Sent application: %s → %s", job.get("title"), r["to_email"])
+                       f"{job.get('title', '')} → {r['to_email']}{' with a CV made for this job' if pdf else ' with your CV' if cv else ''}.", f"/jobs/{r['job_id']}")
+            log.info("Sent application: %s → %s (%s)", job.get("title"), r["to_email"], "own CV" if pdf else "uploaded CV" if cv else "no CV")
     finally:
         try:
             smtp.quit()
@@ -534,6 +557,41 @@ def deliver(now, cfg=None):
     for j, to, why, final in failed:
         msgs.append(f"⚠️ Couldn't send <b>{_e(j.get('title', ''))}</b> to {_e(to)}: {_e(why)}"
                     f"{'. Not retrying; fix the address in the app and press Send again.' if final else '. Will retry next scan.'}")
-    if not cv and sent:
+    if sent and not all(x[3] for x in sent):
         msgs.append("ℹ️ No CV was attached because none is uploaded. Add it on the Profile page.")
     return msgs, ""
+
+
+def preview(cfg, profile, now, n=3):
+    """Prints new scores for 20 recent jobs and the next n applications, CV included, without sending or saving anything
+    (python main.py --mode test-apply)."""
+    from .models import Job
+    recent = []
+    for r in db.rows(f"jobs?select={JOB_COLS}&status=eq.new&found_at=gte.{db.iso(now - dt.timedelta(days=3))}&order=found_at.desc&limit=20"):
+        j = Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "", description=r.get("description") or "")
+        j.was = r.get("ai_score")
+        recent.append(j)
+    t0 = time.monotonic()
+    ai.score(recent, profile, limit=20)
+    log.info("Scored %d jobs in %.0fs with %s", len(recent), time.monotonic() - t0, ai.LAST.get("model"))
+    for j in recent:
+        log.info("SCORE %s -> %s %s %s | %s | %s", j.was, j.ai_score, fields.verdict(j)[0] or "-", j.flags or "", j.title[:60], j.ai_reason[:110])
+
+    acfg = cfg.get("apply") or {}
+    jobs = pending(acfg, now)
+    kinds = [fields.verdict(j)[0] for j in jobs]
+    log.info("Waiting: %d in your fields, %d open to any graduate, at %d companies", kinds.count("own"), kinds.count("open"),
+             len({_norm(j.company) or j.uid for j in jobs}))
+    best = sorted(jobs, key=lambda j: (fields.verdict(j)[0] == "own", j.ai_score or 0), reverse=True)
+    for j in best[:40]:
+        log.info("  %s %s%% %s | %s | %s", fields.verdict(j)[0], j.ai_score, j.title[:70], j.company[:40], recruiter_email(j.emails))
+    for j in best[:n]:
+        t0 = time.monotonic()
+        try:
+            subject, body, cv = draft(j, profile, cfg)
+        except (RuntimeError, ValueError) as ex:
+            log.warning("Draft failed for %s: %s", j.title, ex)
+            continue
+        pdf = cvs.tailored_pdf(cv)
+        log.info("APPLICATION %s | %s | %s (%.0fs, %s, PDF %s bytes)\n%s\n\n%s\n\nCV-JSON %s", j.title, j.company, j.location, time.monotonic() - t0,
+                 ai.LAST.get("model"), len(pdf) if pdf else 0, subject, body, json.dumps(cv, ensure_ascii=False))

@@ -174,7 +174,7 @@ def get_settings():
 
 
 def get_profile() -> dict:
-    rows = _req("GET", "profile?id=eq.1&select=full_name,headline,location,summary,skills,experience_years,cv_text")
+    rows = _req("GET", "profile?id=eq.1&select=full_name,headline,location,email,phone,linkedin,summary,skills,experience_years,cv_text,autofill")
     return rows[0] if rows else {}
 
 

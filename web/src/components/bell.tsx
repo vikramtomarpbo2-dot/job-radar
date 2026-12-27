@@ -61,6 +61,12 @@ export function Bell({ initial }: { initial: BellData }) {
     return () => { clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
   }, [refresh]);
 
+  // the Sky orb floats above this panel's footer on phones: hide it while the panel is open (companion.tsx)
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-panel", open);
+    return () => { document.documentElement.removeAttribute("data-panel"); };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
@@ -111,16 +117,17 @@ export function Bell({ initial }: { initial: BellData }) {
         )}
       </button>
 
+      {open && <div aria-hidden onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-black/70 sm:hidden" />}
       {open && (
         <div role="dialog" aria-label="Notifications"
-          className="glass-strong pop-in fixed inset-x-3 top-[68px] z-50 flex max-h-[min(78dvh,640px)] flex-col overflow-hidden rounded-[22px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-13 sm:w-[420px]">
-          <div className="flex items-center justify-between gap-3 px-4 pt-4">
+          className="sheet pop-in fixed inset-x-3 top-[68px] z-50 flex max-h-[min(78dvh,640px)] flex-col overflow-hidden rounded-[22px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-13 sm:w-[420px]">
+          <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-4">
             <p className="font-display text-[18px] leading-none">Notifications{unread > 0 && <span className="ml-2 align-middle text-sm font-bold text-lagoon">{unread} new</span>}</p>
             <button onClick={allRead} disabled={!unreadIn(tab)} className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold text-lagoon hover:bg-[var(--glass)] disabled:opacity-40">
               <CheckCheck size={14} /> Mark all read
             </button>
           </div>
-          <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-4 py-3">
+          <div className="no-scrollbar flex shrink-0 gap-1.5 overflow-x-auto px-4 py-3">
             {CATEGORIES.map((c) => {
               const n = unreadIn(c.k);
               return (
@@ -132,11 +139,11 @@ export function Bell({ initial }: { initial: BellData }) {
               );
             })}
           </div>
-          <div className="flex-1 overflow-y-auto scroll-thin px-2 pb-2">
+          <div className="min-h-0 flex-1 overflow-y-auto scroll-thin px-2 pb-2">
             <NoteList items={shown.slice(0, 30)} compact onOpen={openNote} onToggleRead={toggleRead} onDelete={del}
               empty={tab === "all" ? "Nothing yet. New jobs, replies and reminders show up here." : "Nothing in this category."} />
           </div>
-          <div className="flex items-center justify-between gap-3 border-t border-[var(--stroke)] px-4 py-3 text-sm">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--stroke)] px-4 py-3 text-sm">
             <Link href="/notifications" onClick={() => setOpen(false)} className="font-bold text-lagoon hover:underline">See all history →</Link>
             <Link href="/settings#notifications" onClick={() => setOpen(false)} className="flex items-center gap-1.5 text-muted hover:text-ink">
               <Settings2 size={15} /> Preferences

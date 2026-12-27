@@ -5,6 +5,8 @@ import re
 from collections import Counter
 from urllib.parse import quote_plus
 
+from . import fields
+
 log = logging.getLogger("radar")
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
@@ -178,6 +180,9 @@ def run(jobs, f):
             continue
         if exc and exc.search(j.title):
             dropped["excluded title"] += 1
+            continue
+        if fields.needs_other(j.title) or fields.restricted(j.title, j.description):
+            dropped["another field, degree or group"] += 1  # dentist, teacher, women only, nationals only...
             continue
         if inc and not inc.search(j.title) and not (companies and companies.search(j.company)) \
                 and not (fresher and fresher.search(f"{j.title} {j.description[:3000]}")):
