@@ -7,7 +7,7 @@ import type { Profile } from "./types";
  *  (GROQ_API_KEY), then Gemini's Flash-Lite (by far the largest quota), then its full Flash models. */
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta";
 const GROQ = "https://api.groq.com/openai/v1";
-const GEMINI_USUAL = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-flash-lite-latest"];
+const GEMINI_USUAL = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash"];
 const GROQ_USUAL = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 const HOUR = 3600e3;
 const TIME = 23_000; // for all tries together
