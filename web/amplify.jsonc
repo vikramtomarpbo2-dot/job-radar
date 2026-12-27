@@ -12,7 +12,7 @@
     "auth": {
       "appName": "Seekers Rest",
       // one owner: no public sign-up; the owner account is created by the data copy, its password set by reset email
-      "emailAndPassword": { "enabled": true, "disableSignUp": true, "minPasswordLength": 8 }
+      "emailAndPassword": { "enabled": true, "disableSignUp": true, "minPasswordLength": 12 }
     }
   },
   "env": {

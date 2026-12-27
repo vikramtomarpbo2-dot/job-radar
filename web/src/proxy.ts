@@ -1,7 +1,33 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "@aws-amplifygen3/auth-js/server";
+import { crossSite } from "@/lib/safe";
 
 const PUBLIC = ["/login", "/reset-password", "/s/"];
+/** Called from other sites on purpose, each with a key of its own instead of the login cookie. */
+const KEYED = /^\/api\/(?:autofill\/(?:data|cv|answer|applied)|telegram)$/;
+
+/** What a page of this app may load and run: its own files, scripts carrying this request's one-time nonce, and the
+ *  Amplify backend. So a script that slips into a page (say through a job description) doesn't run and can't send anything out. */
+function contentPolicy(nonce: string) {
+  const backend = process.env.AMPLIFY_BACKEND_URL ? new URL(process.env.AMPLIFY_BACKEND_URL).origin : "";
+  const dev = process.env.NODE_ENV === "development";
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'", // the design sets positions and colours in style attributes
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    `connect-src 'self' ${backend}${dev ? " ws:" : ""}`.trim(),
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    ...(dev ? [] : ["upgrade-insecure-requests"]),
+  ].join("; ");
+}
 
 /** Pages need a session: without the browser client's session cookie, go to the login page.
  *  Each page then checks the session and the owner for real (lib/db/server.ts). */
@@ -10,12 +36,23 @@ export function proxy(request: NextRequest) {
   // the old Vercel address now forwards to the site on AWS (same page)
   const moved = process.env.MOVED_TO;
   if (process.env.VERCEL && moved) return NextResponse.redirect(new URL(path + request.nextUrl.search, moved), 308);
-  if (path.startsWith("/api/") || PUBLIC.some((p) => path.startsWith(p))) return NextResponse.next();
-  if (getSessionCookie(request, { baseUrl: `${process.env.AMPLIFY_BACKEND_URL}/auth` })) return NextResponse.next();
-  const url = request.nextUrl.clone();
-  url.pathname = "/login";
-  url.search = "";
-  return NextResponse.redirect(url);
+  // another website can't press this app's buttons through your browser
+  if (!/^(?:GET|HEAD|OPTIONS)$/.test(request.method) && !KEYED.test(path) && crossSite(request.headers, request.headers.get("host") ?? request.nextUrl.host)) {
+    return NextResponse.json({ error: "This request came from another website." }, { status: 403 });
+  }
+  if (path.startsWith("/api/")) return NextResponse.next();
+  if (!PUBLIC.some((p) => path.startsWith(p)) && !getSessionCookie(request, { baseUrl: `${process.env.AMPLIFY_BACKEND_URL}/auth` })) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+  const policy = contentPolicy(btoa(crypto.randomUUID()));
+  const headers = new Headers(request.headers);
+  headers.set("Content-Security-Policy", policy); // Next puts the nonce from here on its own scripts
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set("Content-Security-Policy", policy);
+  return res;
 }
 
 export const config = {

@@ -246,11 +246,25 @@
     return out;
   }
 
+  // Only boxes you can see are filled: a page can hide extra ones (see-through, tiny, off the edge) to collect details
+  // its form doesn't ask for. File pickers and radio buttons are often restyled that way for good reasons, and get no typed details.
   function visible(el) {
+    var win = el.ownerDocument.defaultView;
     var r = el.getBoundingClientRect();
-    var st = el.ownerDocument.defaultView.getComputedStyle(el);
-    return (r.width > 0 || r.height > 0 || el.type === "file") && st.visibility !== "hidden" && st.display !== "none";
+    var st = win.getComputedStyle(el);
+    if (st.visibility === "hidden" || st.display === "none") return false;
+    if (el.type === "file") return true;
+    if (el.type === "radio") return r.width > 0 || r.height > 0;
+    if (r.width < 8 || r.height < 8) return false;
+    if (r.right + (win.scrollX || 0) <= 0 || r.bottom + (win.scrollY || 0) <= 0) return false;
+    for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+      var s = n === el ? st : win.getComputedStyle(n);
+      if (parseFloat(s.opacity) < 0.1) return false;
+    }
+    return true;
   }
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
 
   // the question above a Yes/No group: the first label-like text in its box that isn't one of the options
   function radioQuestion(r) {
@@ -348,7 +362,8 @@
         var ap = document.createElement("button");
         ap.textContent = "✅ I applied";
         ap.style.cssText = btnCss + "background:#22c55e;color:#04210f";
-        ap.onclick = async function () {
+        ap.onclick = async function (ev) {
+          if (ev && ev.isTrusted === false) return; // pressed by the page's script, not by you
           ap.disabled = true; ap.textContent = "Saving…";
           try { var r = await OPTS.markApplied(); ap.textContent = r && r.ok ? "✅ Tracked in Seeker’s Rest" : "Couldn’t save"; } catch (e) { ap.textContent = "Couldn’t save"; }
           setTimeout(function () { t.remove(); }, 2500);
@@ -372,5 +387,5 @@
     return { filled: n, todo: todo.length, questions: ask };
   }
 
-  window.SeekersAutofill = { fill: fill, values: values, describe: describe, keyFor: keyFor, toast: toast };
+  window.SeekersAutofill = { fill: fill, values: values, describe: describe, keyFor: keyFor, toast: toast, visible: visible, esc: esc };
 })();
