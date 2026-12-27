@@ -50,13 +50,14 @@ jobs:
         working-directory: web
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
           set -euo pipefail
           aws amplifygen3 var set NEXT_PUBLIC_SUPABASE_URL "https://tlqfqhfvmphunrtdldfe.supabase.co" --app "$APP" -e preview -e production
           aws amplifygen3 var set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY "sb_publishable_L4Jy-kI1BL7GgIRVh5Uj5Q_NW53YYef" --app "$APP" -e preview -e production
-          for k in GEMINI_API_KEY GMAIL_USER GMAIL_APP_PASSWORD; do
+          for k in GEMINI_API_KEY GROQ_API_KEY GMAIL_USER GMAIL_APP_PASSWORD; do
             if [ -n "${!k:-}" ]; then
               printf %s "${!k}" | aws amplifygen3 var set "$k" --secret --app "$APP" -e preview -e production
             else

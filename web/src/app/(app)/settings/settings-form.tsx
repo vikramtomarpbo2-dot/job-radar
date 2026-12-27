@@ -355,7 +355,7 @@ export function SettingsForm({ initial, status, suggest }: {
           <PanelTitle>Connections</PanelTitle>
           <ul className="space-y-3 text-sm">
             <Status ok label="Job database" detail="Connected" />
-            <Status ok={status.ai} label="AI on the website (Gemini)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY to the app’s environment variables"} />
+            <Status ok={status.ai} label="AI on the website (Gemini, then Groq)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY to the app’s environment variables"} />
             <Status ok={initial.mail_ok === true} label="Gmail sending (Telegram + automatic)"
               detail={initial.mail_ok ? `Working, checked ${timeAgo(initial.mail_checked_at)}`
                 : initial.mail_error ?? "Add GMAIL_USER and GMAIL_APP_PASSWORD in GitHub → Settings → Secrets"} />

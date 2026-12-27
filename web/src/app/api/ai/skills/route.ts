@@ -38,7 +38,7 @@ Return JSON: {"headline": "<one sentence on the biggest lever>",
  "skills": [{"skill": "", "why": "<why employers ask for it, 1 sentence>", "steps": [<3 concrete steps>],
    "resources": [{"name": "<course/cert/book>", "provider": "", "free": <true|false>}], "weeks": <1-6>,
    "proof": "<a small project or certificate to show it on the CV>"}],
- "schedule": [{"week": 1, "focus": "", "tasks": [<2-4 tasks>]}]}` }], 0.5);
+ "schedule": [{"week": 1, "focus": "", "tasks": [<2-4 tasks>]}]}` }], 0.5, { seconds: 105 });
     const plan: SkillPlan = {
       headline: String(p.headline ?? ""),
       skills: (p.skills ?? []).slice(0, 6).map((s) => ({ skill: String(s.skill ?? ""), why: String(s.why ?? ""),

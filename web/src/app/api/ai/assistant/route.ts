@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/db/server";
 import { AiError, generateJson, profileText } from "@/lib/gemini";
 import { APP_NAME } from "@/lib/brand";
+import { plain } from "@/lib/plain";
 
 export const maxDuration = 60;
 
@@ -66,7 +67,7 @@ CURRENT PAGE: ${String(page ?? "/").slice(0, 80)}`;
 Be warm, upbeat and practical. Answer in plain English, under 130 words, short paragraphs or up to 5 bullets.
 Use ONLY the data below for facts about their jobs and applications; never invent jobs, companies or numbers.
 When you mention a job, say its title and company, and add a link to /jobs/<id>. For navigation questions, explain where to go
-and link the page. For resume help, be specific to their CV and the skills gaps. For interview prep, give concrete questions
+and link the page. Links are buttons under your answer: never write an id, a path or Markdown in the answer itself. For resume help, be specific to their CV and the skills gaps. For interview prep, give concrete questions
 and tips for the role (and link /jobs/<id>/interview when a job fits).
 
 ${PAGES}
@@ -79,10 +80,10 @@ ${history.map((m) => `${m.role === "user" ? "User" : "Sky"}: ${m.content.slice(0
 Return JSON: {"reply": "<your answer>", "links": [{"label": "<2-5 words>", "href": "</path from the list above>"}]} with at most 4 links.`;
 
   try {
-    const a = await generateJson<Answer>([{ text: prompt }], 0.5);
+    const a = await generateJson<Answer>([{ text: prompt }], 0.5, { quick: true });
     const links = (a.links ?? []).filter((l) => l && typeof l.href === "string" && ALLOWED.test(l.href)).slice(0, 4)
       .map((l) => ({ label: String(l.label ?? "Open").slice(0, 40), href: l.href }));
-    return NextResponse.json({ reply: String(a.reply ?? "").trim() || "Sorry, I lost my train of thought. Try again?", links });
+    return NextResponse.json({ reply: plain(String(a.reply ?? "")) || "Sorry, I lost my train of thought. Try again?", links });
   } catch (e) {
     return NextResponse.json({ error: e instanceof AiError ? e.message : "The assistant is unavailable right now." }, { status: 502 });
   }

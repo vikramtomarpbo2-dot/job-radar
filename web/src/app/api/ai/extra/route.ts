@@ -68,7 +68,7 @@ TASK
 ${PROMPTS[kind as Kind]}${extra}`;
 
   try {
-    const out = await generateJson<Record<string, unknown>>([{ text: prompt }], 0.5);
+    const out = await generateJson<Record<string, unknown>>([{ text: prompt }], 0.5, { seconds: 105 });
     let patch: Record<string, unknown>;
     if (kind === "cv") {
       const c = out as unknown as TailoredCv;
