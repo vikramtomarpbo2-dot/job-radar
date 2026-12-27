@@ -62,7 +62,8 @@ _REAL_TLD = set("com net org biz edu gov global group tech online services solut
 _STUCK = re.compile(r"\.(com|net|org|co\.in|in)\.?([a-z]{2,})$")
 
 
-def _unglue(raw: str) -> str:
+def unglue(raw: str) -> str:
+    """An address without the word that stuck to its end."""
     raw = re.sub(r"(\.(?:com|net|org|in))\.?[A-Z][a-z]\w*$", r"\1", raw).lower().rstrip(".")
     m, last = _STUCK.search(raw), raw.rsplit(".", 1)[-1]
     if not m or len(last) == 2 or last in _REAL_TLD:  # acme.com, acme.com.sa, acme.co.in, acme.company
@@ -75,7 +76,7 @@ def emails(text: str) -> list[str]:
     out = []
     text = _DOT.sub(".", _AT.sub("@", text or ""))
     for m in EMAIL_RE.findall(text):
-        m = _unglue(m)
+        m = unglue(m)
         if not SKIP_EMAIL.search(m) and m not in out:
             out.append(m)
     return out[:3]

@@ -30,7 +30,7 @@ from types import SimpleNamespace
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from . import ai, availability, bounces, db, fields, notify, outbound, usage
+from . import ai, availability, bounces, db, fields, notify, outbound, process, usage
 from . import cv as cvs, cv_versions
 from .company_site import GENERAL
 
@@ -421,6 +421,18 @@ FOLLOW_UP_UNTIL = 16  # later than that it only reminds them of an old posting
 FOLLOW_UP_MAX = 12    # per scan, the best jobs first
 
 
+def _saved(r: dict, fields_: dict) -> bool:
+    """Saved right after each mail, and tried for a minute: a mail that isn't marked as sent would go out again next hour."""
+    for wait in (2, 8, 20, 30, 0):
+        try:
+            db.patch(f"outbox?job_id=eq.{r['job_id']}", fields_)
+            return True
+        except RuntimeError as ex:
+            log.warning("Sent, but not saved yet: %s", str(ex)[:120])
+            time.sleep(wait)
+    return False
+
+
 def send_followups(now, profile) -> int:
     """One polite follow-up per application, threaded under the original email, if nobody replied within a week.
     Only during Indian working hours (09:30–18:30)."""
@@ -467,7 +479,7 @@ def send_followups(now, profile) -> int:
             if r.get("message_id"):
                 msg["In-Reply-To"] = r["message_id"]
                 msg["References"] = r["message_id"]
-            role = job.get("title") or "the role"
+            role = cvs.role_name(job) or job.get("title") or "the role"
             msg.set_content(
                 f"Dear Hiring Team,\n\nI hope you are doing well. I am following up on my application for the {role} position"
                 f"{' at ' + job['company'] if job.get('company') else ''}, which I sent on {when}. I remain very interested "
@@ -486,7 +498,8 @@ def send_followups(now, profile) -> int:
                 db.patch(f"outbox?job_id=eq.{r['job_id']}", {"followup_at": db.iso(now)})  # don't retry a bad address
                 continue
             usage.hit("gmail_send", 1)
-            db.patch(f"outbox?job_id=eq.{r['job_id']}", {"followup_at": db.iso(now)})
+            if not _saved(r, {"followup_at": db.iso(now)}):
+                break
             notify.add("applications", "follow_up", f"Followed up with {job.get('company') or r['to_email']}",
                        f"{role}: no reply since {when}, so a short follow-up went out in the same thread.", f"/jobs/{r['job_id']}")
             EVENTS["followed"].append({"id": r["job_id"], "title": role, "company": job.get("company", ""), "to": r["to_email"]})
@@ -585,9 +598,20 @@ def deliver(now, cfg=None):
         except RuntimeError as ex:
             log.warning("Tailored CVs unavailable, sending the uploaded one: %s", ex)
     sent, failed, warning = [], [], ""
+
+    def give_up(r, job, why, tries):
+        db.patch(f"outbox?job_id=eq.{r['job_id']}", {"attempts": tries, "error": why, "state": "failed"})
+        failed.append((job, r["to_email"], why, True))
+        EVENTS["failed"].append({"id": r["job_id"], "title": job.get("title", ""), "company": job.get("company", ""), "why": why})
+        notify.add("system", "send_failed", f"Couldn't send your application to {job.get('company') or r['to_email']}",
+                   why, f"/jobs/{r['job_id']}?tab=email", "high")
     try:
         for r in queue:
             job = r.get("jobs") or {}
+            r["to_email"] = process.unglue(r["to_email"])
+            if not outbound.takes_mail(r["to_email"]):  # it would only bounce, and bounces cost the mailbox its good name
+                give_up(r, job, "This address can't receive mail: its domain doesn't exist or has no mail server", r.get("attempts") or 0)
+                continue
             msg = EmailMessage()
             msg["From"] = formataddr((prof.get("full_name") or "", user))
             msg["To"] = r["to_email"]
@@ -614,21 +638,22 @@ def deliver(now, cfg=None):
                 tries = (r.get("attempts") or 0) + 1
                 permanent = isinstance(ex, smtplib.SMTPRecipientsRefused)  # bad address: retrying won't help
                 why = "Gmail says this address doesn't accept mail" if permanent else f"{type(ex).__name__}: {str(ex)[:160]}"
-                final = permanent or tries >= MAX_ATTEMPTS
-                db.patch(f"outbox?job_id=eq.{r['job_id']}", {"attempts": tries, "error": why, "state": "failed" if final else "approved"})
-                failed.append((job, r["to_email"], why, final))
-                if final:
-                    EVENTS["failed"].append({"id": r["job_id"], "title": job.get("title", ""), "company": job.get("company", ""), "why": why})
-                if final:
-                    notify.add("system", "send_failed", f"Couldn't send your application to {job.get('company') or r['to_email']}",
-                               why, f"/jobs/{r['job_id']}?tab=email", "high")
+                if permanent or tries >= MAX_ATTEMPTS:
+                    give_up(r, job, why, tries)
+                else:
+                    db.patch(f"outbox?job_id=eq.{r['job_id']}", {"attempts": tries, "error": why, "state": "approved"})
+                    failed.append((job, r["to_email"], why, False))
                 usage.hit("gmail_send", error=True)
                 continue
             usage.hit("gmail_send", 1)
-            db.patch(f"outbox?job_id=eq.{r['job_id']}", {"state": "sent", "sent_at": db.iso(now), "error": None,
-                                                         "attempts": (r.get("attempts") or 0) + 1, "message_id": msg["Message-ID"]})
+            if not _saved(r, {"state": "sent", "sent_at": db.iso(now), "error": None, "attempts": (r.get("attempts") or 0) + 1, "message_id": msg["Message-ID"]}):
+                warning = "The database didn't save that a mail went out, so no more are sent in this scan"
+                break
             if job.get("status") in ("new", "saved"):
-                db.patch(f"jobs?id=eq.{r['job_id']}", {"status": "applied"})
+                try:
+                    db.patch(f"jobs?id=eq.{r['job_id']}", {"status": "applied"})
+                except RuntimeError as ex:
+                    log.warning("The job's status wasn't saved: %s", str(ex)[:120])
             sent.append((job, r["to_email"], r.get("mode"), bool(pdf or cv)))
             EVENTS["sent"].append({"id": r["job_id"], "title": job.get("title", ""), "company": job.get("company", ""),
                                    "to": r["to_email"], "cv": bool(pdf or cv)})

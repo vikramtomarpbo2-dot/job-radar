@@ -158,6 +158,39 @@ class Deliver(unittest.TestCase):
         self.assertEqual(self.send(cv_mode="uploaded").get_payload(decode=True), b"%PDF-uploaded")
 
 
+class OnceOnly(unittest.TestCase):
+    """What goes out is marked as sent, or nothing more goes out."""
+
+    def run_it(self, to="hr@own-parts.co", patch=None, takes=lambda a: True):
+        mails, marks = [], []
+        smtp = mock.Mock(send_message=mails.append)
+        queue = [{"job_id": f"j{i}", "to_email": to, "subject": "S", "body": "B", "mode": "auto", "attempts": 0,
+                  "jobs": {"title": "Mechanical Engineer", "company": f"Own Parts {i}", "status": "new"}} for i in range(3)]
+        rows = lambda path: queue if path.startswith("outbox") else [dict(PROFILE, cv_path=None)] if path.startswith("profile") else []  # noqa: E731
+        with mock.patch.object(db, "rows", rows), mock.patch.object(db, "patch", patch or (lambda p, d: marks.append((p, d)))), mock.patch.object(mailer.time, "sleep"), \
+                mock.patch.object(mailer, "creds", lambda: ("asha@example.org", "x" * 16)), mock.patch.object(mailer, "_login", lambda now: (smtp, "")), \
+                mock.patch.object(mailer, "_BLOCKED", set()), mock.patch.object(notify, "add"), mock.patch.object(usage, "hit"), \
+                mock.patch.object(outbound, "room", lambda now: 50), mock.patch.object(outbound, "takes_mail", takes), mock.patch.object(mailer, "due", lambda q, now: list(q)):
+            _, warning = mailer.deliver(NOW, {"cv_mode": "uploaded"})
+        return mails, marks, warning
+
+    def test_stops_when_it_cannot_be_saved(self):
+        def broken(path, fields):
+            raise RuntimeError("Amplify network error")
+        mails, _, warning = self.run_it(patch=broken)
+        self.assertEqual(len(mails), 1)
+        self.assertIn("no more are sent", warning)
+
+    def test_a_dead_domain_gets_nothing(self):
+        mails, marks, _ = self.run_it(takes=lambda a: False)
+        self.assertEqual(mails, [])
+        self.assertEqual({d["state"] for _, d in marks}, {"failed"})
+
+    def test_an_address_with_a_word_stuck_to_it(self):
+        mails, _, _ = self.run_it(to="hr@own-parts.comor")
+        self.assertEqual({m["To"] for m in mails}, {"hr@own-parts.com"})
+
+
 class OfficeHours(unittest.TestCase):
     def row(self, i, mode="auto", country="India"):
         return {"job_id": f"{mode}{i}", "mode": mode, "jobs": {"country": country}}
