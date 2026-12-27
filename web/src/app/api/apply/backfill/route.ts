@@ -5,7 +5,7 @@ import { eligibleJobs, recruiterEmail, usedToday, type ApplyCfg } from "@/lib/au
 import type { SearchConfig } from "@/lib/types";
 
 export const maxDuration = 120;
-const PER_CALL = 2; // the button calls again until nothing is left, so each request stays short
+const PER_CALL = 1; // the button calls again until nothing is left, so each request stays under Amplify's 25 seconds
 
 /** Drafts application emails for jobs already in the app that fit (the scanner adds a CV made for the job when it sends). "Send automatically" queues them for the next scan to send; other modes leave drafts to review. */
 export async function POST() {
