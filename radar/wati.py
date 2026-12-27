@@ -1,23 +1,31 @@
-"""WhatsApp job alerts through WATI (wati.io), a few times a day.
+"""WhatsApp job alerts a few times a day, sent by WAHA (free, self-hosted) or WATI (wati.io).
 
-Turned on by these GitHub secrets (copied to AWS by .github/workflows/aws-setup.yml):
+WAHA (used first when set): your own WAHA server (WhatsApp HTTP API, https://waha.devlike.pro) linked to a spare
+WhatsApp number, sending plain text to yours. Unofficial (it drives WhatsApp Web), so use a spare SIM, not your main one.
+  WAHA_URL            the server, e.g. http://10.0.1.23:3000 (on AWS: SSM /seekers-rest/waha-url, see infra/aws/waha/)
+  WAHA_API_KEY        the server's API key (SSM /seekers-rest/waha-key)
+  WAHA_SESSION        WAHA session name (default "default")
+  WAHA_PHONE          who gets the alerts, country code + number, digits only (falls back to WATI_PHONE, WHATSAPP_PHONE)
+
+WATI: official WhatsApp Business API; needs a verified business and an approved template. GitHub secrets
+(copied to AWS by .github/workflows/aws-setup.yml):
   WATI_API_ENDPOINT   the "API Endpoint" from WATI → API Docs, e.g. https://live-mt-server.wati.io/123456
   WATI_ACCESS_TOKEN   the "Access Token" from the same page (with or without the leading "Bearer ")
   WATI_TEMPLATE       name of your approved WATI template (default job_alert)
-  WATI_PHONE          your WhatsApp number, country code + number, digits only (falls back to WHATSAPP_PHONE)
-Optional:
   WATI_TEMPLATE_PARAM name of the template's one variable (default 1, i.e. the template body holds {{1}})
-  WATI_SLOTS          local hours to send at (default 8,10,12,16,20)
-  WATI_UTC_OFFSET     hours ahead of UTC for those slots (default 4, Oman)
-  WATI_MONTHLY_CAP    most messages a month (default 300: 155 for the slots, the rest for recruiter replies; never over 950)
-  WATI_SEND_EMPTY     1 = still send a short "no new jobs" note in a slot with nothing new (default 1)
+  WATI_PHONE          your WhatsApp number, country code + number, digits only (falls back to WHATSAPP_PHONE)
 
-While WATI is on, it is the only WhatsApp sender: every other WhatsApp message the scanner would send is held back,
-and each slot sends ONE template message summarising the jobs found since the previous slot. Recruiter replies don't wait
-for a slot: alert() sends one message in the scan that finds them. Business-started
-WhatsApp messages must use a Meta-approved template, and a template value can't hold line breaks, so the summary is
-flattened to one line. Sends are counted in the api_usage table (source "wati") straight away, which is how a slot
-is never sent twice and the monthly cap holds even if a scan crashes later.
+Both:
+  WATI_SLOTS          local hours to send at (WATI default 8,10,12,16,20; WAHA default every hour 8 AM to 11 PM)
+  WATI_UTC_OFFSET     hours ahead of UTC for those slots (default 4, Oman)
+  WATI_MONTHLY_CAP    most messages a month (WATI default 300: the slots plus recruiter replies, never over 950; WAHA: no cap unless set)
+  WATI_SEND_EMPTY     1 = still send a short "no new jobs" note in a slot with nothing new (WATI default 1, WAHA 0)
+
+While either is on, it is the only WhatsApp sender: every other WhatsApp message the scanner would send is held back,
+and each slot sends ONE message summarising the jobs found since the previous slot (flattened to one line for a WATI
+template, which can't hold line breaks). Recruiter replies don't wait for a slot: alert() sends one message in the scan that
+finds them. Sends are counted in the api_usage table (source "wati") straight away,
+which is how a slot is never sent twice and the monthly cap holds even if a scan crashes later.
 """
 import datetime as dt
 import logging
@@ -39,19 +47,35 @@ def _env(name, default=""):
 
 
 def phone() -> str:
-    return re.sub(r"\D", "", _env("WATI_PHONE") or _env("WHATSAPP_PHONE"))
+    return re.sub(r"\D", "", _env("WAHA_PHONE") or _env("WATI_PHONE") or _env("WHATSAPP_PHONE"))
+
+
+def provider() -> str:
+    """"waha", "wati", or "" when neither is set up."""
+    if not phone():
+        return ""
+    if _env("WAHA_URL") and _env("WAHA_API_KEY"):
+        return "waha"
+    if _env("WATI_API_ENDPOINT") and _env("WATI_ACCESS_TOKEN"):
+        return "wati"
+    return ""
 
 
 def enabled() -> bool:
-    return bool(_env("WATI_API_ENDPOINT") and _env("WATI_ACCESS_TOKEN") and phone())
+    return bool(provider())
+
+
+WATI_SLOTS_DEFAULT = "8,10,12,16,20"  # WATI: template messages count against a paid quota, so five a day
+WAHA_SLOTS_DEFAULT = ",".join(str(h) for h in range(8, 24))  # WAHA is free: every hour from 8 AM to 11 PM
 
 
 def slots() -> list[int]:
+    default = WAHA_SLOTS_DEFAULT if provider() == "waha" else WATI_SLOTS_DEFAULT
     try:
-        hours = sorted({int(h) for h in re.findall(r"\d+", _env("WATI_SLOTS", "8,10,12,16,20")) if 0 <= int(h) <= 23})
+        hours = sorted({int(h) for h in re.findall(r"\d+", _env("WATI_SLOTS", default)) if 0 <= int(h) <= 23})
     except ValueError:
         hours = []
-    return hours or [8, 10, 12, 16, 20]
+    return hours or [int(h) for h in default.split(",")]
 
 
 def offset() -> dt.timedelta:
@@ -61,12 +85,16 @@ def offset() -> dt.timedelta:
         return dt.timedelta(hours=4)
 
 
-def monthly_cap() -> int:
+def monthly_cap() -> int | None:
+    """None = no cap (WAHA, unless WATI_MONTHLY_CAP is set). WATI: default 300, never over HARD_CAP."""
+    raw = _env("WATI_MONTHLY_CAP")
+    if provider() == "waha" and not raw:
+        return None
     try:
-        cap = int(_env("WATI_MONTHLY_CAP", "300"))
+        cap = int(raw or "300")
     except ValueError:
         cap = 300
-    return max(0, min(cap, HARD_CAP))
+    return max(0, cap) if provider() == "waha" else max(0, min(cap, HARD_CAP))
 
 
 def _mask(s) -> str:
@@ -76,23 +104,32 @@ def _mask(s) -> str:
 
 
 # ------------------------------------------------------------------ when to send
-def due_slot(now_utc: dt.datetime, sent_today: int) -> dt.datetime | None:
-    """The latest slot (as naive UTC) that's due and not sent yet, or None.
+def slot_key(slot_utc: dt.datetime) -> str:
+    """How a handled slot is written in api_usage.note, in local time, e.g. 'slot 2026-12-26 20:00'."""
+    return f"slot {(slot_utc + offset()):%Y-%m-%d %H:00}"
 
-    sent_today counts slots already handled on today's local date. Slot n of the day is due once its hour has come,
-    as long as fewer than n messages went out today and we're still within CATCH_UP of it."""
+
+def due_slot(now_utc: dt.datetime, last_handled: str = "") -> dt.datetime | None:
+    """The latest slot (as naive UTC) that's due and not handled yet, or None.
+
+    A slot is due once its hour has come and for CATCH_UP after it, unless last_handled (the note of the last
+    slot that was sent or skipped) already names it. Only the latest slot is ever sent: older missed ones are dropped,
+    so each slot goes out at most once."""
     local = now_utc + offset()
     passed = [h for h in slots() if h <= local.hour]
-    if not passed or sent_today >= len(passed):
+    if not passed:
         return None
     slot_local = local.replace(hour=passed[-1], minute=0, second=0, microsecond=0)
     if local - slot_local > CATCH_UP:
         return None
-    return slot_local - offset()
+    slot = slot_local - offset()
+    return None if last_handled == slot_key(slot) else slot
 
 
 def window_start(slot_utc: dt.datetime) -> dt.datetime:
-    """The previous slot before this one (yesterday's last slot for the first of the day)."""
+    """The previous slot before this one (yesterday's last slot for the first of the day). A slot covers jobs found
+    from an hour after the previous slot to an hour after its own (its scan runs a few minutes past the hour), so
+    the windows don't overlap and no job is listed twice."""
     local = slot_utc + offset()
     earlier = [h for h in slots() if h < local.hour]
     if earlier:
@@ -110,20 +147,22 @@ def _usage_day(now_utc: dt.datetime) -> dt.date:
     return (now_utc + dt.timedelta(hours=4)).date()  # api_usage rows use the Oman date (see usage.rows)
 
 
-def sent_counts(now_utc: dt.datetime) -> tuple[int, int]:
-    """(slots handled today, messages sent this month), from api_usage. Raises RuntimeError when the database can't be read."""
+def sent_counts(now_utc: dt.datetime) -> tuple[str, int]:
+    """(the last slot handled today, as its slot_key, or ""; messages sent this month), from api_usage.
+    Raises RuntimeError when the database can't be read."""
     day = _usage_day(now_utc)
-    rows = db.rows(f"api_usage?source=eq.{SOURCE}&day=gte.{day.replace(day=1).isoformat()}&select=day,results,amount")
+    rows = db.rows(f"api_usage?source=eq.{SOURCE}&day=gte.{day.replace(day=1).isoformat()}&select=day,amount,note")
     month = int(sum(float(r.get("amount") or 0) for r in rows))
-    today = sum(int(r.get("results") or 0) for r in rows if str(r.get("day")) == day.isoformat())
-    return today, month
+    last = next((str(r.get("note") or "") for r in rows if str(r.get("day")) == day.isoformat()), "")
+    return last, month
 
 
-def _record(now_utc: dt.datetime, sent: bool, slot_done: bool, note: str = ""):
-    """results = slots handled today (sent, or skipped with nothing new); amount = messages actually sent."""
-    row = {"day": _usage_day(now_utc).isoformat(), "source": SOURCE, "calls": 1, "results": 1 if slot_done else 0,
-           "amount": 1 if sent else 0, "errors": 0 if (sent or slot_done) else 1, "quota_limit": monthly_cap(),
-           "quota_unit": "messages/month", "note": note[:200] or None}
+def _record(now_utc: dt.datetime, sent: bool, slot: dt.datetime | None = None, error: bool = False):
+    """results = slots handled (sent, or skipped with nothing new); amount = messages actually sent.
+    note = the last slot handled: only written when a slot is handled, so a failure or a test never clears it."""
+    row = {"day": _usage_day(now_utc).isoformat(), "source": SOURCE, "calls": 1, "results": 1 if slot else 0,
+           "amount": 1 if sent else 0, "errors": 1 if error else 0, "quota_limit": monthly_cap(),
+           "quota_unit": "messages/month", "note": slot_key(slot) if slot else None}
     try:
         db.rpc("bump_usage", {"p_rows": [row]})
     except RuntimeError as ex:
@@ -146,19 +185,19 @@ def summary(slot_utc: dt.datetime, app_url: str = "") -> str | None:
     """The slot's message: jobs found since the previous slot, best first. None when there's nothing and
     WATI_SEND_EMPTY is off."""
     from . import whatsapp  # tidy titles and places the same way as the other WhatsApp messages
-    since, until = window_start(slot_utc), slot_utc + dt.timedelta(hours=1)
+    since, until = window_start(slot_utc) + dt.timedelta(hours=1), slot_utc + dt.timedelta(hours=1)
     rng = f"found_at=gte.{db.iso(since)}&found_at=lt.{db.iso(until)}&status=neq.hidden"
     total = db.count(rng)
     strong = db.count(rng + "&ai_score=gte.80")
-    top = db.rows(f"jobs?select=id,title,company,location,ai_score&{rng}&order=ai_score.desc.nullslast&limit=5")
+    top = db.rows(f"jobs?select=id,title,company,location,ai_score&{rng}&order=ai_score.desc.nullslast&limit={10 if provider() == 'waha' else 5}")
     try:
         replies = len(db.rows(f"outbox?select=job_id&replied_at=gte.{db.iso(since)}&limit=100"))
     except RuntimeError:
         replies = 0
     head_h = _hour((slot_utc + offset()).hour)
-    prev_h = _hour((since + offset()).hour)
+    prev_h = _hour((window_start(slot_utc) + offset()).hour)
     if not total and not replies:
-        if _env("WATI_SEND_EMPTY", "1") in ("0", "false", "no", "off"):
+        if _env("WATI_SEND_EMPTY", "0" if provider() == "waha" else "1") in ("0", "false", "no", "off"):
             return None
         return f"{head_h} update: no new jobs since {prev_h}."
     lines = [f"{head_h} update: {total} new job{'s' if total != 1 else ''} since {prev_h}"
@@ -171,11 +210,40 @@ def summary(slot_utc: dt.datetime, app_url: str = "") -> str | None:
         lines.append(", ".join(b for b in bits if b))
     if app_url:
         lines.append(f"All jobs: {app_url.rstrip('/')}/jobs")
-    return one_line("\n".join(lines))
+    return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ sending
 def send(text: str) -> tuple[bool, str]:
+    """One message to phone() through whichever provider is set up. -> (ok, detail)."""
+    return _send_waha(text) if provider() == "waha" else _send_wati(text)
+
+
+def _send_waha(text: str) -> tuple[bool, str]:
+    import random
+    import time
+    time.sleep(random.uniform(2, 8))  # not on the dot: WhatsApp Web watches for robot-like timing
+    base, session = _env("WAHA_URL").rstrip("/"), _env("WAHA_SESSION", "default")
+    headers = {"X-Api-Key": _env("WAHA_API_KEY")}
+    try:
+        r = requests.post(f"{base}/api/sendText", headers=headers, timeout=30,
+                          json={"session": session, "chatId": f"{phone()}@c.us", "text": text[:3500], "linkPreview": False})
+    except requests.RequestException as ex:
+        return False, f"couldn't reach WAHA ({type(ex).__name__}): is the WAHA server running?"
+    if r.status_code in (200, 201):
+        return True, "WAHA sent it"
+    if r.status_code == 401:
+        return False, "HTTP 401: WAHA refused the API key (WAHA_API_KEY doesn't match the server's)."
+    try:  # the usual reason: the spare phone isn't linked (or got logged out)
+        st = requests.get(f"{base}/api/sessions/{session}", headers=headers, timeout=15).json().get("status")
+    except (requests.RequestException, ValueError, AttributeError):
+        st = None
+    if st and st != "WORKING":
+        return False, f"WAHA's WhatsApp isn't linked (session {st}): link the spare phone again (infra/aws/waha/README.md)."
+    return False, _mask(f"HTTP {r.status_code}: {r.text[:200]}")
+
+
+def _send_wati(text: str) -> tuple[bool, str]:
     """One template message to WATI_PHONE. -> (ok, detail)."""
     endpoint = _env("WATI_API_ENDPOINT").rstrip("/")
     token = _env("WATI_ACCESS_TOKEN")
@@ -207,15 +275,16 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
     if not enabled() or not db.enabled():
         return False
     try:
-        today, month = sent_counts(now_utc)
+        last, month = sent_counts(now_utc)
     except RuntimeError as ex:
-        log.warning("WATI: can't read the send count, so not sending (%s)", ex)
+        log.warning("WhatsApp alerts: can't read the send count, so not sending (%s)", ex)
         return False
-    slot = due_slot(now_utc, today)
+    slot = due_slot(now_utc, last)
     if slot is None:
         return False
-    if month >= monthly_cap():
-        log.warning("WATI: monthly cap reached (%d of %d), not sending", month, monthly_cap())
+    cap = monthly_cap()
+    if cap is not None and month >= cap:
+        log.warning("WhatsApp alerts: monthly cap reached (%d of %d), not sending", month, cap)
         return False
     try:
         text = summary(slot, app_url)
@@ -223,12 +292,12 @@ def maybe_send_slot(now_utc: dt.datetime, app_url: str = "") -> bool:
         log.warning("WATI: couldn't build the summary (%s)", ex)
         return False
     if text is None:
-        _record(now_utc, False, True, "slot skipped: nothing new")  # counts as this slot's turn, costs nothing
+        _record(now_utc, False, slot)  # counts as this slot's turn, costs nothing
         log.info("WATI: nothing new for the %s slot", _hour((slot + offset()).hour))
         return False
     ok, detail = send(text)
-    _record(now_utc, ok, ok, "" if ok else detail)
-    (log.info if ok else log.warning)("WATI %s slot: %s", _hour((slot + offset()).hour), detail)
+    _record(now_utc, ok, slot if ok else None, error=not ok)
+    (log.info if ok else log.warning)(provider().upper() + " %s slot: %s", _hour((slot + offset()).hour), detail)
     return ok
 
 
@@ -253,25 +322,28 @@ def alert(now_utc: dt.datetime, text: str) -> bool:
     try:
         _, month = sent_counts(now_utc)
     except RuntimeError as ex:
-        log.warning("WATI: can't read the send count, so not sending (%s)", ex)
+        log.warning("WhatsApp alerts: can't read the send count, so not sending (%s)", ex)
         return False
-    if month >= monthly_cap():
-        log.warning("WATI: monthly cap reached (%d of %d), reply alert not sent", month, monthly_cap())
+    cap = monthly_cap()
+    if cap is not None and month >= cap:
+        log.warning("WhatsApp alerts: monthly cap reached (%d of %d), reply alert not sent", month, cap)
         return False
     ok, detail = send(text)
-    _record(now_utc, ok, False, "" if ok else detail)  # not a slot, so it never uses up a slot's turn
-    (log.info if ok else log.warning)("WATI reply alert: %s", detail)
+    _record(now_utc, ok, error=not ok)  # not a slot, so it never uses up a slot's turn
+    (log.info if ok else log.warning)(provider().upper() + " reply alert: %s", detail)
     return ok
 
 
 def test(app_url: str = "") -> tuple[bool, str]:
     """One test message now (python main.py --mode test-wati). Counts toward the monthly cap."""
     if not enabled():
-        missing = [n for n in ("WATI_API_ENDPOINT", "WATI_ACCESS_TOKEN") if not _env(n)] + ([] if phone() else ["WATI_PHONE"])
-        return False, "WATI isn't set up: missing " + ", ".join(missing)
+        if not phone():
+            return False, "WhatsApp alerts aren't set up: no phone number (WAHA_PHONE or WATI_PHONE)"
+        return False, "WhatsApp alerts aren't set up: set WAHA_URL + WAHA_API_KEY (or WATI_API_ENDPOINT + WATI_ACCESS_TOKEN)"
     text = "Test: Seeker's Rest job alerts are connected. Updates will come at " + \
            ", ".join(_hour(h) for h in slots()) + "." + (f" Open: {app_url.rstrip('/')}/jobs" if app_url else "")
     ok, detail = send(text)
+    detail = f"{provider().upper()}: {detail}"
     if db.enabled():
-        _record(dt.datetime.now(dt.timezone.utc).replace(tzinfo=None), ok, False, "test" if ok else detail)
+        _record(dt.datetime.now(dt.timezone.utc).replace(tzinfo=None), ok, error=not ok)
     return ok, detail
