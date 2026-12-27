@@ -72,12 +72,12 @@ class Volume(unittest.TestCase):
         at = (NOW - dt.timedelta(days=days_ago)).isoformat() + "+00:00"
         return [{"job_id": f"{days_ago}-{i}", "sent_at": at} for i in range(n)]
 
-    def test_grows_by_twenty_a_day(self):
-        self.assertEqual(mailer.ramp([], NOW), 60)
-        self.assertEqual(mailer.ramp(self.sent(12, 1) + self.sent(35, 3), NOW), 60)
-        self.assertEqual(mailer.ramp(self.sent(60, 1), NOW), 80)
-        self.assertEqual(mailer.ramp(self.sent(80, 2), NOW), 100)  # a day off doesn't start it over
-        self.assertEqual(mailer.ramp(self.sent(90, 9) + self.sent(70, 0), NOW), 60)  # too long ago, and today doesn't count
+    def test_grows_by_fifty_a_day(self):
+        self.assertEqual(mailer.ramp([], NOW), 100)
+        self.assertEqual(mailer.ramp(self.sent(12, 1) + self.sent(45, 3), NOW), 100)
+        self.assertEqual(mailer.ramp(self.sent(100, 1), NOW), 150)
+        self.assertEqual(mailer.ramp(self.sent(150, 2), NOW), 200)  # a day off doesn't start it over
+        self.assertEqual(mailer.ramp(self.sent(150, 9) + self.sent(120, 0), NOW), 100)  # too long ago, and today doesn't count
 
     def test_every_page_is_read(self):
         table = [{"i": i} for i in range(2300)]

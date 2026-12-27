@@ -325,7 +325,7 @@ def main():
     scored = 0
     if new and ai.enabled() and args.mode != "dry-run":
         new.sort(key=lambda j: j.score, reverse=True)
-        scored = ai.score(new, profile, limit=240 if scale else 160, budget_s=420 if scale else 360)
+        scored = ai.score(new, profile, limit=500 if scale else 160, budget_s=600 if scale else 360)
     new.sort(key=lambda j: j.rank, reverse=True)
 
     dcfg = cfg.get("digest", {})

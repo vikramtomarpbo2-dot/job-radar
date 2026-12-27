@@ -6,6 +6,7 @@ import logging
 import os
 import re
 from collections import Counter
+from contextlib import nullcontext
 import time
 from email.header import decode_header, make_header
 from email.utils import parseaddr
@@ -182,14 +183,15 @@ JOBSPY_LABEL = {"indeed": "Indeed", "linkedin": "LinkedIn", "bayt": "Bayt", "gla
 
 
 def _jobspy_searches(cfg):
-    """(term, location, sites) for each search. Built from the universal search (plan.py) when there is one."""
+    """(term, location, sites, results wanted by site, hours back) for each search. Built from the universal search (plan.py)
+    when there is one."""
     default_sites = [s for s in cfg.get("sites", ["indeed", "linkedin"]) if s in JOBSPY_LABEL]
     if cfg.get("searches") is not None:
-        return [(s["term"], s["location"], [x for x in (s.get("sites") or default_sites) if x in JOBSPY_LABEL])
+        return [(s["term"], s["location"], [x for x in (s.get("sites") or default_sites) if x in JOBSPY_LABEL], s.get("want") or {}, s.get("hours"))
                 for s in cfg["searches"] if s.get("term") and (s.get("location") or {}).get("name")]
     kws = [k.strip() for k in cfg.get("keywords", []) if str(k).strip()]
     locs = [l for l in cfg.get("locations", []) if l.get("name")]
-    return [(k, l, [x for x in default_sites if x != "naukri" or (l.get("label") or l["name"]) == "India"]) for l in locs for k in kws]
+    return [(k, l, [x for x in default_sites if x != "naukri" or (l.get("label") or l["name"]) == "India"], {}, None) for l in locs for k in kws]
 
 
 _EXP_RANGE = re.compile(r"(\d+)\s*(?:-|to)\s*\d+|(\d+)\s*\+?", re.I)
@@ -213,7 +215,9 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
         return []
     import math
     from concurrent.futures import ThreadPoolExecutor
+    from threading import Semaphore
 
+    linkedin = Semaphore(2)  # LinkedIn blocks an address that asks more than a few things at a time
     searches = _jobspy_searches(cfg)
     slots = int(cfg.get("slots", 8))
     if slot is not None:
@@ -231,22 +235,23 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
     def txt(v):  # pandas fills gaps with NaN
         return "" if num(v) is None else str(v).strip()
 
-    def one(site, term, loc):
-        df = scrape_jobs(site_name=[site], search_term=term, location=loc["name"],
-                         country_indeed=loc.get("country") or loc["name"].lower(), results_wanted=want,
-                         hours_old=hours, description_format="markdown", verbose=0)
+    def one(site, term, loc, n, back):
+        with linkedin if site == "linkedin" else nullcontext():
+            df = scrape_jobs(site_name=[site], search_term=term, location=loc["name"],
+                             country_indeed=loc.get("country") or loc["name"].lower(), results_wanted=n,
+                             hours_old=back, description_format="markdown", verbose=0)
         return df.to_dict("records") if df is not None else []
 
     def run_search(item):
-        term, loc, sites = item
+        term, loc, sites, wide, back = item
         found, counts = [], {}
         with ThreadPoolExecutor(max_workers=len(sites)) as pool:
-            futures = {site: pool.submit(one, site, term, loc) for site in sites}
+            futures = {site: pool.submit(one, site, term, loc, int(wide.get(site) or want), int(back or hours)) for site in sites}
             for site, fut in futures.items():
                 key = "naukri_free" if site == "naukri" else site
                 attempts[site] += 1
                 try:
-                    rows = fut.result(timeout=240)
+                    rows = fut.result(timeout=420)
                 except Exception as ex:  # one board failing must not stop the others
                     fails[site] += 1
                     usage.hit(key, error=True)
@@ -307,12 +312,19 @@ _EXP = re.compile(r"(\d+)\s*(?:-|to)\s*\d+\s*Yrs|(\d+)\+?\s*Yrs", re.I)
 
 
 def _apify_usage(headers):
-    """(used, limit) in USD for this month, or (None, None) if Apify doesn't say."""
+    """(used, limit) in USD for this month and the days left in it, or (None, None, None) if Apify doesn't say."""
     try:
         d = requests.get(f"{APIFY}/users/me/limits", headers=headers, timeout=30).json().get("data") or {}
-        return float((d.get("current") or {}).get("monthlyUsageUsd")), float((d.get("limits") or {}).get("maxMonthlyUsageUsd"))
-    except (requests.RequestException, ValueError, TypeError, AttributeError):
-        return None, None
+        end = dt.datetime.fromisoformat(d["monthlyUsageCycle"]["endAt"][:19])
+        return (float((d.get("current") or {}).get("monthlyUsageUsd")), float((d.get("limits") or {}).get("maxMonthlyUsageUsd")),
+                max(1, (end - dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)).days + 1))
+    except (requests.RequestException, ValueError, TypeError, AttributeError, KeyError):
+        return None, None, None
+
+
+def _naukri_share(used, limit, days, stop_at, searches) -> int:
+    """Jobs to ask for in each of the day's searches so that the month's credit is used up evenly: what is left expires."""
+    return min(100, max(10, round(max(0.0, limit * stop_at - used) / days / NAUKRI_PRICE / max(1, searches))))
 
 
 def fetch_naukri(cfg, slot=None) -> list[Job]:
@@ -323,19 +335,22 @@ def fetch_naukri(cfg, slot=None) -> list[Job]:
         log.warning("Naukri skipped: APIFY_TOKEN not set")
         return []
     queries = [q for q in cfg.get("queries", []) if str(q.get("keywords") or "").strip()]
+    in_a_day = len(queries)
     if slot is not None:
         queries = [q for i, q in enumerate(queries) if i % 8 == slot]
     if not queries:
         log.info("Naukri: no keyword due in this time slot")
         return []
     headers = {"Authorization": f"Bearer {token}"}
-    used, limit = _apify_usage(headers)
+    used, limit, days = _apify_usage(headers)
     if used is not None and limit:
         usage.quota("naukri", round(limit - used, 2), limit, "USD/month")
     if used is not None and limit and used >= limit * float(cfg.get("stop_at", 0.9)):
         _err("Naukri", f"paused: ${used:.2f} of your ${limit:.2f} monthly Apify credit is used. It resumes when the month resets.")
         return []
     max_jobs = max(1, min(100, int(cfg.get("max_jobs", 25))))
+    if used is not None and limit:
+        max_jobs = _naukri_share(used, limit, days, float(cfg.get("stop_at", 0.9)), in_a_day)
     jobs = []
     for q in queries:
         body = {"keywords": str(q["keywords"]).strip(), "maxJobs": max_jobs, "freshness": int(cfg.get("freshness", 1))}
