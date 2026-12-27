@@ -209,7 +209,16 @@ def _gemini(prompt: str, deadline_s: float, kind: str, schema: dict | None = Non
                 parts = (cand.get("content") or {}).get("parts") or []
                 LAST.update(model=model, finish=cand.get("finishReason", ""),
                             blocked=(r.json().get("promptFeedback") or {}).get("blockReason", ""))
-                return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                if cand.get("finishReason") == "MAX_TOKENS" and kind == "score" and not parse_json_array(text):
+                    last = f"{model}: the answer ran on without end"  # seen with a response schema: ask again without one
+                    log.info("Gemini %s", last)
+                    if schema and model not in _no_schema:
+                        _no_schema.add(model)
+                        attempt += 1
+                        continue
+                    break
+                return text
             last = f"{model} HTTP {r.status_code}: {r.text[:160]}"
             if r.status_code == 400 and re.search(r"schema", r.text, re.I) and schema and model not in _no_schema:
                 _no_schema.add(model)  # this model can't take a response schema: ask for plain JSON

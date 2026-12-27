@@ -58,6 +58,21 @@ class FailOver(unittest.TestCase):
             self.assertEqual(ai._generate("x", kind="write"), "ok")
         self.assertEqual(client.converse.call_count, 1)
 
+    def test_a_runaway_answer_is_asked_again_without_a_schema(self):
+        def reply(text, finish):
+            r = mock.Mock(status_code=200, text="")
+            r.json.return_value = {"candidates": [{"finishReason": finish, "content": {"parts": [{"text": text}]}}]}
+            return r
+        sent = []
+
+        def post(url, json=None, **kw):
+            sent.append("responseSchema" in json["generationConfig"])
+            return reply('[ { "i": 0, "score": 65, "reason": "Data' + " " * 50, "MAX_TOKENS") if sent[-1] else reply('[{"i":0,"score":65}]', "STOP")
+        with mock.patch.object(ai, "_pool", lambda kind="score": ["flash-lite"]), mock.patch.object(ai.requests, "post", post), \
+                mock.patch.object(ai, "_no_schema", set()), mock.patch.object(ai, "_think_choice", {"flash-lite": None}):
+            self.assertEqual(ai._gemini("x", 60, "score", ai.SCHEMA), '[{"i":0,"score":65}]')
+        self.assertEqual(sent, [True, False])
+
     def test_cut_off_answers_keep_the_whole_objects(self):
         self.assertEqual(ai.parse_json_array('[{"i":0,"score":70},{"i":1,"score":40},{"i":2,"sc'), [{"i": 0, "score": 70}, {"i": 1, "score": 40}])
         self.assertEqual(ai.parse_json_array('{"items":[{"i":0}]}'), [{"i": 0}])
