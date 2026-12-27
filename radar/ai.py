@@ -359,7 +359,7 @@ def parse_json_array(raw: str) -> list:
 
 def _profile_text(p: dict, cv_chars: int = 3500) -> str:
     parts = []
-    for k, label in (("headline", "Headline"), ("location", "Based in"), ("experience_years", "Years of experience"),
+    for k, label in (("headline", "Headline"), ("location", "Based in"), ("experience_years", "Years of experience, all jobs together"),
                      ("summary", "Summary")):
         if p.get(k):
             parts.append(f"{label}: {p[k]}")

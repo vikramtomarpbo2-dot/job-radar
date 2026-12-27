@@ -29,6 +29,7 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 
 from . import ai, availability, db, notify, usage
+from .cv import SENT_BY_TOOL
 
 log = logging.getLogger("radar")
 FOUND: list = []       # this scan's replies, for the alerts
@@ -377,7 +378,9 @@ def from_cv(asks: list[str], profile: dict, facts: list, job: dict | None = None
     """{question: (label, answer)} for questions the saved details don't cover. Empty when the AI isn't available."""
     if not asks:
         return {}
-    saved = "\n".join(f"{label}: {v}" for _, label, v in facts if v and label not in ("Phone", "Email", "Name"))
+    saved = "\n".join([f"{label}: {v}" for _, label, v in facts if v and label not in ("Phone", "Email", "Name")]
+                      + [f"{x['q']}: {x['a']}" for x in (((profile or {}).get("autofill") or {}).get("answers") or [])[:30]
+                         if isinstance(x, dict) and x.get("q") and x.get("a")])  # Profile → Autofill → Saved answers
     cv = ai._profile_text(profile, 8000)
     try:
         about = " at ".join(x for x in ((job or {}).get("title"), (job or {}).get("company")) if x) or "?"
@@ -390,7 +393,7 @@ def from_cv(asks: list[str], profile: dict, facts: list, job: dict | None = None
     for i, a in enumerate(asks):
         x = next((x for x in items if str(x.get("question") or "").strip().lower()[:30] == a.lower()[:30]), items[i] if i < len(items) and len(items) == len(asks) else {})
         text = re.sub(r"\s+", " ", ai.tidy(x.get("answer"))).strip()
-        if len(text) >= 2 and len(text) <= 320 and not (_numbers(text) - ok - _numbers(a)) and not re.search(r"\[[^\]]+\]|n/?a$", text, re.I):
+        if 2 <= len(text) <= 320 and not (_numbers(text) - ok - _numbers(a)) and not re.search(r"\[[^\]]+\]|n/?a$", text, re.I) and not SENT_BY_TOOL.search(text):
             out[a] = (re.sub(r"\s+", " ", ai.tidy(x.get("label") or a)).strip(" :?")[:50], text)
     return out
 

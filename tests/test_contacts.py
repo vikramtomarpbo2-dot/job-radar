@@ -24,7 +24,8 @@ class CompanySite(unittest.TestCase):
         best = cs.pick(["info@fabrikam.co.in", "careers@fabrikam.co.in", "sales@fabrikam.co.in", "hr@webdesigner.com"], "fabrikam.co.in", "Fabrikam")
         self.assertEqual(best["email"], "careers@fabrikam.co.in")
         self.assertIsNone(cs.pick(["hr@webdesigner.com", "sales@fabrikam.co.in"], "fabrikam.co.in", "Fabrikam"))
-        self.assertEqual(cs.pick(["fabrikam.hr@gmail.com", "someone@gmail.com"], "fabrikam.in", "Fabrikam")["email"], "fabrikam.hr@gmail.com")
+        self.assertEqual(cs.pick(["fabrikam2015@gmail.com", "fabrikam.hr@gmail.com", "someone@gmail.com"], "fabrikam.in", "Fabrikam")["email"], "fabrikam.hr@gmail.com")
+        self.assertEqual(cs.pick(["sales@fabrikam.in", "fabrikam2015@gmail.com"], "fabrikam.in", "Fabrikam")["email"], "fabrikam2015@gmail.com")
 
     def test_a_page_that_is_not_theirs(self):
         filler = "We make parts for cars and trucks. " * 10

@@ -187,12 +187,21 @@ def _fill(ids, email):
         log.warning("Email finder: could not update jobs: %s", ex)
 
 
-def preview(cfg: dict, now: dt.datetime, n: int = 12) -> None:
+def preview(cfg: dict, now: dt.datetime, n: int = 60) -> None:
     """Reads n company websites and prints what it finds; saves nothing (python main.py --mode test-contacts)."""
     rows = db.rows(f"jobs?select=title,company,ai_score,flags,nationality_restricted&status=eq.new&ai_score=gte.60&emails=eq.{{}}&company=neq."
-                   f"&found_at=gte.{db.iso(now - dt.timedelta(days=5))}&order=found_at.desc&limit=200")
+                   f"&found_at=gte.{db.iso(now - dt.timedelta(days=5))}&order=found_at.desc&limit=600")
     names = list(dict.fromkeys(r["company"] for r in rows if fields.verdict(SimpleNamespace(**r))[0] == "own"))[:n]
     search = (lambda q: web_search.search(q, tbs="", num=6)) if web_search.enabled() else None
-    for name, (site, contact) in company_site.find_many(names, search).items():
+    found = company_site.find_many(names, search)
+    for name, (site, contact) in found.items():
         log.info("CONTACT %-45s %-32s %s", name[:45], site or "-", f"{contact['email']} ({contact['confidence']}%)" if contact else "-")
-    log.info("Hiring posts found with an email: %d", len(web_search.hiring_posts(cfg, now.timetuple().tm_yday * 24 + now.hour)) if web_search.enabled() else 0)
+    log.info("%d companies, %d websites, %d addresses", len(found), sum(bool(s) for s, _ in found.values()), sum(bool(c) for _, c in found.values()))
+    from .process import emails
+    for role, city in (("Mechanical Engineer", "Pune"), ("MIS Executive", "Delhi"), ("Business Analyst", "Bangalore")):
+        for q in (f"hiring {role} freshers {city} share your cv hr email linkedin post", f"urgent requirement {role} {city} send resume gmail.com",
+                  f"we are hiring {role} {city} interested candidates share cv at"):
+            rows = web_search.search(q)
+            hits = [(r.get("link", "")[:70], emails(f"{r.get('title', '')} {r.get('snippet', '')}")[:2], (r.get("title") or "")[:60]) for r in rows]
+            log.info("QUERY %s -> %d results, %d LinkedIn, %d with an email\n%s", q, len(rows), sum("linkedin.com" in h[0] for h in hits),
+                     sum(bool(h[1]) for h in hits), "\n".join(f"   {h}" for h in hits if h[1]))

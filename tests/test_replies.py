@@ -150,6 +150,19 @@ class Answers(unittest.TestCase):
         self.assertIn("I can't come to your office for this round. Could we hold it online instead?", text)
         self.assertIn("- Current salary: 5 LPA", text)
 
+    def test_saved_answers_reach_the_ai(self):
+        seen = []
+
+        def ai_(prompt):
+            seen.append(prompt)
+            if "QUESTIONS" in prompt:
+                return {"items": [{"question": "Do you own a laptop", "label": "Laptop", "answer": "Yes, I have my own laptop."}]}
+            return read_as("details", ["Do you own a laptop"])
+        with mock.patch.dict(PROFILE["autofill"], {"answers": [{"q": "Do you have a laptop?", "a": "Yes, my own"}]}):
+            w = World([(message("hr@fabrikam.example", "Do you own a laptop?"), "77")], [app()], ai_)
+        self.assertIn("Do you have a laptop?: Yes, my own", seen[1])
+        self.assertIn("- Laptop: Yes, I have my own laptop.", w.text())
+
     def test_plain_punctuation(self):
         def ai_(prompt):
             if "QUESTIONS" in prompt:

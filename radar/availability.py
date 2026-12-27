@@ -73,6 +73,12 @@ def slot(now: dt.datetime, country: str, s: dict) -> str:
     return f"{day_name(d)}, at any time from {hours(d, country, s)}"
 
 
+def office_open(now: dt.datetime, country: str) -> bool:
+    """A recruiter there is at work: 9 AM to 6 PM on a working day (Saturday too in India). now is UTC."""
+    local = now + dt.timedelta(hours=zone(country)[0])
+    return 9 <= local.hour < 18 and local.isoweekday() not in zone(country)[2]
+
+
 def away(country: str, s: dict) -> bool:
     """The job is in another country than the one you are in, so an interview has to be online."""
     return (country or "India") != s["based_in"]

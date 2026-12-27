@@ -54,6 +54,21 @@ class Cv(unittest.TestCase):
         self.assertIn("10:30 AM to 7:00 PM India time", d["body"])
         self.assertTrue(d["cv"])
 
+    def test_nothing_about_tools_that_apply(self):
+        c = json.loads(json.dumps(GOOD))
+        c["summary"] = "Mechanical engineer who built an AI job-search platform that applies to jobs, with Excel dashboards for plants."
+        c["projects"] = [{"name": "Inventory dashboard job search", "bullets": ["Auto-applies to matching jobs.", "Excel dashboard for a steel yard."]},
+                         {"name": "Inventory dashboard", "bullets": ["Fills application forms: autofill for any job application."]}]
+        source = dict(PROFILE, cv_text=PROFILE["cv_text"] + "\nInventory dashboard job search: applies to matching jobs, autofill for application forms")
+        out = cv.check(c, source)
+        self.assertEqual(out["projects"], [{"name": "Inventory dashboard", "bullets": ["Excel dashboard for a steel yard."]}])
+        self.assertEqual(out["summary"], PROFILE["summary"])
+
+    def test_subject(self):
+        self.assertEqual(cv.subject_line("Application for Quality Engineer (QA) Asha Example", "Asha Example"), "Application for Quality Engineer (QA) - Asha Example")
+        self.assertEqual(cv.subject_line("Application for Quality Engineer – Asha Example.", "Asha Example"), "Application for Quality Engineer - Asha Example")
+        self.assertEqual(cv.subject_line("QE-2026 application", "Asha Example"), "QE-2026 application")
+
     def test_a_job_where_you_are(self):
         self.assertNotIn("online", cv.closing(job("Engineer", country="Oman"), PROFILE, availability.settings({})))
 

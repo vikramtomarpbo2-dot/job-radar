@@ -6,7 +6,8 @@ Settings → "How applications are sent":
   full_auto  AI drafts and sends by itself, within a daily cap
 
 Who gets one (fields.py): jobs in your own fields first, best match first, then entry-level jobs open to any graduate,
-which take at most OPEN_SHARE of the daily cap. Each gets its own email and its own one-page CV (cv.py).
+which take at most OPEN_SHARE of the daily cap. Each gets its own email and its own one-page CV (cv.py). Automatic ones
+are written at any hour and go out while the recruiter is at work (9 AM to 6 PM on a working day there), a few per scan.
 
 Safety rails: only postings that list a real recruiter email (from the posting, or found by contacts.py), never jobs from
 another profession or limited to women or nationals, one email per company per 30 days, a daily cap, and every send is
@@ -27,7 +28,7 @@ from types import SimpleNamespace
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from . import ai, bounces, db, fields, notify, usage
+from . import ai, availability, bounces, db, fields, notify, usage
 from . import cv as cvs
 
 log = logging.getLogger("radar")
@@ -450,12 +451,23 @@ def _late_cv(job_id, prof, cfg):
         return None
 
 
+def due(queue: list[dict], now) -> list[dict]:
+    """What goes out in this scan: everything you sent yourself, and automatic applications whose recruiter is at work,
+    a third of those waiting each time (at least 8), so they don't leave in one burst."""
+    auto = [r for r in queue if r.get("mode") == "auto"]
+    open_now = [r for r in auto if availability.office_open(now, (r.get("jobs") or {}).get("country") or "India")]
+    take = open_now[:max(8, -(-len(auto) // 3))]
+    if len(take) < len(auto):
+        log.info("Applications waiting for office hours or the next scan: %d", len(auto) - len(take))
+    return [r for r in queue if r.get("mode") != "auto"][:40] + take[:40]
+
+
 def deliver(now, cfg=None):
-    """Sends every approved email in the outbox. Returns (Telegram messages, warning or '')."""
+    """Sends the approved emails in the outbox that are due. Returns (Telegram messages, warning or '')."""
     tailored = (cfg or {}).get("cv_mode", "tailored") == "tailored"
     try:
-        queue = db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,jobs(title,company,status)"
-                        "&state=eq.approved&order=approved_at.asc&limit=40")
+        queue = due(db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,jobs(title,company,status,country)"
+                            "&state=eq.approved&order=approved_at.asc&limit=300"), now)
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
         return [], ""

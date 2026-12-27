@@ -9,7 +9,7 @@ from radar import ai, contacts, cv, db, fields, mailer, notify, usage
 from .sample import PROFILE, job
 from .test_cv import GOOD
 
-NOW = dt.datetime(2026, 12, 27, 6, 5)
+NOW = dt.datetime(2026, 12, 28, 5, 5)  # Monday, 10:35 AM in India
 CFG = {"rule": "my_fields", "daily_cap": 10, "min_monthly_inr": 35000, "include_unlisted_salary": True, "max_experience_years": 3, "cv_mode": "tailored"}
 ANSWER = json.dumps({"subject": "Application for the role", "body": "I build Excel dashboards for 3 plants and ran Kaizen workshops for 25 staff there.", "cv": GOOD})
 
@@ -82,6 +82,21 @@ class Deliver(unittest.TestCase):
     def test_the_uploaded_cv_when_there_is_no_other(self):
         self.assertEqual(self.send(answer=RuntimeError("no AI")).get_payload(decode=True), b"%PDF-uploaded")
         self.assertEqual(self.send(cv_mode="uploaded").get_payload(decode=True), b"%PDF-uploaded")
+
+
+class OfficeHours(unittest.TestCase):
+    def row(self, i, mode="auto", country="India"):
+        return {"job_id": f"{mode}{i}", "mode": mode, "jobs": {"country": country}}
+
+    def test_automatic_ones_wait_for_the_recruiters_day(self):
+        queue = [self.row(i) for i in range(40)] + [self.row(1, "manual"), self.row(2, "auto", "Saudi Arabia")]
+        out = mailer.due(queue, NOW)
+        self.assertEqual(out[0]["job_id"], "manual1")
+        self.assertEqual(len(out), 1 + 14)  # a third of the 41 waiting
+        night, sunday = dt.datetime(2026, 12, 27, 20, 35), dt.datetime(2026, 12, 27, 6, 5)
+        self.assertEqual([r["job_id"] for r in mailer.due(queue, night)], ["manual1"])
+        self.assertEqual([r["job_id"] for r in mailer.due(queue, sunday)], ["manual1", "auto2"])  # Sunday is a working day there
+        self.assertEqual(len(mailer.due([self.row(i) for i in range(5)], NOW)), 5)
 
 
 class Contacts(unittest.TestCase):

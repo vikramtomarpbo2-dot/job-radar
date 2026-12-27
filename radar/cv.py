@@ -14,10 +14,11 @@ from . import ai, availability
 log = logging.getLogger("radar")
 FONTS = pathlib.Path(__file__).parent / "fonts"
 
-EMAIL_SPEC = '''"subject": "<max 12 words: 'Application for <job title>' and the candidate's name>",
+EMAIL_SPEC = '''"subject": "<max 12 words: 'Application for <job title> - <candidate's name>', or exactly what the posting asks for>",
  "body": "<80-120 words, 2 short paragraphs, first person, plain and confident. Open with the role and the strongest match.
  Give 2 concrete strengths from the CV that this job asks for. No greeting, no sign-off, no phone number, no notice period,
- no location: those are added later. Avoid stock phrases such as 'I am writing to express my interest'>"'''
+ no location: those are added later. Say what the candidate did, not how good it was: no 'proven', 'expertise', 'aligns with',
+ 'passionate', 'I am confident', 'I am writing to express my interest'>"'''
 CV_SPEC = '''"cv": {{"headline": "<max 10 words: fields of work and strengths that fit this job; not a job title the candidate hasn't held>",
   "summary": "<2-3 sentences aimed at this job>",
   "skills": ["<10-14 skills from the CV, the ones this job wants first>"],
@@ -29,6 +30,9 @@ CV_SPEC = '''"cv": {{"headline": "<max 10 words: fields of work and strengths th
 PROMPT = """You write job applications for one candidate. Everything must be true to the CV below.
 Never add an employer, job title, date, number, tool, certificate or experience the CV doesn't show, even when the job asks for
 it. You may reorder, shorten and reword, choose what to leave out, and use the job's own words where they are honest.
+Years of experience are the total over all jobs: never tie them to one job title, field or tool.
+Never say that the candidate built or uses something to find jobs or to apply to them. A personal project like that is an
+"AI automation app": say what is in it (data collection, AI scoring, dashboards, a messaging bot), only when the job needs it.
 
 CANDIDATE
 {profile}
@@ -49,6 +53,11 @@ CLAIMS = re.compile(
     r"iso ?\d{4,5}|iatf|pmp|prince2|black belt|yellow belt|mba|m\.?tech|crm|erp|qlik\w*|looker|salesforce|matlab|plc|scada|cnc|"
     r"haccp|gmp|fmea|ppap|apqp|spc|msa|tally|quickbooks|zoho|hubspot|google analytics|seo|figma|autocad|catia|python|java|"
     r"tensorflow|machine learning|gd&t|osha|nebosh|agile|scrum|kanban|value stream|vsm|smed|8d|jidoka|hoshin)\b", re.I)
+
+
+# what a recruiter shouldn't read in an application: that a tool finds and sends them
+SENT_BY_TOOL = re.compile(r"auto[- ]?appl|\bappl(?:y|ies|ying) to\b.{0,20}\b(?:jobs|roles|matches|openings)|job[- ]?(?:search|hunt|application|posting|listing)|"
+                          r"application submission|cover[- ]?letter|form[- ]?fill|auto[- ]?fill", re.I)
 
 
 def _norm(s: str) -> str:
@@ -97,8 +106,9 @@ def check(cv: dict, profile: dict) -> dict | None:
     out = {"name": profile.get("full_name") or "", "contact": {k: profile.get(k) or "" for k in ("email", "phone", "location", "linkedin")}}
     head, summary = _clean(cv.get("headline"), 110), _clean(cv.get("summary"), 700)
     out["headline"] = head if head and honest(head, source) else _clean(profile.get("headline"), 110)
-    out["summary"] = summary if len(summary) > 60 and honest(summary, source) else _clean(profile.get("summary"), 420)
-    out["skills"] = [s for s in dict.fromkeys(texts(cv.get("skills"))) if _known(s, source) and honest(s, source)][:14]
+    out["summary"] = summary if len(summary) > 60 and honest(summary, source) and not SENT_BY_TOOL.search(summary) else _clean(profile.get("summary"), 420)
+    fine = lambda b: honest(b, source) and not SENT_BY_TOOL.search(b)  # noqa: E731
+    out["skills"] = [s for s in dict.fromkeys(texts(cv.get("skills"))) if _known(s, source) and fine(s)][:14]
     exp = []
     for e in rows("experience"):
         company = _norm(e.get("company") or e.get("org") or "")
@@ -109,14 +119,16 @@ def check(cv: dict, profile: dict) -> dict | None:
         if any(x["company"] == real["company"] for x in exp):
             continue
         role = _clean(e.get("role"))
-        bullets = [b for b in texts(e.get("bullets")) if honest(b, source)][:5]
+        bullets = [b for b in texts(e.get("bullets")) if fine(b)][:5]
         exp.append({"role": role if role and _norm(role) in _norm(real["role"]) else real["role"], "company": real["company"],
                     "period": real["period"], "bullets": bullets})
     exp += [dict(h, bullets=[]) for h in held if not any(x["company"] == h["company"] for x in exp)]  # no gaps in the history
     order = {h["company"]: i for i, h in enumerate(held)}
     out["experience"] = sorted(exp, key=lambda x: order.get(x["company"], 99))
-    out["projects"] = [{"name": _clean(p.get("name"), 90), "bullets": [b for b in texts(p.get("bullets")) if honest(b, source)][:2]}
+    out["projects"] = [{"name": _clean(re.sub(r"\bjob[- ]?(?:search|hunt\w*|application)\s*", "", _clean(p.get("name")), flags=re.I), 90),
+                        "bullets": [b for b in texts(p.get("bullets")) if fine(b)][:2]}
                        for p in rows("projects") if _known(_clean(p.get("name")), source)][:2]
+    out["projects"] = [p for p in out["projects"] if p["bullets"]]
     out["education"] = [{k: _clean(e.get(k), 120) for k in ("degree", "school", "year")} for e in rows("education")
                         if _known(_clean(e.get("degree")), source) and not _nums(_clean(e.get("year"))) - _nums(source)][:3]
     out["certifications"] = [c for c in texts(cv.get("certifications")) if _known(c, source)][:5]
@@ -147,7 +159,8 @@ def email_text(body: str, job, profile: dict, s: dict) -> str:
         p = _clean(p, 1500)
         if not p or re.match(r"^(?:dear|hi|hello|sincerely|best regards|kind regards|regards|warm regards|yours|thank you[.,]?$)\b", p, re.I):
             continue
-        keep = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", p) if honest(x, source, about) or not re.search(r"\b(?:I|my|me)\b", x)]
+        keep = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", p)
+                if not re.search(r"\b(?:I|my|me)\b", x, re.I) or honest(x, source, about) and not SENT_BY_TOOL.search(x)]
         if keep:
             paras.append(" ".join(keep))
     text = "\n\n".join(paras)
@@ -155,6 +168,12 @@ def email_text(body: str, job, profile: dict, s: dict) -> str:
         raise ValueError("empty draft")
     name, phone = profile.get("full_name") or "", profile.get("phone") or ""
     return f"Dear Hiring Team,\n\n{text}\n\n{closing(job, profile, s)}\n\nBest regards,\n{name}{chr(10) + phone if phone else ''}"
+
+
+def subject_line(subject: str, name: str) -> str:
+    """'Application for Quality Engineer Asha Example' gets its dash back."""
+    s = _clean(subject, 200)
+    return re.sub(r"[\s,:|–-]*\s" + re.escape(name) + r"\W*$", f" - {name}", s) if name and s.lower().rstrip(" .").endswith(name.lower()) else s
 
 
 def write(job, profile: dict, cfg: dict | None = None, with_cv: bool = True) -> dict:
@@ -170,7 +189,7 @@ def write(job, profile: dict, cfg: dict | None = None, with_cv: bool = True) -> 
         raise ValueError("draft wasn't valid JSON") from None
     if isinstance(d, list):
         d = next((x for x in d if isinstance(x, dict)), {})
-    subject = _clean(d.get("subject"), 200) if isinstance(d, dict) else ""
+    subject = subject_line(d.get("subject"), profile.get("full_name") or "") if isinstance(d, dict) else ""
     if not subject:
         raise ValueError("empty draft")
     cv = check(d["cv"], profile) if with_cv and isinstance(d.get("cv"), dict) else None
@@ -186,6 +205,7 @@ ACCENT, INK, MUTED = (14, 86, 140), (28, 32, 40), (88, 96, 110)
 def _draw(d: dict) -> bytes | None:
     """The CV as an A4 PDF, or None when it doesn't fit on one page."""
     from fpdf import FPDF
+    logging.getLogger("fontTools").setLevel(logging.WARNING)  # it logs every step of embedding a font
     pdf = FPDF(format="A4", unit="mm")
     pdf.set_auto_page_break(True, margin=12)
     pdf.set_margins(16, 14, 16)

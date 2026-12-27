@@ -31,7 +31,7 @@ _COMMON = {"services", "service", "solutions", "solution", "technologies", "tech
            "consultants", "consultancy", "consulting", "systems", "global", "international", "engineering", "engineers", "management", "digital", "infotech",
            "trading", "general", "manufacturing", "projects", "associates", "software", "business", "ventures", "products"}
 _LINK = re.compile(r"""href\s*=\s*["']([^"'#]+)["'][^>]*>(.*?)</a>""", re.I | re.S)
-_PAGE = re.compile(r"career|job|vacanc|join|work.?with|contact|reach|about|recruit|hiring", re.I)
+_PAGE = re.compile(r"career|job|vacanc|join|work.?with|contact|reach|get.?in.?touch|connect|about|recruit|hiring", re.I)
 _MAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}", re.I)
 
 
@@ -109,7 +109,8 @@ def pick(found: list[str], host: str, company: str) -> dict | None:
         theirs = dom == base or dom.endswith("." + base) or (dom in FREE_MAIL and any(w in a for w in own))
         if not theirs or not usable(a):
             continue
-        rank = 2 if HIRING.search(a) else 1 if GENERAL.search(a) else 0
+        free = dom in FREE_MAIL  # small firms use one mailbox for everything: acme2015@gmail.com
+        rank = 2 if HIRING.search(a) or free and re.search(r"hr|career|jobs?|recruit", a.split("@")[0]) else 1 if free or GENERAL.search(a) else 0
         if rank and (best is None or rank > best[0]):
             best = (rank, a)
     return {"email": best[1], "name": None, "position": None, "confidence": 80 if best[0] == 2 else 50} if best else None
