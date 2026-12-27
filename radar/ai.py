@@ -12,7 +12,9 @@ import json
 import logging
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -23,6 +25,7 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 API = BASE + "/models/{model}:generateContent"
 _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|computer")
 BATCH = 10  # jobs per scoring call: 20 made answers so long that they were cut off and lost
+SCORERS = 3  # scoring calls at a time; with the pause after each that is about 14 a minute, inside the free plan's 15
 FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash"]
 ORDER = {"score": ("bedrock", "gemini", "groq"), "write": ("bedrock", "groq", "gemini")}
 _ALL: list | None = None      # Gemini models this key can call (listed once per run)
@@ -443,26 +446,37 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
     (so a big batch never pushes the run past its time limit; leftovers are scored by later runs). Returns number scored."""
     todo = jobs[:limit]
     ptext = _profile_text(profile)
-    done, failed, start = 0, 0, time.monotonic()
-    for b in range(0, len(todo), BATCH):
-        if budget_s is not None and time.monotonic() - start > budget_s:
-            log.info("AI scoring paused after %.0fs; %d left for the next run", time.monotonic() - start, len(todo) - b)
-            break
-        batch = todo[b:b + BATCH]
+    start, stop, failed = time.monotonic(), threading.Event(), []
+    batches = [todo[b:b + BATCH] for b in range(0, len(todo), BATCH)]
+
+    def one(batch):
+        """The AI's answers for one batch, or None when it wasn't asked."""
+        if stop.is_set() or (budget_s is not None and time.monotonic() - start > budget_s):
+            return None
         try:
             data = _score_batch(batch, ptext)
             if not data and len(batch) > 5:  # empty or unreadable answer: try again in two halves
                 half = len(batch) // 2
                 data = _score_batch(batch[:half], ptext) + [dict(x, i=int(x["i"]) + half) for x in _score_batch(batch[half:], ptext)
                                                             if str(x.get("i", "")).lstrip("-").isdigit()]
+            failed.clear()
         except RuntimeError as ex:
             log.error("AI scoring batch failed: %s", ex)
-            failed += 1
-            if failed >= 2 or not enabled():
-                log.info("AI scoring stopped for this run; unscored jobs are retried by the next scan")
-                break  # no service is answering: don't burn the run's time
+            failed.append(1)
+            if len(failed) >= 2 or not enabled():
+                stop.set()  # no service is answering: don't burn the run's time
+            return None
+        if batch is not batches[-1]:
+            time.sleep(4)  # stay inside free-tier rate limits
+        return data
+
+    done = left = 0
+    with ThreadPoolExecutor(SCORERS) as pool:
+        answers = list(pool.map(one, batches))
+    for batch, data in zip(batches, answers):
+        if data is None:
+            left += len(batch)
             continue
-        failed = 0
         if not data:
             log.warning("AI scoring batch returned nothing usable (%s, finish: %s%s); retrying these jobs next run",
                         LAST.get("model"), LAST.get("finish") or "?", f", blocked: {LAST['blocked']}" if LAST.get("blocked") else "")
@@ -486,9 +500,9 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
             elif item.get("any_graduate") is True:
                 j.flags.append(fields.OPEN)
             done += 1
-        if b + BATCH < len(todo):
-            time.sleep(4)  # stay inside free-tier rate limits
-    log.info("AI scored %d/%d jobs", done, len(todo))
+    if left:
+        log.info("AI scoring stopped after %.0fs; %d jobs left for the next scans", time.monotonic() - start, left)
+    log.info("AI scored %d/%d jobs in %.0fs", done, len(todo), time.monotonic() - start)
     return done
 
 

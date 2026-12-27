@@ -194,6 +194,16 @@ export function SettingsForm({ initial, status, suggest }: {
             Every role is also searched once a day across India and on eight more job sites, and about 700 employers&apos; own career sites are read.
             Target: 75,000 postings a day, with scans on your AWS.
           </p>
+          <div className="mt-4">
+            <span className="text-sm text-muted">Your AWS Amplify plan</span>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {([["free", "Free, 100 database hours a month"], ["pro", "Pro, 300 hours"]] as const).map(([v, l]) => (
+                <button key={v} type="button" aria-pressed={(cfg.scale?.aws_plan ?? "free") === v} onClick={() => setScale({ aws_plan: v })}
+                  className={cn("rounded-full px-3.5 py-1.5 text-sm transition-colors", (cfg.scale?.aws_plan ?? "free") === v ? "bg-[var(--lagoon)] text-white" : "bg-[var(--glass)] text-muted hover:text-ink")}>{l}</button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-faint">On the free plan AWS pauses the database when the hours are used, so scans become fewer before that happens.</p>
+          </div>
         </Panel>
 
         <Panel strong id="sending" className="p-5 md:p-6">

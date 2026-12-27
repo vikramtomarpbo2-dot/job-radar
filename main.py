@@ -16,6 +16,8 @@ SCAN picks how much to fetch (set by the workflow schedule):
 Naukri keywords and Indeed/LinkedIn/Bayt searches are spread over the eight 3-hour slots so each runs once a day.
   quick    every other hour: Gmail alerts + watchlist only
 Hourly scans message you only when they find new jobs; between 23:00 and 07:00 Oman they arrive silently.
+At night five of the small ones are left out, and the next one runs their searches too (radar/pace.py: the free database has
+only so many hours a month). All sources are asked side by side.
 With SUPABASE_URL + SUPABASE_SERVICE_KEY set, settings/profile/watchlist come from the Seeker’s Rest app and jobs are
 saved there; without them it falls back to config.yaml + seen.json/jobs.csv.
 """
@@ -31,12 +33,13 @@ import math
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, boards, bounces, careers, contacts, cv_versions, db, fields, hr_book, hr_numbers, mailer, notify, plan, privacy, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
+from radar import ai, boards, bounces, careers, contacts, cv_versions, db, fields, hr_book, hr_numbers, mailer, notify, pace, plan, privacy, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -87,11 +90,11 @@ def morning_extras(now: dt.datetime):
     except RuntimeError as ex:
         log.warning("Cleanup failed: %s", ex)
 
-    try:  # keep the free 500 MB database healthy at high volume
-        res = db.rpc("cleanup_jobs", {"p_slim_days": 14, "p_delete_days": 120}) or {}
-        log.info("Cleanup: slimmed %s, deleted %s, database %s MB", res.get("slimmed"), res.get("deleted"), res.get("db_mb"))
+    try:  # AWS pauses the free database when it reaches 1 GB
+        res = db.rpc("cleanup_jobs", {}) or {}
+        log.info("Cleanup: %s hidden, %s slimmed, %s deleted, database %s MB", res.get("hidden"), res.get("slimmed"), res.get("deleted"), res.get("db_mb"))
         if res.get("db_mb") is not None:
-            usage.quota("database", round(500 - float(res["db_mb"]), 1), 500, "MB")
+            usage.quota("database", round(1024 - float(res["db_mb"]), 1), 1024, "MB")
     except RuntimeError as ex:
         log.warning("Database cleanup failed: %s", ex)
 
@@ -219,6 +222,9 @@ def main():
     oman = now + dt.timedelta(hours=4)
     silent = oman.hour >= QUIET_HOURS[0] or oman.hour < QUIET_HOURS[1]
     log.info("Scan tier: %s%s", scan, " (silent)" if silent else "")
+    if args.mode == "run" and pace.resting(scan, now.hour):
+        log.info("Night pause: the next scan runs this hour's searches too")
+        return
 
     use_db = db.enabled()
     cfg, min_alert, profile, apply_mode = None, 0, {}, "approve"
@@ -234,6 +240,10 @@ def main():
             sources.ERRORS.append(f"Database: {ex}")
             log.error("%s (falling back to config.yaml)", ex)
             use_db = False
+    spent = pace.used(now) if use_db and args.mode == "run" else None
+    if scan == "quick" and now.hour % pace.thin_out(now, spent, pace.limit(cfg or {})):
+        log.info("Pause: about %.0f of this month's %d database hours are used, so only every second or third scan runs", spent, pace.limit(cfg or {}))
+        return
     if use_db and args.mode == "run" and os.getenv("GITHUB_EVENT_NAME") == "schedule":
         # The database starts a scan every hour (Settings → Hourly scans); GitHub's own schedule is only a fallback.
         try:
@@ -252,9 +262,14 @@ def main():
     if scale and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and not (cfg.get("scale") or {}).get("github_ok"):
         scale, scale_blocked = False, True
         log.warning("Free max is on, but this run is on GitHub's machines: using normal limits (see docs/RUNNER.md)")
+    hours = pace.hours_of(now.hour)
     if plan.enabled(cfg):  # one universal search (roles/skills/companies x locations) drives every source
         day_index = oman.date().toordinal()
+        asked = cfg
         cfg = plan.build(cfg, day_index, day_index * 24 + now.hour if scale else day_index * 8 + now.hour // 3, scale=scale)
+        if scale:  # Adzuna's searches of the hours left out before this one
+            for h in hours[:-1]:
+                cfg["adzuna"]["queries"] += plan.build(asked, day_index, day_index * 24 + h, scale=scale)["adzuna"]["queries"]
         log.info("Universal search%s: %s", " (Free max)" if scale else "", ", ".join(
             f"{k} {v['per_day']}/{v['searches']} a day" for k, v in plan.coverage(cfg, scale).items()))
     tiers = {k: set(v) | ({"jobspy", "adzuna", "boards", "careers"} if scale else set()) for k, v in TIER_SOURCES.items()}
@@ -287,7 +302,7 @@ def main():
         sources.debug_gmail(cfg.get("gmail", {}))
         return
 
-    jobs = []
+    jobs, asks = [], {}
     for name, fetch in SOURCES.items():
         sc = cfg.get(name) or {}
         if (args.only and args.only != name) or not sc.get("enabled", True):
@@ -295,13 +310,21 @@ def main():
         if name not in tiers[scan]:
             continue
         if name == "jobspy" and scale:  # 24 hourly slots (a manual full scan also runs just this hour's share)
-            jobs += fetch(sc, now.hour)
+            asks[name] = [(fetch, sc, h) for h in hours]
         elif name in ("boards", "careers"):  # their share of this hour, or of this 3-hour slot
-            jobs += fetch(sc, now.hour if scale else now.hour // 3, db.existing_keys if use_db else None)
+            asks[name] = [(fetch, sc, h, db.existing_keys if use_db else None) for h in (hours if scale else [now.hour // 3])]
         elif name in ("naukri", "jobspy"):  # spread over the eight 3-hour slots: each search runs once a day
-            jobs += fetch(sc, None if scan == "full" else now.hour // 3)
+            asks[name] = [(fetch, sc, None if scan == "full" else now.hour // 3)]
         else:
-            jobs += fetch(sc)
+            asks[name] = [(fetch, sc)]
+    with ThreadPoolExecutor(max(1, len(asks))) as pool:  # all sources side by side
+        running = {name: pool.submit(lambda calls: [j for f, *a in calls for j in f(*a)], calls) for name, calls in asks.items()}
+        for name, answer in running.items():
+            try:
+                jobs += answer.result()
+            except Exception as ex:  # noqa: BLE001 - one source must never cost the whole scan
+                sources.ERRORS.append(f"{LABEL.get(name, name)}: {type(ex).__name__}")
+                log.exception("%s failed", name)
     if use_db and (not args.only or args.only == "watchlist"):
         try:
             entries = db.get_watchlist()
@@ -333,6 +356,7 @@ def main():
         scored = ai.score(new, profile, limit=500 if scale else 160, budget_s=600 if scale else 360)
         if scored:  # the AI sometimes finds a job for you behind an odd title; one it had no time for is only kept when it is your field
             new = [j for j in new if j.ai_score is not None or kinds[j.uid]]
+    found, new = new, [j for j in new if not j.weak]  # weak ones are saved out of sight, so they aren't read again
     new.sort(key=lambda j: j.rank, reverse=True)
 
     dcfg = cfg.get("digest", {})
@@ -349,8 +373,8 @@ def main():
 
     if use_db:
         try:
-            db.insert_jobs([j.to_row() for j in new])
-            log.info("Saved %d jobs to Seeker’s Rest", len(new))
+            db.insert_jobs([j.to_row() for j in found])
+            log.info("Saved %d jobs to Seeker’s Rest, and %d weak ones out of sight", len(new), len(found) - len(new))
             if new:
                 strong = [j for j in new if (j.ai_score or 0) >= max(min_alert, 70)]
                 top = max(new, key=lambda j: j.ai_score or 0)
@@ -546,7 +570,11 @@ def main():
         if os.getenv("GITHUB_ACTIONS") == "true":  # billed minutes, roughly: this run plus ~1 min of setup
             usage.hit("github_actions", amount=math.ceil((time.monotonic() - T0) / 60) + 1)
         else:
-            usage.hit("scan_time", amount=math.ceil((time.monotonic() - T0) / 60))
+            minutes = math.ceil((time.monotonic() - T0) / 60)
+            usage.hit("scan_time", amount=minutes)
+            if spent is not None:
+                gone = spent + (minutes + pace.TAIL) / 60 * pace.AWAKE
+                usage.quota("database_hours", round(max(0.0, pace.limit(cfg) - gone), 1), pace.limit(cfg), "hours")
         if scan == "morning":
             daily_notifications(now, min_alert)
             if scale_blocked:
@@ -556,12 +584,12 @@ def main():
                 lim, left = r.get("quota_limit"), r.get("quota_remaining")
                 if lim and left is not None and left < lim * 0.2:
                     name = {"jsearch": "Google Jobs", "naukri": "Naukri credit", "hunter": "Email finder",
-                            "database": "Database storage"}.get(r["source"], r["source"].title())
+                            "database": "Database storage", "database_hours": "Database time on the free AWS plan"}.get(r["source"], r["source"].title())
                     notify.add("system", "usage_low", f"{name} is running low",
                                f"{left:g} of {lim:g} {r.get('quota_unit') or ''} left.", "/usage", "high")
         bot = whatsapp.bot_state(refresh=True)
         bot_age = whatsapp._bot_age(bot) if bot.get("key_hash") else None
-        if bot_age is not None and bot_age > dt.timedelta(minutes=30) and args.mode == "run" and not whatsapp.cloud_enabled():
+        if bot_age is not None and bot_age > dt.timedelta(minutes=30) and args.mode == "run" and not whatsapp.cloud_enabled() and not wati.enabled():
             try:  # remind at most every 3 hours
                 told = db.rows(f"notifications?select=id&kind=eq.wa_bot_offline&created_at=gte.{db.iso(now - dt.timedelta(hours=3))}&limit=1")
             except RuntimeError:

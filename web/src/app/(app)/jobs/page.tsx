@@ -36,11 +36,10 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
 
   const [{ data, count, error }, { data: facets }] = await Promise.all([
     query,
-    supabase.from("jobs").select("country,source").neq("status", "hidden").limit(3000),
+    supabase.rpc("job_facets"),
   ]);
   const jobs = (data ?? []) as unknown as JobListItem[];
-  const countries = [...new Set((facets ?? []).map((f) => f.country).filter(Boolean))].sort();
-  const sources = [...new Set((facets ?? []).map((f) => f.source).filter(Boolean))].sort();
+  const { countries = [], sources = [] } = (facets ?? {}) as { countries?: string[]; sources?: string[] };
   const total = count ?? 0;
   const pages = Math.ceil(total / PAGE);
 

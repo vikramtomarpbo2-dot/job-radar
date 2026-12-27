@@ -4,6 +4,8 @@ import uuid
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from .fields import MIN_OWN as WEAK
+
 # Stable job IDs inside common job-board URLs (tracking params differ per email, IDs don't)
 _ID_PATTERNS = [
     (re.compile(r"linkedin\.com/(?:comm/)?jobs/view/(?:[^/?]*-)?(\d+)"), "li"),
@@ -60,11 +62,17 @@ class Job:
     def rank(self) -> int:
         return self.ai_score if self.ai_score is not None else min(self.score * 2, 60)
 
+    @property
+    def weak(self) -> bool:
+        """The AI read it and it isn't for you: kept so that it isn't read again, but out of your list."""
+        return self.ai_score is not None and self.ai_score < WEAK
+
     def to_row(self) -> dict:
         return {
+            "status": "hidden" if self.weak else "new",
             "id": self.uid, "key": self.key, "title": self.title[:300], "company": self.company[:200],
             "location": self.location[:200], "country": self.country, "url": self.url,
-            "source": self.source, "origin": self.origin, "description": self.description[:8000],
+            "source": self.source, "origin": self.origin, "description": self.description[:300 if self.weak else 8000],
             "posted": self.posted or None, "salary": self.salary, "emails": self.emails,
             "phones": self.phones, "flags": self.flags, "keyword_score": self.score,
             "ai_score": self.ai_score, "ai_reason": self.ai_reason or None,

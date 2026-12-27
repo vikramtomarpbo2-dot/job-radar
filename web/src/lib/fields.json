@@ -46,13 +46,13 @@
     "\\bfreight\\b", "\\bforward(?:ing|er)\\b", "\\bcustoms?\\b (?:clear|brok|house|exec|doc|agent)", "courier", "\\b3pl\\b",
     "tele[- ]?(?:call|sales|market)", "\\b(?:cold|ndr|outbound|inbound)[- ]?call", "(?<!non)(?<!non[- ])\\bvoice\\b", "call cent(?:er|re)", "\\bbpo\\b", "\\bcashier", "collections? (?:exec|officer|agent)",
     "relationship (?:manager|exec|officer|associate|banker)", "(?:insurance|loan|credit card) (?:advis|agent|exec|officer|sales)", "counsell?or",
-    "\\bbd[em]\\b", "lead gen", "recruiter\\b", "\\bhr recruit", "talent acquisition", "digital market", "\\bseo\\b", "social media",
+    "\\bbd[em]\\b", "lead gen", "wealth", "client acquisition", "customer acquisition", "acquisition (?:manager|exec|officer)", "admissions? (?:exec|officer|counsel|coord|manager)", "(?:equity|stock|share|forex|commodity)(?: market)? (?:trader|dealer|advis|brok)", "customer (?:support|service|care)", "people operations", "\\baccountant\\b", "recruiter\\b", "\\bhr recruit", "talent acquisition", "digital market", "\\bseo\\b", "social media",
     "marketing (?:exec|trainee|intern|associate|officer|manager|represent)", "field (?:officer|boy|sales|marketing)", "sales (?:exec|officer|manager|rep|engineer|promoter|consult|person|man\\b|girl)",
     "\\bstores?\\b (?:exec|in-?charge|keep|assist|manager|officer|supervisor|associate|help)", "store[- ]?keeper", "(?:retail|showroom|shop) (?:assoc|assist|sales|exec|store)",
     "\\bpickers?\\b", "\\bpackers?\\b", "\\bloaders?\\b", "\\bhelpers?\\b", "office boy", "\\bpeon\\b", "data cent(?:er|re) (?:logistic|tech)"
   ],
   "unwanted_unless_analyst": [
-    "\\bsales\\b", "business develop", "logistic", "warehous", "transport", "\\bshipping\\b", "\\b(?:dis|des)patch", "\\b(?:import|export)s?\\b", "\\bexim\\b", "\\bfleet\\b"
+    "\\bsales\\b", "business develop", "logistic", "warehous", "transport", "\\bshipping\\b", "\\b(?:dis|des)patch", "\\b(?:import|export)s?\\b", "\\bexim\\b", "\\bfleet\\b", "hotel", "human resources?", "\\bhr\\b"
   ],
   "analyst": [
     "analyst", "analytics", "analysis", "\\bmis\\b", "\\bdata (?:manage|quality|analy|vis)", "data ?warehous", "business intelligence", "power ?bi",
@@ -64,7 +64,7 @@
   ],
   "needs_other": [
     "dentist", "dental", "\\bdoctor", "physician", "surgeon", "\\bnurs(?:e|es|ing)\\b", "physio", "therapist", "pharmac", "pharmacovig",
-    "b\\.?pharm", "\\bmbbs\\b", "\\bbds\\b", "optometr", "radiolog", "radiograph", "x-?ray", "lab(?:oratory)? (?:technician|assistant)",
+    "b\\.?pharm", "\\bmbbs\\b", "odontist", "implantolog", "hygienist", "orthopa?edic", "ayurved", "homeopath", "\\boptician", "phlebotom", "an(?:a)?esthe[ts]", "audiolog", "caregiver", "care taker", "midwi", "ward (?:boy|assist)", "play ?(?:group|school)", "pre-?school", "kindergarten", "nursery", "\\bnanny\\b", "babysit", "\\bbds\\b", "optometr", "radiolog", "radiograph", "x-?ray", "lab(?:oratory)? (?:technician|assistant)",
     "medical (?:officer|cod\\w+|bill\\w+|rep\\w*|writer)", "clinical", "patient care", "paramedic", "veterinar", "dieti[ct]ian",
     "nutritionist", "psycholog", "revenue cycle", "\\brcm\\b", "\\bar (?:caller|trainee|executive)", "regulatory affairs",
     "\\bteachers?\\b", "\\btgt\\b", "\\bpgt\\b", "professor", "faculty", "lecturer", "\\btutor", "post-?doc\\w*", "research scientist",

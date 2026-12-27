@@ -23,7 +23,9 @@ import logging
 import os
 import re
 import smtplib
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
@@ -47,6 +49,7 @@ COMPANY_GAP_DAYS = 30
 SENDS_PER_SCAN = 45  # nine scans fall into a working day
 FOLLOW_UPS_A_DAY = 100  # a quarter of what the mailbox sends: new applications come first
 DRAFTS_PER_SCAN = 20  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
+WRITERS = 3  # applications written at a time
 OPEN_SHARE = 0.2  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
 MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
 
@@ -298,15 +301,13 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
             break
 
     auto, msgs = mode == "full_auto", []
-    for j, to in picks:
-        try:
-            subject, body, cv = draft(j, profile, full_cfg or {"apply": cfg})
-        except RuntimeError as ex:  # no AI is answering: the rest waits for the next scan
-            log.warning("Draft failed for %s: %s", j.title, ex)
-            break
-        except ValueError as ex:
-            log.warning("Draft failed for %s: %s", j.title, ex)
+    for (j, to), made in _drafts(picks, profile, full_cfg or {"apply": cfg}):
+        if made is None:
+            continue  # not written: no AI was answering any more, so it waits for the next scan
+        if isinstance(made, Exception):
+            log.warning("Draft failed for %s: %s", j.title, made)
             continue
+        subject, body, cv = made
         row = {"job_id": j.uid, "to_email": to, "subject": subject, "body": body,
                "state": "approved" if auto else "draft", "mode": "auto" if auto else "review"}
         if auto:
@@ -334,6 +335,24 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
                 rows.append([{"text": "✏️ Edit first", "url": f"{app_url}/jobs/{j.uid}?tab=email"}])
             msgs.append((text, {"inline_keyboard": rows}) if rows else text)
     return msgs
+
+
+def _drafts(picks, profile, cfg):
+    """((job, address), its application or the error) in order, written a few at a time. Once no AI answers, the rest is None."""
+    stop = threading.Event()
+
+    def one(pick):
+        if stop.is_set():
+            return None
+        try:
+            return draft(pick[0], profile, cfg)
+        except ValueError as ex:
+            return ex
+        except RuntimeError as ex:
+            stop.set()
+            return ex
+    with ThreadPoolExecutor(WRITERS) as pool:
+        yield from zip(picks, pool.map(one, picks))
 
 
 def prepare_requested(profile, now, cfg=None) -> int:

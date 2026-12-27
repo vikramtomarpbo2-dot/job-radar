@@ -35,8 +35,10 @@ const DEFS: Def[] = [
   { key: "amazon", name: "Amazon", via: "Its own job site · free", icon: <Building2 size={18} />, kind: "free", unit: "pages" },
   { key: "careers", name: "Company career sites", via: "About 700 employers · free", icon: <Building2 size={18} />, kind: "free", unit: "employers",
     note: "Each employer's own job site is read once a day." },
+  { key: "database_hours", name: "Database time", via: "Your AWS Amplify plan", icon: <Timer size={18} />, kind: "quota", unit: "hours",
+    note: "Counted from the length of the scans, so it is approximate. AWS pauses the free database, and the app with it, when a month's 100 hours are used. Scans thin out by themselves before that." },
   { key: "database", name: "Database storage", via: "PostgreSQL on your AWS", icon: <Database size={18} />, kind: "quota", unit: "MB",
-    note: "Weak old postings are trimmed after 14 days and removed after 120; saved, applied and 50%+ jobs are kept." },
+    note: "Postings nobody acted on leave the list after three weeks and go after five. What you saved or applied to stays." },
   { key: "adzuna", name: "Adzuna", via: "Adzuna API · India", icon: <Coins size={18} />, kind: "daily", dailyLimit: 250, planKey: "adzuna", unit: "calls" },
   { key: "gmail_alerts", name: "Job-alert emails", via: "Your Gmail · free", icon: <Mail size={18} />, kind: "free", unit: "scans" },
   { key: "watchlist", name: "Company watchlist", via: "Career pages · free", icon: <Building2 size={18} />, kind: "free", unit: "checks" },
@@ -101,7 +103,7 @@ export default async function UsagePage() {
     const metric = d.key === "scan_time" ? "amount" : ["bedrock", "gemini", "groq", "gmail_send", "hunter", "whatsapp"].includes(d.key) ? "calls" : "results";
     const spark = week.map((day) => rs.find((r) => r.day === day)?.[metric] ?? 0).map(Number);
     return { d, t, rs, pct, leftLabel, limit, spark, monthSpent: sum(monthRows, "amount") };
-  }).filter((c) => c.rs.length > 0 || ["jsearch", "linkedin", "indeed", "naukri_free", "naukri", "adzuna", "gemini", "gmail_send", "scan_time", "database"].includes(c.d.key));
+  }).filter((c) => c.rs.length > 0 || ["jsearch", "linkedin", "indeed", "naukri_free", "naukri", "adzuna", "gemini", "gmail_send", "scan_time", "database", "database_hours"].includes(c.d.key));
 
   const warn = cards.filter((c) => c.limit && c.pct >= 80);
 
@@ -112,8 +114,8 @@ export default async function UsagePage() {
         aside={<Link href="/settings" className={cn(btn.base, btn.soft, "py-2 text-sm")}><Settings2 size={15} /> Search settings</Link>} />
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat tone="tile-violet" label="Postings read today · target 75,000" value={fmt(sum(todayRows.filter((r) => !["bedrock", "gemini", "groq", "company_site", "serper", "hunter", "gmail_send", "github_actions", "scan_time", "database", "gmail_alerts", "whatsapp"].includes(r.source)), "results"))} />
-        <Stat tone="tile-yellow" label="API calls today" value={fmt(sum(todayRows.filter((r) => r.source !== "scan_time"), "calls"))} />
+        <Stat tone="tile-violet" label="Postings read today · target 75,000" value={fmt(sum(todayRows.filter((r) => !["bedrock", "gemini", "groq", "company_site", "serper", "hunter", "gmail_send", "github_actions", "scan_time", "database", "database_hours", "gmail_alerts", "whatsapp"].includes(r.source)), "results"))} />
+        <Stat tone="tile-yellow" label="API calls today" value={fmt(sum(todayRows.filter((r) => !["scan_time", "database", "database_hours"].includes(r.source)), "calls"))} />
         <Stat tone="tile-dark" label="Errors today" value={fmt(sum(todayRows, "errors"))} />
         <Stat tone="tile-dark" label="Last updated" value={last ? timeAgo(last) : "–"} small />
       </section>
@@ -196,7 +198,7 @@ export default async function UsagePage() {
           <li>Gmail: about 500 emails a day. The app stops at 400.</li>
           <li>LinkedIn, Indeed, Foundit, Shine and the other job sites: free, read gently with pauses. A site that says no is left alone.</li>
           <li>Gemini and Groq: a fixed number of free AI answers a day per model.</li>
-          <li>Database: 500 MB. Old postings nobody acted on are removed by themselves.</li>
+          <li>Database on AWS Amplify&apos;s free plan: 100 hours of work a month and 1 GB.</li>
         </ul>
       </Panel>
     </div>

@@ -2,19 +2,22 @@
 then adds it to today's row per source in the `api_usage` table (shown on the app's Usage page)."""
 import datetime as dt
 import logging
+import threading
 from collections import defaultdict
 
 log = logging.getLogger("radar")
 _counts = defaultdict(lambda: {"calls": 0, "results": 0, "errors": 0, "amount": 0.0})
 _quota: dict = {}
+_lock = threading.Lock()  # sources and AI calls run side by side
 
 
 def hit(source: str, results: int = 0, error: bool = False, calls: int = 1, amount: float = 0.0):
-    c = _counts[source]
-    c["calls"] += calls
-    c["results"] += int(results or 0)
-    c["errors"] += 1 if error else 0
-    c["amount"] += float(amount or 0)
+    with _lock:
+        c = _counts[source]
+        c["calls"] += calls
+        c["results"] += int(results or 0)
+        c["errors"] += 1 if error else 0
+        c["amount"] += float(amount or 0)
 
 
 def quota(source: str, remaining=None, limit=None, unit: str = "", note: str = ""):

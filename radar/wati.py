@@ -283,7 +283,7 @@ def daily_summary(now_utc: dt.datetime, app_url: str = "") -> str:
         jobs = {j["id"]: j for j in safe(lambda: db.rows(f"jobs?select=id,title,company&id=in.({ids})"), [])}
     follow = safe(lambda: db.due_followups(db.iso(now_utc - dt.timedelta(days=7))), [])
 
-    lines = [f"☀️ *GOOD MORNING · DAILY SUMMARY*", f"_{local:%A, %d %b}_", LINE,
+    lines = ["☀️ *GOOD MORNING · DAILY SUMMARY*", f"_{local:%A, %d %b}_", LINE,
              f"📨 *Applied in the last 24 h: {len(applied)}*"]
     for j in applied[:8]:
         lines.append(f"• {whatsapp._title(j.get('title'), 45)} — {whatsapp._clean(j.get('company'), 28)}")

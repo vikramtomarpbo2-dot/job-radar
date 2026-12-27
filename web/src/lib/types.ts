@@ -103,7 +103,7 @@ export type Profile = {
 export type SearchConfig = {
   search?: { roles: string[]; skills: string[]; companies: string[]; locations: { country: string; city: string; weight?: number }[];
     posted_days?: number; max_experience?: number | null; any_fresher?: boolean };
-  scale?: { enabled?: boolean; github_ok?: boolean };
+  scale?: { enabled?: boolean; github_ok?: boolean; aws_plan?: "free" | "pro" };
   jsearch?: { enabled?: boolean; daily?: number; date_posted?: string; queries?: { q: string; country: string }[] };
   adzuna?: { enabled?: boolean; daily?: number; max_days_old?: number; queries?: { what: string; where?: string; country: string }[] };
   gmail?: { enabled?: boolean; label?: string };
