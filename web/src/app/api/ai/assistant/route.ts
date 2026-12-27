@@ -27,8 +27,8 @@ export async function POST(req: Request) {
   const auth = await requireOwnerApi();
   if ("error" in auth) return auth.error;
   const { supabase } = auth;
-  const { messages, page } = (await req.json().catch(() => ({}))) as { messages?: Msg[]; page?: string };
-  const history = (messages ?? []).filter((m) => m && typeof m.content === "string").slice(-10);
+  const { messages, page } = ((await req.json().catch(() => null)) ?? {}) as { messages?: Msg[]; page?: string };
+  const history = (Array.isArray(messages) ? messages : []).filter((m) => m && typeof m.content === "string").slice(-10);
   if (!history.length || history[history.length - 1].role !== "user") return NextResponse.json({ error: "Ask me something first." }, { status: 400 });
 
   const [{ data: profile }, { data: top }, { data: apps }, { data: st }, { data: gapsRows }, { count: unread }] = await Promise.all([

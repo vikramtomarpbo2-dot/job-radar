@@ -2,9 +2,8 @@
 
 Personal job search platform: a daily scan of Google Jobs (LinkedIn, Indeed, Bayt, Glassdoor…), Adzuna and your job-alert emails, AI match scoring against your CV, a dashboard, AI apply kits and a Telegram digest.
 
-- **Dashboard:** https://job-finder-phi-murex.vercel.app (code in `web/`, Next.js on Vercel)
-- **Database:** Supabase project `job-radar` (jobs, profile, settings, apply kits)
-- **Scanner:** `main.py` + `radar/`, runs daily at 08:00 Oman time via GitHub Actions
+- **Dashboard:** https://job-radar.amplify.app (code in `web/`, Next.js on AWS Amplify, with its database and sign-in)
+- **Scanner:** `main.py` + `radar/`, runs every hour on AWS ([infra/aws/README.md](infra/aws/README.md))
 
 ## Applying and answering
 
@@ -21,14 +20,25 @@ Personal job search platform: a daily scan of Google Jobs (LinkedIn, Indeed, Bay
 
 Tests, with invented data only: `python -m unittest discover -s tests -t .`
 
-## GitHub secrets (Settings → Secrets and variables → Actions)
-`TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `RAPIDAPI_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `GEMINI_API_KEY`,
-`SUPABASE_SERVICE_KEY` (Supabase → Project Settings → API keys → secret key), optional `GMAIL_USER`, `GMAIL_APP_PASSWORD`,
-`GROQ_API_KEY` (backup AI), `SERPER_API_KEY` (Google search), `HUNTER_API_KEY` (recruiter emails).
+Checks (`.github/workflows/checks.yml`) runs them on every pull request, with attacks on the website (`web/tests/`), the
+database rules and a look for known holes in packages. The website's own tests: `cd web && npm test` (after `npm run build` with the
+variables named in that workflow).
 
-## Vercel environment variables
-`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (set), `GEMINI_API_KEY`, optional `GMAIL_USER` + `GMAIL_APP_PASSWORD` for sending applications.
+## GitHub secrets (Settings → Secrets and variables → Actions)
+`TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `RAPIDAPI_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `APIFY_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY`,
+`GMAIL_USER`, `GMAIL_APP_PASSWORD`, `SERPER_API_KEY` (Google search), `HUNTER_API_KEY` (recruiter emails). After changing one, run
+Actions → AWS setup: it copies them to AWS. A secret that isn't on this list or in that workflow can be deleted.
+
+## Packages
+`requirements.txt` and `requirements-jobspy.txt` hold exact versions with checksums. To update, edit the `.in` files and run
+```bash
+uv pip compile --universal --python-version 3.12 --generate-hashes requirements.in requirements-jobspy.in -o all.lock
+uv pip compile --universal --python-version 3.12 --generate-hashes -c all.lock requirements.in -o requirements.txt
+uv pip compile --universal --python-version 3.12 --generate-hashes -c all.lock requirements-jobspy.in -o requirements-jobspy.txt
+```
+(both files are installed together, so they need the same versions; `--exclude-newer` with last week's date skips releases nobody has tried yet).
 
 ## Manual runs
-Actions → Seeker’s Rest scan → Run workflow → mode `run`, `dry-run`, `test-telegram` or `debug-gmail`.
+Actions → Seeker’s Rest scan → Run workflow → mode `dry-run` (prints a digest, sends and saves nothing) or `test-telegram`. This
+repo is public and so are those logs: real scans, and tests that read mail or jobs, run on AWS ([infra/aws/README.md](infra/aws/README.md)).
 Search settings are edited in the dashboard (Settings); `config.yaml` is only a fallback.

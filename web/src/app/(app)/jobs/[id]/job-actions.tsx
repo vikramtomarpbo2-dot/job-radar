@@ -108,7 +108,7 @@ function calendarLinks(job: InterviewJob, iso: string) {
   const google = `https://calendar.google.com/calendar/render?${new URLSearchParams({
     action: "TEMPLATE", text, dates: `${utcStamp(start)}/${utcStamp(end)}`, details, location: job.location || "",
   }).toString()}`;
-  const esc = (s: string) => s.replace(/[\;,]/g, (m) => `\\${m}`).replace(/\n/g, "\\n");
+  const esc = (s: string) => s.replace(/[\\;,]/g, (m) => `\\${m}`).replace(/\r\n?|\n/g, "\\n");
   const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Seekers Rest//EN", "BEGIN:VEVENT", `UID:${job.id}@job-finder`,
     `DTSTAMP:${utcStamp(new Date())}`, `DTSTART:${utcStamp(start)}`, `DTEND:${utcStamp(end)}`, `SUMMARY:${esc(text)}`,
     `DESCRIPTION:${esc(details)}`, `LOCATION:${esc(job.location || "")}`,

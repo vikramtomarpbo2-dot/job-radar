@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test tests/security.test.mjs tests/extension.test.mjs"
   },
   "dependencies": {
     "@aws-amplifygen3/backend-client-js": "^1.0.0",
@@ -23,6 +24,7 @@
     "web-push": "3.6.7"
   },
   "devDependencies": {
+    "@aws-amplifygen3/adapter-nextjs": "1.1.1",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.2",

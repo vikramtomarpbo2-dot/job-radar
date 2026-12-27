@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-from . import usage
+from . import safe_http, usage
 
 log = logging.getLogger("radar")
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
@@ -66,7 +66,7 @@ def host_fits(company: str, host: str) -> bool:
 def _get(url: str, timeout: float = 7) -> tuple[str, str]:
     """(final address, page text) or ('', '')."""
     try:
-        with requests.get(url, headers=UA, timeout=timeout, stream=True, allow_redirects=True) as r:
+        with safe_http.get(url, headers=UA, timeout=timeout, stream=True, allow_redirects=True) as r:
             if r.status_code != 200 or "html" not in r.headers.get("content-type", "html"):
                 return "", ""
             raw = r.raw.read(400_000, decode_content=True) or b""

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Check, Copy, Download, KeyRound, LoaderCircle, Plus, Save, Smartphone, Sparkles, Trash2, Laptop, Zap } from "lucide-react";
+import { Check, Copy, Download, KeyRound, LoaderCircle, Plus, Save, Smartphone, Sparkles, Trash2, Laptop, Unplug, Zap } from "lucide-react";
 import type { Profile } from "@/lib/types";
 import { Chip, Panel, PanelTitle, btn } from "@/components/ui";
 import { createClient } from "@/lib/db/client";
@@ -32,7 +32,7 @@ function bookmarklet(engine: string, raw: unknown, token: string) {
   const run = `var D=${JSON.stringify(raw)},K=${JSON.stringify(token)},A=${JSON.stringify(APP)};
 function api(p,b){return fetch(A+p,{method:"POST",headers:{Authorization:"Bearer "+K,"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){return r.json()})}
 function go(cv){SeekersAutofill.fill(D,{cvFile:cv,answer:function(q,m){return api("/api/autofill/answer",{question:q,max:m,page:{title:document.title,url:location.href,text:(document.body.innerText||"").slice(0,3000)}}).then(function(r){return r.answer||""}).catch(function(){return ""})},markApplied:function(){return api("/api/autofill/applied",{url:location.href,title:document.title,company:""})}})}
-if(D.cv_url){fetch(D.cv_url).then(function(r){return r.blob()}).then(function(b){go(new File([b],D.cv_name||"CV.pdf",{type:"application/pdf"}))}).catch(function(){go(null)})}else{go(null)}`;
+if(D.cv_url){fetch(D.cv_url,{headers:{Authorization:"Bearer "+K}}).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(b){go(new File([b],D.cv_name||"CV.pdf",{type:"application/pdf"}))}).catch(function(){go(null)})}else{go(null)}`;
   return "javascript:" + encodeURIComponent(`(function(){${eng}\n${run}})();`);
 }
 
@@ -43,7 +43,7 @@ export function Autofill({ profile }: { profile: Profile }) {
     return { first_name: parts[0] ?? "", last_name: parts.length > 1 ? parts[parts.length - 1] : "", city: (profile.location ?? "").split(",")[0],
       total_exp_years: profile.experience_years ?? "", relocate: true, heard_from: "Job portal", languages: "English, Hindi", ...((profile.autofill ?? {}) as Details) };
   });
-  const [busy, setBusy] = useState<"" | "save" | "cv" | "phone" | "laptop">("");
+  const [busy, setBusy] = useState<"" | "save" | "cv" | "phone" | "laptop" | "off">("");
   const [msg, setMsg] = useState("");
   const [code, setCode] = useState<{ kind: "phone" | "laptop"; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -89,6 +89,14 @@ export function Autofill({ profile }: { profile: Profile }) {
     } catch (e) {
       setMsg((e as Error).message);
     } finally { setBusy(""); }
+  }
+
+  async function disconnectAll() {
+    if (!window.confirm("Disconnect every phone bookmark and extension? You’ll need a new code for each one you still use.")) return;
+    setBusy("off"); setMsg(""); setCode(null);
+    const r = await fetch("/api/autofill/token", { method: "DELETE" }).then((x) => x.json()).catch(() => ({ error: "Couldn't reach the server. Try again." }));
+    setBusy("");
+    setMsg(r.error || (r.removed ? `Disconnected ${r.removed} code${r.removed === 1 ? "" : "s"}. Old bookmarks and extensions no longer work.` : "Nothing was connected."));
   }
 
   async function copy() {
@@ -186,6 +194,13 @@ export function Autofill({ profile }: { profile: Profile }) {
         </div>
       </div>
 
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button onClick={disconnectAll} disabled={busy !== ""} className={cn(btn.base, btn.soft, "py-2")}>
+          {busy === "off" ? <LoaderCircle size={15} className="animate-spin" /> : <Unplug size={15} />} Disconnect all devices
+        </button>
+        <span className="text-xs text-faint">Lost a phone or laptop? This stops every code at once. Each code also stops by itself after 90 days.</span>
+      </div>
+
       {code && (
         <div className="mt-4 rounded-3xl bg-[var(--glass)] p-4">
           <p className="text-sm font-semibold">{code.kind === "phone" ? "Your phone bookmark (copy it into the bookmark’s address)" : "Your connection code (paste it into the extension)"}</p>
@@ -193,7 +208,7 @@ export function Autofill({ profile }: { profile: Profile }) {
             className="mt-2 w-full rounded-2xl bg-[var(--frost)] p-3 font-mono text-xs" />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button onClick={copy} className={cn(btn.base, btn.primary, "py-2")}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy"}</button>
-            <span className="text-xs text-faint">Treat it like a password. It only reads your autofill details and saves applications.</span>
+            <span className="text-xs text-faint">Treat it like a password. Anyone who has it can read your autofill details and CV. It works for 90 days.</span>
           </div>
         </div>
       )}

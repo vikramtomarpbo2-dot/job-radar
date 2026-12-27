@@ -1,4 +1,4 @@
-"""Copies Seeker's Rest data from Supabase into an Amplify backend branch (run by .github/workflows/aws-data.yml).
+"""Copies Seeker's Rest data from Supabase into an Amplify backend branch (used once, on 24 December 2026).
 
 Reads every table through Supabase's REST API with the service key and writes through the branch's Data API as
 service_role (SigV4-signed with the workflow's AWS role: radar/db.py does the signing). Also copies the CV file from

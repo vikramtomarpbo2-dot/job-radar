@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/db/server";
+import { isUuid } from "@/lib/safe";
 import { SCORE_PROMPT, generateJson, profileText } from "@/lib/gemini";
 
 export const maxDuration = 120;
@@ -15,10 +16,14 @@ export async function POST(req: Request) {
   const auth = await requireOwnerApi();
   if ("error" in auth) return auth.error;
   const { supabase } = auth;
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
+  const ids = Array.isArray(body.ids) ? body.ids.filter(isUuid).slice(0, MAX) : [];
 
   let q = supabase.from("jobs").select("id,title,company,location,description").neq("status", "hidden");
-  if (Array.isArray(body.ids) && body.ids.length) q = q.in("id", body.ids.slice(0, MAX));
+  if (Array.isArray(body.ids) && body.ids.length) {
+    if (!ids.length) return NextResponse.json({ error: "Bad request." }, { status: 400 });
+    q = q.in("id", ids);
+  }
   else if (body.mode === "unscored") q = q.is("ai_score", null).order("found_at", { ascending: false }).limit(MAX);
   else q = q.in("status", ["new", "saved"]).order("found_at", { ascending: false }).limit(MAX);
   const [{ data: jobs }, { data: profile }] = await Promise.all([q, supabase.from("profile").select("*").eq("id", 1).maybeSingle()]);

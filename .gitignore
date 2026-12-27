@@ -2,3 +2,6 @@
 .venv/
 __pycache__/
 *.pyc
+# what a scan without a database writes: jobs with their contacts
+seen.json
+jobs.csv

@@ -19,6 +19,8 @@ def message(frm, body, subject="Re: Application for Production Engineer", at="Su
     m = EmailMessage()
     m["From"], m["To"], m["Subject"], m["Date"] = frm, ME, subject, at
     m["Message-ID"] = mid or f"<{abs(hash((frm, body, at)))}@mail.example>"
+    dom = frm.rsplit("@", 1)[-1].strip(">")  # what Gmail puts on every message it receives
+    headers.setdefault("Authentication_Results", f"mx.google.com; spf=pass smtp.mailfrom={dom}; dmarc=pass (p=NONE) header.from={dom}")
     for k, v in headers.items():
         m[k.replace("_", "-")] = v
     m.set_content(body)

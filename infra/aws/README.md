@@ -5,11 +5,11 @@ Account `080201949367`. Everything is tagged `app=seekers-rest`.
 | What | AWS resource | Notes |
 |---|---|---|
 | Website | Amplify Gen 3 app `job-radar` (`web/amplify.jsonc`) | Builds from GitHub: `main` → production (`job-radar.amplify.app`), other branches → preview. Variables are set by `.github/workflows/aws-setup.yml` from GitHub secrets. |
-| Scanner | ECS Fargate task `seekers-rest-scanner` on cluster `seekers-rest` | `python:3.12-slim` from ECR Public; downloads this repo's `main` at start, installs `requirements*.txt`, runs `main.py`. 0.5 vCPU / 1 GB, Fargate Spot with on-demand fallback. Logs: CloudWatch `/seekers-rest/scanner` (14 days). |
+| Scanner | ECS Fargate task `seekers-rest-scanner` on cluster `seekers-rest` | `python:3.12-slim` from ECR Public; downloads this repo's `main` at start, installs `requirements*.txt` (exact versions with checksums), runs `main.py`. 0.5 vCPU / 1 GB, Fargate Spot with on-demand fallback. Logs: CloudWatch `/seekers-rest/scanner` (14 days). |
 | Scanner keys | SSM Parameter Store `/seekers-rest/scanner` (SecureString JSON) | Copied from GitHub secrets by `aws-setup.yml`; injected as `SCANNER_KEYS`. Re-run that workflow after changing a GitHub secret. |
 | Hourly scans | EventBridge Scheduler `seekers-rest-hourly-scan`, `cron(5 * * * ? *)` UTC | Invokes the trigger with `{"scan": "auto"}`: morning at 04:05 UTC, regular every 3 h, quick otherwise. |
-| "Scan now" + hourly | Lambda `seekers-rest-scan-trigger` (`infra/aws/scan_trigger/handler.py`) | Function URL with header `x-scan-key` (key in the Lambda's env and Supabase Vault `aws_scan_key`). Starts the task; skips when a scan is already running. |
-| Deploys from GitHub | IAM OIDC provider + role `seekers-rest-github-deploy` | Only `main` and the dev branch of this repo can assume it. No AWS keys in GitHub. |
+| "Scan now" + hourly | Lambda `seekers-rest-scan-trigger` (`infra/aws/scan_trigger/handler.py`) | Function URL with header `x-scan-key` (key in the Lambda's env and the website's variables; without one set, nobody gets in). Starts the task; skips when a scan is already running. |
+| GitHub → AWS | IAM OIDC provider + role `seekers-rest-github-deploy` | Only `main` of this repo can assume it, and it can only set the website's variables and `/seekers-rest/scanner` (what `aws-setup.yml` does). No AWS keys in GitHub. |
 | Artifacts | S3 `seekers-rest-artifacts-080201949367` (private) | Lambda code. |
 
 Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with `{"scan": "quick", "mode": "dry-run"}`
@@ -31,7 +31,8 @@ turns it off). It needs two things: the role `seekers-rest-scanner-task` must al
 opened Bedrock for the account (a new account's calls fail with "Operation not allowed" until support lifts it). Until then
 the first refusal skips it for the rest of the scan, and Groq and Gemini do the work.
 
-Still on Supabase (moves last): database, sign-in, CV files, push/WhatsApp queues, database-side jobs.
+The move from Supabase finished on 24 December 2026. `copy_data.py`, `check_db.py` and `create_owner.mjs` did it; the workflow that ran
+them is gone (it could have written old data over new).
 
 ## WhatsApp alerts through WATI
 

@@ -190,16 +190,7 @@ export function SettingsForm({ initial, status, suggest }: {
             Every role is also searched once a day across India. Aims for 50,000 or more postings a day at no cost.
           </p>
           {scale && (
-            <div className="mt-4 space-y-3 text-sm">
-              <p className="rounded-2xl bg-[var(--glass)] px-4 py-3">
-                It needs more scan time than GitHub&apos;s free 2,000 minutes, so scans must run on <b>your own computer</b> (a PC that stays on,
-                or a free cloud server) or in a <b>public repository</b>. Follow <b>docs/RUNNER.md</b> in the repository. Until then, scans keep normal limits.
-              </p>
-              <label className="flex items-center gap-2 font-semibold">
-                <input type="checkbox" checked={Boolean(cfg.scale?.github_ok)} onChange={(e) => setScale({ github_ok: e.target.checked })} />
-                My repository is public (GitHub minutes are unlimited)
-              </label>
-            </div>
+            <p className="mt-4 rounded-2xl bg-[var(--glass)] px-4 py-3 text-sm">On. Scans run on AWS every hour, so there is nothing to set up on a computer.</p>
           )}
         </Panel>
 

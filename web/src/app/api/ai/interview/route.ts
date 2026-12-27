@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/db/server";
+import { isUuid } from "@/lib/safe";
 import { generateJson, profileText } from "@/lib/gemini";
 
 export const maxDuration = 60;
@@ -11,8 +12,8 @@ export async function POST(req: Request) {
   const auth = await requireOwnerApi();
   if ("error" in auth) return auth.error;
   const { supabase } = auth;
-  const { jobId, action, question, answer } = await req.json().catch(() => ({}));
-  if (!jobId) return NextResponse.json({ error: "Missing job." }, { status: 400 });
+  const { jobId, action, question, answer } = (await req.json().catch(() => null)) ?? {};
+  if (!isUuid(jobId)) return NextResponse.json({ error: "Missing job." }, { status: 400 });
 
   const [{ data: job }, { data: profile }] = await Promise.all([
     supabase.from("jobs").select("title,company,location,description,missing_skills").eq("id", jobId).maybeSingle(),
@@ -34,7 +35,7 @@ Return JSON: {"questions": ["...", "..."]}` }], 0.7);
       return NextResponse.json({ questions });
     }
     if (action === "grade") {
-      if (!question || !answer?.trim()) return NextResponse.json({ error: "Write or say an answer first." }, { status: 400 });
+      if (!question || !String(answer ?? "").trim()) return NextResponse.json({ error: "Write or say an answer first." }, { status: 400 });
       const f = await generateJson<Feedback>([{ text: `You are a sharp but encouraging interview coach. The candidate is practising for this job.
 ${context}
 
