@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test tests/security.test.mjs tests/extension.test.mjs"
   },
   "dependencies": {
     "@aws-amplifygen3/backend-client-js": "^1.0.0",
