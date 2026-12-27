@@ -209,6 +209,9 @@ def run(jobs, f):
         if fields.needs_other(j.title) or fields.restricted(j.title, j.description):
             dropped["another field, degree or group"] += 1  # dentist, teacher, women only, nationals only...
             continue
+        if fields.unwanted(j.title):
+            dropped["sales, logistics or another line you leave out"] += 1
+            continue
         if inc and not inc.search(j.title) and not (companies and companies.search(j.company)) \
                 and not (fresher and fresher.search(f"{j.title} {j.description[:3000]}")):
             hits = {m.lower() for m in inc.findall(j.description[:3000])} if desc_fallback else set()

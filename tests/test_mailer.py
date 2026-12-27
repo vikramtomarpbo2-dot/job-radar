@@ -27,6 +27,17 @@ class Fits(unittest.TestCase):
         self.assertFalse(mailer.fits(job("Dentist", score=95), {"rule": "score", "min_score": 80}))
 
 
+class StillYours(unittest.TestCase):
+    def test_queued_jobs_you_no_longer_want(self):
+        def row(i, title, mode="auto"):
+            return {"job_id": i, "mode": mode, "jobs": {"title": title, "description": "", "flags": [], "ai_score": 80, "nationality_restricted": False}}
+        queue, saved = [row("a", "Business Analyst"), row("b", "Sales Executive"), row("c", "Sales Executive", "manual")], []
+        with mock.patch.object(db, "patch", lambda path, body: saved.append((path, body))):
+            self.assertEqual([r["job_id"] for r in mailer._still_yours(queue, CFG)], ["a", "c"])  # what you asked for yourself always goes
+            self.assertEqual(len(mailer._still_yours(queue, {"rule": "score"})), 3)
+        self.assertEqual([(p, b["state"]) for p, b in saved], [("outbox?job_id=eq.b", "skipped")])
+
+
 class Prepare(unittest.TestCase):
     def test_your_fields_first_and_one_per_company(self):
         jobs = [job(f"Customer Support Executive {i}", "Freshers can apply, any graduate.", 45, company=f"Open {i}", emails=[f"hr@open{i}.example.org"]) for i in range(8)]
@@ -41,7 +52,7 @@ class Prepare(unittest.TestCase):
             mailer.prepare(jobs, "full_auto", CFG, PROFILE, NOW, full_cfg={"apply": CFG})
         out = [row for path, row in posted if path.startswith("outbox")]
         kinds = ["open" if "open" in r["to_email"] else "own" for r in out]
-        self.assertEqual(kinds, ["own"] * 4 + ["open"] * 3)  # 30% of 10
+        self.assertEqual(kinds, ["own"] * 4 + ["open"] * 2)  # 20% of 10
         self.assertEqual(out[0]["to_email"], "jobs@own3-parts.co")  # best first, and only one for that company
         self.assertLessEqual(len(out), mailer.DRAFTS_PER_SCAN)
         kits = [row for path, row in posted if path.startswith("apply_kits")]

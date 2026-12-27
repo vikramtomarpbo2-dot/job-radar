@@ -97,7 +97,7 @@ def find(cfg: dict, now: dt.datetime) -> list:
         account()
     max_age = min(int(cfg.get("max_age_days", 21)), 14)
     try:
-        jobs = db.all_rows(f"jobs?select=id,title,company,ai_score,flags,nationality_restricted,salary,min_experience,phones&status=in.(new,saved)&ai_score=gte.{min_score}"
+        jobs = db.all_rows(f"jobs?select=id,title,company,country,ai_score,flags,nationality_restricted,salary,min_experience,phones&status=in.(new,saved)&ai_score=gte.{min_score}"
                            f"&nationality_restricted=eq.false&emails=eq.{{}}&company=neq.&company=not.is.null"
                            f"&found_at=gte.{db.iso(now - dt.timedelta(days=max_age))}&order=ai_score.desc,id")
     except RuntimeError as ex:
@@ -107,7 +107,8 @@ def find(cfg: dict, now: dt.datetime) -> list:
     for j in jobs:
         key, about = norm(j.get("company")), SimpleNamespace(**j)
         if key and (not mine or (fields.verdict(about)[0] == "own" and fits(about, cfg))):  # not for jobs you wouldn't apply to
-            g = groups.setdefault(key, {"company": j["company"], "ids": [], "silent": [], "best": j.get("ai_score") or 0})
+            g = groups.setdefault(key, {"company": j["company"], "ids": [], "silent": [], "best": 0})
+            g["best"] = max(g["best"], fields.priority(about))
             g["ids"].append(j["id"])
             g["silent"] += [] if j.get("phones") else [j["id"]]  # the posting shows no phone number either
     if not groups:

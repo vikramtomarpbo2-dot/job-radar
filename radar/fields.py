@@ -1,10 +1,12 @@
 """Which jobs are worth applying to.
 
-  own    your fields: mechanical / production, business analysis and consulting, data / MIS / Excel / PowerPoint
+  own    your fields: business analysis, consulting, operations, process improvement, project coordination, strategy, data / MIS /
+         Excel / PowerPoint (these are your focus and come first), then mechanical / production
   open   entry-level jobs that take a graduate of any discipline
 
 Everything else is skipped: jobs that need another degree, a licence or a trade (dentist, nurse, teacher, CA, lawyer,
-civil engineer, chef...), and postings limited to women or to nationals of a country.
+civil engineer, chef...), lines of work you leave out (sales, telecalling, freight and logistics, stores), and postings limited
+to women or to nationals of a country.
 
 The rules read the title and the posting. The AI's own reading, stored as the two flags below when it scores a job,
 counts on top: it can rule a job out, and it can mark one as open to any graduate.
@@ -33,6 +35,18 @@ def group(title: str) -> str:
     if _RX["business"].search(t) and not _RX["not_consulting"].search(t):
         return "business"
     return ""
+
+
+def focus(title: str) -> bool:
+    """One of the roles to go for first: business analyst, consultant, operations, process improvement, project coordinator..."""
+    t = title or ""
+    return bool(_RX["focus"].search(t)) and group(t) in ("business", "data", "mechanical") and not needs_other(t) and not unwanted(t)
+
+
+def unwanted(title: str) -> bool:
+    """A line of work you leave out: sales, telecalling, freight, logistics, stores. "Logistics Analyst" and "Sales MIS" are fine."""
+    t = title or ""
+    return bool(_RX["unwanted"].search(t)) or (bool(_RX["unwanted_unless_analyst"].search(t)) and not _RX["analyst"].search(t))
 
 
 def restricted(title: str, description: str = "") -> str:
@@ -78,11 +92,19 @@ def verdict(j) -> tuple[str, str]:
         return "", "only for women" if who == "women" else "only for nationals"
     if NOT_YOURS in flags or needs_other(title):
         return "", "needs another field or degree"
+    if unwanted(title):
+        return "", "sales, logistics or another line you leave out"
     if group(title) or (getattr(j, "ai_score", None) or 0) >= STRONG:  # a strong match is yours, whatever the title says
         return "own", ""
     if OPEN in flags or open_to_any(title, desc):
         return "open", ""
     return "", "not your field"
+
+
+def priority(j) -> float:
+    """For sorting jobs of yours: the AI's score, with the roles to go for first ahead of the others and India ahead of abroad."""
+    away = (getattr(j, "country", "") or "India") != "India"
+    return (getattr(j, "ai_score", None) or 0) + (15 if focus(getattr(j, "title", "")) else 0) - (20 if away else 0)
 
 
 def worth_applying(j) -> str:

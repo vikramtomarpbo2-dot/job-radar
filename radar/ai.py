@@ -391,9 +391,12 @@ CANDIDATE
 {profile}
 
 WHAT THE CANDIDATE WANTS
-First choice, at any level including trainee and fresher roles: mechanical / production / quality / maintenance / supply
-chain work; business analyst, consultant, operations or project coordination work; data, MIS, Excel or PowerPoint work.
-Second choice: entry-level jobs in any other field that take a graduate of any discipline.
+First choice, at any level including trainee and fresher roles, mainly in India: business analyst, business or management
+consultant, business operations, operations analyst or manager, process improvement, operational excellence, management
+analyst, project coordinator, strategy; data, MIS, Excel or PowerPoint work.
+Also first choice when it fits the CV: mechanical / production / planning / quality work.
+Second choice: entry-level office jobs in any other field that take a graduate of any discipline.
+Not wanted, score below 30: sales, telecalling, voice support, freight, logistics, warehouse and store work, medical work.
 
 For each job below, return a JSON array with one object per job, same order:
 {{"i": <job number>, "score": <0-100, see the guide>, "reason": "<max 25 words: why it fits or not>",

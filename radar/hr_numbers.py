@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 import requests
 
-from . import availability, cv, db, mailer, wati, whatsapp
+from . import availability, cv, db, fields, mailer, wati, whatsapp
 from .models import norm
 from .process import mobile, pretty_phone
 
@@ -53,6 +53,7 @@ def waiting(now: dt.datetime, apply_cfg: dict) -> list[tuple[dict, str]]:
     """Recent jobs worth applying to that show a mobile number you haven't been sent, best match first."""
     rows = db.rows(f"jobs?select={COLS}&phones=neq.{{}}&status=in.(new,saved,applied)&nationality_restricted=eq.false"
                    f"&found_at=gte.{db.iso(now - dt.timedelta(days=LOOK_BACK))}&order=ai_score.desc.nullslast,found_at.desc&limit=1000")
+    rows.sort(key=lambda r: fields.priority(SimpleNamespace(**r)), reverse=True)
     sent = {str(x) for r in db.all_rows(f"wa_outbox?select=refs&kind=eq.{KIND}&created_at=gte.{db.iso(now - dt.timedelta(days=REMEMBER))}&order=id")
             for x in (r.get("refs") or [])}
     out = []

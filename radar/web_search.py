@@ -12,7 +12,7 @@ import re
 
 import requests
 
-from . import db, usage
+from . import db, fields, usage
 from .models import Job
 from .process import FREE_MAIL, emails, mobile, phones
 
@@ -100,7 +100,9 @@ def hiring_posts(cfg: dict, run_index: int, per_run: int = 2) -> list:
     """Jobs from public hiring posts (LinkedIn, Facebook, Instagram, job blogs) that show an HR email or mobile number.
     run_index rotates through role × city; every second search asks for posts with a WhatsApp number."""
     s = cfg.get("search") or {}
-    roles = [r for r in (s.get("roles") or []) if r][:16] or ["Mechanical Engineer", "Graduate Engineer Trainee"]
+    roles = [r for r in (s.get("roles") or []) if r]
+    first = [r for r in roles if fields.focus(r)][:10]
+    roles = first + [r for r in roles if r not in first][:16 - len(first)] or ["Business Analyst", "Mechanical Engineer"]
     combos = [(r, c) for c in CITIES for r in roles]
     jobs, seen = [], set()
     for k in range(per_run):

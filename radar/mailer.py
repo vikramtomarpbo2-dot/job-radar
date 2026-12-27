@@ -46,7 +46,7 @@ MAX_ATTEMPTS = 3
 COMPANY_GAP_DAYS = 30
 FIRST_DAY, MORE_A_DAY = 100, 50  # see ramp()
 DRAFTS_PER_SCAN = 20  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
-OPEN_SHARE = 0.3  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
+OPEN_SHARE = 0.2  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
 MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
 
 
@@ -276,7 +276,7 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
     open_room = max(1, round(cap * OPEN_SHARE)) - sum(fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0] == "open" for r in today)
 
     def rank(j):  # yours first, best first; info@ and the like answer least (0 of the first 16), so they count for less
-        return kind[j.uid] == "own", (j.ai_score or 0) - (15 if GENERAL.search(recruiter_email(j.emails) or "") else 0)
+        return kind[j.uid] == "own", fields.priority(j) - (15 if GENERAL.search(recruiter_email(j.emails) or "") else 0)
     for j in sorted(candidates.values(), key=rank, reverse=True):
         to = recruiter_email(j.emails)
         if not fits(j, cfg) or not to or j.nationality_restricted or \
@@ -479,12 +479,29 @@ def due(queue: list[dict], now) -> list[dict]:
     return [r for r in queue if r.get("mode") != "auto"][:40] + take[:40]
 
 
+def _still_yours(queue: list[dict], cfg: dict) -> list[dict]:
+    """The queue without automatic applications to jobs you don't want any more: your fields can change while they wait."""
+    if cfg.get("rule") not in MY_FIELDS:
+        return queue
+    keep = []
+    for r in queue:
+        kind, why = fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))
+        if r.get("mode") != "auto" or kind:
+            keep.append(r)
+            continue
+        db.patch(f"outbox?job_id=eq.{r['job_id']}", {"state": "skipped", "error": f"Not sent: {why}"})
+        log.info("Not sent, %s: %s", why, (r.get("jobs") or {}).get("title"))
+    return keep
+
+
 def deliver(now, cfg=None):
     """Sends the approved emails in the outbox that are due. Returns (Telegram messages, warning or '')."""
     tailored = (cfg or {}).get("cv_mode", "tailored") == "tailored"
     try:
-        queue = due(db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,jobs(title,company,status,country)"
-                            "&state=eq.approved&order=approved_at.asc&limit=300"), now)
+        rows = db.rows("outbox?select=job_id,to_email,subject,body,mode,attempts,"
+                       "jobs(title,company,status,country,description,flags,ai_score,nationality_restricted)"
+                       "&state=eq.approved&order=approved_at.asc&limit=600")
+        queue = due(_still_yours(rows, cfg or {}), now)
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
         return [], ""
