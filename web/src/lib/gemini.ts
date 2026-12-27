@@ -2,14 +2,16 @@ import "server-only";
 import type { Profile } from "./types";
 
 /** The AI behind Sky, application kits, interview practice and scores on the website. Every free model has a quota of its own,
- *  and the hourly scanner (radar/ai.py) uses the same ones. So when a model is used up or busy, the next one answers: Gemini's
- *  full Flash models, then Flash-Lite (by far the largest quota), then the open-source models on Groq (GROQ_API_KEY).
- *  Chat asks Groq first, which answers in about a second instead of ten. */
+ *  and the hourly scanner (radar/ai.py) uses the same ones. So when a model is used up or busy, the next one answers, the
+ *  fastest first, because Amplify cuts off a request that hasn't answered within 25 seconds: the open-source models on Groq
+ *  (GROQ_API_KEY), then Gemini's Flash-Lite (by far the largest quota), then its full Flash models. */
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta";
 const GROQ = "https://api.groq.com/openai/v1";
 const GEMINI_USUAL = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-flash-lite-latest"];
 const GROQ_USUAL = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 const HOUR = 3600e3;
+const TIME = 23_000; // for all tries together
+const GROQ_FITS = 18_000; // characters: Groq's free plan takes 8,000 tokens a minute, question and answer together
 
 export class AiError extends Error {}
 
@@ -41,7 +43,7 @@ async function models(service: string, url: string, headers: HeadersInit, names:
 const version = (n: string) => parseFloat(n.match(/(\d+(?:\.\d+)?)/)?.[1] ?? "0.5") + (/preview|exp/.test(n) ? 0 : 100); // stable first, then newest
 const size = (n: string) => parseInt(n.match(/(\d+)b\b/)?.[1] ?? "0", 10);
 
-async function* google(parts: Part[], temperature: number, quick: boolean): AsyncGenerator<Try> {
+async function* google(parts: Part[], temperature: number): AsyncGenerator<Try> {
   const key = process.env.GEMINI_API_KEY;
   if (key) {
     const auth = { "x-goog-api-key": key };
@@ -49,14 +51,14 @@ async function* google(parts: Part[], temperature: number, quick: boolean): Asyn
       (d.models ?? []).filter((m) => m.supportedGenerationMethods?.includes("generateContent")).map((m) => m.name.replace(/^models\//, "")));
     const flash = names.filter((n) => /flash/.test(n) && !/tts|image|live|audio|embedding|thinking|robotics|native|computer/.test(n)).sort((a, b) => version(b) - version(a));
     const full = flash.filter((n) => !/lite/.test(n)).slice(0, 3), lite = flash.filter((n) => /lite/.test(n)).slice(0, 3);
-    const best = quick ? [...lite, ...full] : [...full, ...lite];
+    const best = [...lite, ...full];
     for (const model of new Set([process.env.GEMINI_MODEL ?? "", ...(best.length ? best : GEMINI_USUAL)])) {
       if (model) yield {
         service: "Google", model,
         send: (signal) => fetch(`${GEMINI}/models/${model}:generateContent`, {
           method: "POST", headers: { "Content-Type": "application/json", ...auth }, cache: "no-store", signal,
           body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", temperature,
-            ...(quick ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}) } }),
+            thinkingConfig: { thinkingLevel: "minimal" } } }),
         }),
         read: (d) => ((d as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] }).candidates?.[0]?.content?.parts ?? [])
           .filter((p) => !p.thought).map((p) => p.text ?? "").join(""),
@@ -65,7 +67,7 @@ async function* google(parts: Part[], temperature: number, quick: boolean): Asyn
   }
 }
 
-async function* groq(parts: Part[], temperature: number, quick: boolean): AsyncGenerator<Try> {
+async function* groq(parts: Part[], temperature: number, chat: boolean): AsyncGenerator<Try> {
   const key = process.env.GROQ_API_KEY;
   if (key && parts.every((p) => "text" in p)) { // these models don't read PDFs
     const auth = { Authorization: `Bearer ${key}` };
@@ -73,7 +75,7 @@ async function* groq(parts: Part[], temperature: number, quick: boolean): AsyncG
       (d.data ?? []).filter((m) => m.active !== false && /oss|llama|qwen|kimi|deepseek/.test(m.id) && !/guard|safeguard|vision|whisper|tts/.test(m.id)).map((m) => m.id));
     const content = `${parts.map((p) => ("text" in p ? p.text : "")).join("\n")}\n\nAnswer with JSON only. If the answer is a list, return it as {"items": [...]}.`;
     const sorted = [...names].sort((a, b) => size(b) - size(a)).slice(0, 4), best = sorted.length ? sorted : GROQ_USUAL;
-    for (const model of quick ? [...best.slice(1), best[0]] : best) { // chat leaves the best one's 100 answers a day to applications
+    for (const model of chat ? [...best.slice(1), best[0]] : best) { // chat leaves the best one's 100 answers a day to applications
       yield {
         service: "Groq", model,
         send: (signal) => fetch(`${GROQ}/chat/completions`, {
@@ -88,25 +90,27 @@ async function* groq(parts: Part[], temperature: number, quick: boolean): AsyncG
 }
 
 /** Every model that may answer, in the order to ask them. */
-async function* tries(...ask: [Part[], number, boolean]) {
-  for (const service of ask[2] ? [groq, google] : [google, groq]) yield* service(...ask);
+async function* tries(parts: Part[], temperature: number, chat: boolean) {
+  const long = parts.reduce((n, p) => n + ("text" in p ? p.text.length : 0), 0) > GROQ_FITS;
+  if (!long) yield* groq(parts, temperature, chat);
+  yield* google(parts, temperature);
+  if (long) yield* groq(parts, temperature, chat);
 }
 
-/** The AI's answer as JSON, from the first model that gives one. seconds: a little less than the route's maxDuration.
- *  quick: for chat, where someone is waiting. */
-export async function generateJson<T>(parts: Part[], temperature = 0.4, { seconds = 50, quick = false } = {}): Promise<T> {
+/** The AI's answer as JSON, from the first model that gives one. chat: a short answer to a question, not an application. */
+export async function generateJson<T>(parts: Part[], temperature = 0.4, { chat = false } = {}): Promise<T> {
   if (!aiConfigured()) throw new AiError("Add GEMINI_API_KEY to the app’s environment variables (Amplify), then redeploy.");
-  const end = Date.now() + seconds * 1000;
+  const end = Date.now() + TIME;
   const refused = new Set<string>(); // services that turned the key down
   let last = "", full = false;
-  for await (const t of tries(parts, temperature, quick)) {
+  for await (const t of tries(parts, temperature, chat)) {
     if (refused.has(t.service)) continue;
     if ((resting.get(t.model) ?? 0) > Date.now()) { full = true; continue; }
     const left = end - Date.now();
     if (left < 4000) break;
     let res: Response;
     try {
-      res = await t.send(AbortSignal.timeout(Math.round(Math.min(left, Math.max(20_000, left * 0.6))))); // a slow one leaves time for another
+      res = await t.send(AbortSignal.timeout(Math.round(Math.min(left, Math.max(8000, left - 7000))))); // a slow one leaves time for another
       if (res.ok) {
         const answer = JSON.parse(t.read(await res.json()).replace(/^\s*```(?:json)?|```\s*$/g, "").trim());
         const list = t.service === "Groq" && answer && Object.keys(answer).length === 1 && Array.isArray(answer.items);

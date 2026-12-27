@@ -80,7 +80,7 @@ ${history.map((m) => `${m.role === "user" ? "User" : "Sky"}: ${m.content.slice(0
 Return JSON: {"reply": "<your answer>", "links": [{"label": "<2-5 words>", "href": "</path from the list above>"}]} with at most 4 links.`;
 
   try {
-    const a = await generateJson<Answer>([{ text: prompt }], 0.5, { quick: true });
+    const a = await generateJson<Answer>([{ text: prompt }], 0.5, { chat: true });
     const links = (a.links ?? []).filter((l) => l && typeof l.href === "string" && ALLOWED.test(l.href)).slice(0, 4)
       .map((l) => ({ label: String(l.label ?? "Open").slice(0, 40), href: l.href }));
     return NextResponse.json({ reply: plain(String(a.reply ?? "")) || "Sorry, I lost my train of thought. Try again?", links });

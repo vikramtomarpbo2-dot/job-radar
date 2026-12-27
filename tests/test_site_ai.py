@@ -31,7 +31,9 @@ const out = [];
 for (let i = 0; i < 2; i++) out.push(await generateJson(parts, 0.4, options).catch((e) => e.constructor.name + ": " + e.message));
 console.log(JSON.stringify({ out, asked }));
 """
-BOTH = {"GEMINI_API_KEY": "g", "GROQ_API_KEY": "q"}
+GEMINI = {"GEMINI_API_KEY": "g"}
+BOTH = {**GEMINI, "GROQ_API_KEY": "q"}
+GROQ = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 FULL, LITE = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-flash-preview"], ["gemini-3.5-flash-lite"]
 
 
@@ -53,34 +55,30 @@ class SiteAI(unittest.TestCase):
         return got["out"], got["asked"]
 
     def test_next_model_when_one_is_used_up(self):
-        out, asked = self.ask({"gemini-3.8-flash": 429, "gemini-3.6-flash": 503, "gemini-4-flash-preview": "hang"})
-        self.assertEqual(out, [{"reply": LITE[0]}] * 2)
-        self.assertEqual(asked, FULL + LITE + FULL[1:] + LITE)  # the used-up one isn't asked a second time
+        out, asked = self.ask({LITE[0]: 429, FULL[0]: 503, FULL[1]: "hang"}, keys=GEMINI)
+        self.assertEqual(out, [{"reply": FULL[2]}] * 2)
+        self.assertEqual(asked, LITE + FULL + FULL)  # the used-up one isn't asked a second time
 
-    def test_groq_after_every_gemini_model(self):
-        gone = dict.fromkeys(FULL + LITE, 429)
-        out, asked = self.ask(gone)
-        self.assertEqual(out[0], {"reply": "openai/gpt-oss-120b"})
-        self.assertEqual(asked, FULL + LITE + ["openai/gpt-oss-120b"] * 2)
-        out, _ = self.ask({**gone, "openai/gpt-oss-120b": '{"items": [{"i": 1}]}'})
-        self.assertEqual(out[0], [{"i": 1}])  # Groq wraps a list in an object
-        out, asked = self.ask(gone, parts=[{"inline_data": {"mime_type": "application/pdf", "data": ""}}, {"text": "Read"}])
-        self.assertEqual(asked, FULL + LITE)  # Groq can't read a PDF
+    def test_the_fast_ones_first(self):
+        self.assertEqual(self.ask({})[1], [GROQ[0]] * 2)
+        self.assertEqual(self.ask({}, chat=True)[1], [GROQ[1]] * 2)  # chat leaves the best one to applications
+        out, asked = self.ask(dict.fromkeys(GROQ, 429))
+        self.assertEqual((out[0], asked), ({"reply": LITE[0]}, GROQ + LITE + LITE))
+        self.assertEqual(self.ask({GROQ[0]: '{"items": [{"i": 1}]}'})[0][0], [{"i": 1}])  # Groq wraps a list in an object
+
+    def test_what_groq_cannot_take(self):
+        self.assertEqual(self.ask({}, parts=[{"text": "x" * 20_000}])[1], LITE * 2)  # too long for its free plan
+        pdf = [{"inline_data": {"mime_type": "application/pdf", "data": ""}}, {"text": "Read"}]
+        out, asked = self.ask(dict.fromkeys(FULL + LITE, 429), parts=pdf)
+        self.assertEqual(asked, LITE + FULL)
         self.assertIn("busy or used up", out[0])
 
-    def test_chat_asks_the_fast_ones_first(self):
-        out, asked = self.ask({}, quick=True)
-        self.assertEqual(asked, ["openai/gpt-oss-20b"] * 2)  # the best one is left for applications
-        out, asked = self.ask({"openai/gpt-oss-20b": 429, "openai/gpt-oss-120b": 429, LITE[0]: 503}, quick=True)
-        self.assertEqual(asked[:4], ["openai/gpt-oss-20b", "openai/gpt-oss-120b", LITE[0], FULL[0]])
-        self.assertEqual(out[0], {"reply": FULL[0]})
-
     def test_unreadable_answer_and_bad_key(self):
-        self.assertEqual(self.ask({"gemini-3.8-flash": "Sorry, no JSON"})[0][0], {"reply": "gemini-3.6-flash"})
-        self.assertEqual(self.ask({"gemini-3.8-flash": '```json\n{"reply": "ok"}\n```'})[0][0], {"reply": "ok"})
-        out, asked = self.ask({"gemini-3.8-flash": 403}, keys={"GEMINI_API_KEY": "g"})
+        self.assertEqual(self.ask({GROQ[0]: "Sorry, no JSON"})[0][0], {"reply": GROQ[1]})
+        self.assertEqual(self.ask({GROQ[0]: '```json\n{"reply": "ok"}\n```'})[0][0], {"reply": "ok"})
+        out, asked = self.ask({LITE[0]: 403}, keys=GEMINI)
         self.assertIn("rejected the AI key", out[0])
-        self.assertEqual(asked, ["gemini-3.8-flash"] * 2)
+        self.assertEqual(asked, LITE * 2)
         self.assertIn("Add GEMINI_API_KEY", self.ask({}, keys={})[0][0])
 
     def test_chat_answer_without_ids_and_markdown(self):

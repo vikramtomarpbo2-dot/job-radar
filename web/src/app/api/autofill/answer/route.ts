@@ -30,7 +30,7 @@ Summary: ${d.summary || ""}
 CV:
 ${(d.cv_text || "").slice(0, 5000)}
 
-Return JSON: {"answer": "<text>"}` }], 0.5, { quick: true });
+Return JSON: {"answer": "<text>"}` }], 0.5, { chat: true });
     return json({ answer: String(out.answer || "").slice(0, max) });
   } catch (e) {
     return json({ error: (e as Error).message }, 502);
