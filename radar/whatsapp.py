@@ -431,14 +431,14 @@ _COUNTRIES = {"united arab emirates": "UAE", "uae": "UAE", "kingdom of saudi ara
 
 
 def _clean(s, n=80) -> str:
-    """No stray WhatsApp formatting characters from job data."""
-    s = re.sub(r"[*_~`]+", "", str(s or "")).strip()
+    """No stray WhatsApp formatting characters from job data. "Business Analyst_SQL_Insurance" keeps its words apart."""
+    s = re.sub(r"\s{2,}", " ", re.sub(r"_+", " ", re.sub(r"[*~`]+", "", str(s or "")))).strip()
     return s if len(s) <= n else s[: n - 1].rstrip(" -,·|") + "…"
 
 
 def _title(t, n=60) -> str:
     """'Walk-in || Mega Walkin Drive For Freshers || 5 days working' → 'Mega Walk-in Drive For Freshers'; ALL CAPS → Title Case."""
-    t = re.sub(r"[*_~`]+", "", str(t or "")).strip()
+    t = re.sub(r"\s{2,}", " ", re.sub(r"_+", " ", re.sub(r"[*~`]+", "", str(t or "")))).strip()
     t = re.sub(r"^(?:hiring|urgent(?:ly)? (?:hiring|required)|we are hiring|opening|job opening|vacancy)\s*[:\-–|]+\s*", "", t, flags=re.I)
     parts = [p.strip() for p in re.split(r"\s*(?:\|\||\|)\s*", t) if p.strip()]
     noise = re.compile(r"^(?:walk[\s-]?in|immediate joiner[s]?|\d+ days? working|work from office|wfo|urgent|freshers? can apply)$", re.I)

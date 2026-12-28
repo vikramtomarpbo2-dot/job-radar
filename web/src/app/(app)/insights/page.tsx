@@ -3,8 +3,8 @@ import { Building2, CalendarClock, Gauge, Hourglass, Send, ArrowUpRight, Check, 
 import { createClient } from "@/lib/db/server";
 import { aiConfigured } from "@/lib/gemini";
 import { Panel, PanelTitle, Chip, PageHeader } from "@/components/ui";
-import { cn, flagOf, scoreTone, shortDate } from "@/lib/format";
-import { parsePay, fmtRange, median, type Pay } from "@/lib/salary";
+import { cn, flagOf, num, scoreTone, shortDate } from "@/lib/format";
+import { parsePay, fmtRange, median, TO_OMR, type Pay } from "@/lib/salary";
 import { topGaps } from "@/lib/insights";
 import type { SkillPlan } from "@/app/api/ai/skills/route";
 import { SalaryButton, PlanButton } from "./insight-actions";
@@ -24,7 +24,8 @@ export default async function InsightsPage() {
   const supabase = await createClient();
   const [{ data: a }, { data: jobRows }, { data: ins }] = await Promise.all([
     supabase.rpc("analytics_stats"),
-    supabase.from("jobs").select("id,title,company,country,salary,ai_salary,ai_score,missing_skills").neq("status", "hidden").limit(2000),
+    supabase.from("jobs").select("id,title,company,country,salary,ai_salary,ai_score,missing_skills").neq("status", "hidden").gte("ai_score", 50)
+      .order("found_at", { ascending: false }).limit(1000), // your latest matches
     supabase.from("insights").select("skill_plan,updated_at").eq("id", 1).maybeSingle(),
   ]);
   const s = a as Analytics;
@@ -39,10 +40,11 @@ export default async function InsightsPage() {
   for (const p of paid) byCur.set(p.pay.currency, [...(byCur.get(p.pay.currency) ?? []), p.pay]);
   const curRows = [...byCur.entries()].map(([cur, ps]) => ({ cur, n: ps.length, low: median(ps.map((p) => p.low)), high: median(ps.map((p) => p.high)),
     omr: median(ps.map((p) => p.monthlyOmr)) })).sort((x, y) => y.n - x.n);
-  const bestPaid = paid.filter((p) => (p.j.ai_score ?? 0) >= 50).sort((x, y) => y.pay.monthlyOmr - x.pay.monthlyOmr).slice(0, 6);
+  const abroad = (p: { j: SalaryJob }) => Number((p.j.country || "India") !== "India"); // India first
+  const bestPaid = [...paid].sort((x, y) => abroad(x) - abroad(y) || y.pay.monthlyOmr - x.pay.monthlyOmr).slice(0, 6);
   const noSalary = jobs.filter((j) => !j.salary && !j.ai_salary).length;
 
-  const gaps = topGaps(jobs.filter((j) => (j.ai_score ?? 0) >= 50), 10);
+  const gaps = topGaps(jobs, 10);
   const plan = ins?.skill_plan as SkillPlan | null;
 
   const stages = [
@@ -71,7 +73,7 @@ export default async function InsightsPage() {
               <li key={st.label}>
                 <div className="mb-1 flex items-baseline justify-between text-sm">
                   <span className="font-semibold">{st.label}</span>
-                  <span className="tabular text-muted">{st.n}{i > 0 && <span className="ml-2 text-faint">{pct(st.n, stages[i - 1].n)}% of {stages[i - 1].label.toLowerCase()}</span>}</span>
+                  <span className="tabular text-muted">{num(st.n)}{i > 0 && <span className="ml-2 text-faint">{pct(st.n, stages[i - 1].n)}% of {stages[i - 1].label.toLowerCase()}</span>}</span>
                 </div>
                 <div className="h-4 overflow-hidden rounded-full bg-[var(--track)]">
                   <div className="h-full rounded-full" style={{ width: `${Math.max(st.n ? 3 : 0, pct(st.n, stages[0].n))}%`,
@@ -96,7 +98,7 @@ export default async function InsightsPage() {
         </Panel>
         <Panel className="p-5 md:p-6">
           <PanelTitle>By country</PanelTitle>
-          <SourceTable rows={s.by_country.map((r) => ({ ...r, name: `${flagOf(r.name)} ${r.name}` }))} />
+          <SourceTable head="Country" rows={s.by_country.map((r) => ({ ...r, name: `${flagOf(r.name)} ${r.name}` }))} />
           {s.upcoming_interviews.length > 0 && (
             <div className="mt-6">
               <p className="mb-2 text-sm text-muted">Upcoming interviews</p>
@@ -125,7 +127,7 @@ export default async function InsightsPage() {
                   <li key={r.cur} className="glass-flat flex items-center gap-3 rounded-2xl px-4 py-3">
                     <span className="w-12 font-semibold">{r.cur}</span>
                     <span className="flex-1 font-display text-[22px] leading-none tabular">{fmtRange(r.low, r.high, r.cur)}</span>
-                    <span className="text-right text-xs text-faint">{r.n} role{r.n === 1 ? "" : "s"}{r.cur !== "OMR" && <><br />≈ OMR {Math.round(r.omr).toLocaleString("en-US")}/mo</>}</span>
+                    <span className="text-right text-xs text-faint">{r.n} role{r.n === 1 ? "" : "s"}{r.cur !== "INR" && <><br />≈ ₹{num(Math.round(r.omr / TO_OMR.INR / 1000))}k/mo</>}</span>
                   </li>
                 ))}
               </ul>
@@ -247,21 +249,21 @@ function Weekly({ weeks }: { weeks: Analytics["weekly"] }) {
   );
 }
 
-function SourceTable({ rows }: { rows: Row[] }) {
+function SourceTable({ rows, head = "Source" }: { rows: Row[]; head?: string }) {
   if (!rows.length) return <p className="text-sm text-muted">No data yet.</p>;
   return (
     <div className="overflow-x-auto scroll-thin">
       <table className="w-full min-w-[360px] text-sm">
         <thead><tr className="text-left text-faint">
-          <th className="pb-2 font-normal">Source</th><th className="pb-2 text-right font-normal">Found</th>
+          <th className="pb-2 font-normal">{head}</th><th className="pb-2 text-right font-normal">Found</th>
           <th className="pb-2 text-right font-normal">Applied</th><th className="pb-2 text-right font-normal">Interviews</th><th className="pb-2 text-right font-normal">Avg match</th>
         </tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.name} className="border-t border-[var(--stroke)]">
               <td className="max-w-[160px] truncate py-2.5">{r.name}</td>
-              <td className="py-2.5 text-right tabular">{r.found}</td>
-              <td className="py-2.5 text-right tabular">{r.applied}</td>
+              <td className="py-2.5 text-right tabular">{num(r.found)}</td>
+              <td className="py-2.5 text-right tabular">{num(r.applied)}</td>
               <td className="py-2.5 text-right tabular">{r.interviews}</td>
               <td className={cn("py-2.5 text-right tabular font-medium")} style={{ color: scoreTone(r.avg_score) }}>{r.avg_score ?? "–"}</td>
             </tr>

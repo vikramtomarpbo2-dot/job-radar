@@ -44,7 +44,7 @@ export function scoreWord(score: number | null | undefined): string {
 }
 
 const FLAGS: Record<string, string> = {
-  Oman: "🇴🇲", India: "🇮🇳", UAE: "🇦🇪", "Saudi Arabia": "🇸🇦", Qatar: "🇶🇦", Kuwait: "🇰🇼", Bahrain: "🇧🇭",
+  Oman: "🇴🇲", India: "🇮🇳", UAE: "🇦🇪", "United Arab Emirates": "🇦🇪", "Saudi Arabia": "🇸🇦", Qatar: "🇶🇦", Kuwait: "🇰🇼", Bahrain: "🇧🇭",
 };
 export function flagOf(country: string | null | undefined): string {
   return (country && FLAGS[country]) || "🌐";
@@ -71,3 +71,17 @@ export function whatsappUrl(phone: string, text: string): string | null {
   const full = MOBILE.test(n) ? n : /^[6-9]\d{9}$/.test(n) ? `91${n}` : "";
   return full ? `https://wa.me/${full}?text=${encodeURIComponent(text)}` : null;
 }
+
+/** 917000012345 is +91 70000 12345 (same as pretty_phone() in radar/process.py). */
+export function prettyPhone(n: string): string {
+  const code = MOBILE.test(n) ? (n.startsWith("91") && n.length === 12 ? "91" : n.slice(0, 3)) : "";
+  if (!code) return n;
+  const rest = n.slice(code.length), half = rest.length === 10 ? 5 : 4;
+  return `+${code} ${rest.slice(0, -half)} ${rest.slice(-half)}`;
+}
+
+/** 25637 is 25,637. */
+export const num = (n: number) => n.toLocaleString("en-US");
+
+/** A moment that is still to come. */
+export const isAhead = (iso: string | null | undefined) => Boolean(iso && Date.parse(iso) > Date.now());

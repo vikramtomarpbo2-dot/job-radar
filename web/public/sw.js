@@ -2,8 +2,8 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
-const ICON = "/icon-192.png";
-const BADGE = "/badge-96.png"; // white silhouette: Android shows it in the status bar
+const ICON = "/icon-192.png?v=2";
+const BADGE = "/badge-96.png?v=2"; // white silhouette: Android shows it in the status bar
 
 self.addEventListener("push", (event) => {
   let d = {};

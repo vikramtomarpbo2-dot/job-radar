@@ -1,3 +1,4 @@
+import { shows, wanted } from "@/lib/keywords";
 import { NextResponse } from "next/server";
 import { requireOwnerApi } from "@/lib/db/server";
 import { isUuid } from "@/lib/safe";
@@ -52,6 +53,9 @@ export async function POST(req: Request) {
 
   const extra = kind === "form" && typeof questions === "string" && questions.trim()
     ? `\nCustom questions from the form:\n${questions.slice(0, 2000)}` : "";
+  const own = `${profile?.cv_text ?? ""} ${profile?.summary ?? ""} ${(profile?.skills ?? []).join(", ")}`;
+  const words = kind === "cv" ? wanted(`${job.title}\n${job.description ?? ""}`).filter((x) => shows(own, x)) : [];
+  const keywords = words.length ? `\nThe posting asks for these and the CV shows them, so the new CV must name each one: ${words.join(", ")}.` : "";
   const prompt = `You are an expert career coach helping one candidate apply to one job. ${RULES}
 
 CANDIDATE
@@ -66,7 +70,7 @@ Description:
 ${(job.description ?? "").slice(0, 6000) || "(no description, use the title and company)"}
 
 TASK
-${PROMPTS[kind as Kind]}${extra}`;
+${PROMPTS[kind as Kind]}${keywords}${extra}`;
 
   try {
     const out = await generateJson<Record<string, unknown>>([{ text: prompt }], 0.5);

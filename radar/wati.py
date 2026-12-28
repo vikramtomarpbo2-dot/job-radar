@@ -35,11 +35,14 @@ a weekly report follows the daily summary.
 import datetime as dt
 import logging
 import os
+import random
 import re
+import time
+from types import SimpleNamespace
 
 import requests
 
-from . import db
+from . import db, fields
 
 log = logging.getLogger("radar")
 SOURCE = "wati"
@@ -195,7 +198,10 @@ def summary(slot_utc: dt.datetime, app_url: str = "") -> str | None:
     rng = f"found_at=gte.{db.iso(since)}&found_at=lt.{db.iso(until)}&status=neq.hidden"
     total = db.count(rng)
     strong = db.count(rng + "&ai_score=gte.80")
-    top = db.rows(f"jobs?select=id,title,company,location,ai_score,url&{rng}&order=ai_score.desc.nullslast&limit={10 if provider() == 'waha' else 5}")
+    top = db.rows(f"jobs?select=id,title,company,location,country,ai_score,url&{rng}&order=ai_score.desc.nullslast&limit=80")
+    top = [r for r in top if not fields.unwanted(r.get("title")) and not fields.needs_other(r.get("title"))]
+    top.sort(key=lambda r: fields.priority(SimpleNamespace(**r)), reverse=True)  # the roles to go for first, and India, on top
+    top = top[:10 if provider() == "waha" else 5]
     try:
         replies = len(db.rows(f"outbox?select=job_id&replied_at=gte.{db.iso(since)}&limit=100"))
     except RuntimeError:
@@ -273,7 +279,8 @@ def daily_summary(now_utc: dt.datetime, app_url: str = "") -> str:
             log.warning("Daily summary: %s", ex)
             return default
 
-    applied = safe(lambda: db.rows(f"jobs?select=title,company,status&applied_at=gte.{since}&order=applied_at.desc&limit=60"), [])
+    applied = safe(lambda: db.rows(f"jobs?select=title,company,status&applied_at=gte.{since}&order=ai_score.desc.nullslast,applied_at.desc&limit=8"), [])
+    sent = safe(lambda: db.count(f"applied_at=gte.{since}"), len(applied)) if applied else 0
     counts = {s: safe(lambda s=s: db.count(f"status=eq.{s}"), 0) for s in ("applied", "interview", "offer", "rejected")}
     interviews = safe(lambda: db.interviews_between(db.iso(now_utc), db.iso(now_utc + dt.timedelta(hours=24))), [])
     needs = safe(lambda: db.rows("replies?select=job_id,kind,summary,received_at&state=eq.needs_you&order=received_at.desc&limit=5"), [])
@@ -283,12 +290,12 @@ def daily_summary(now_utc: dt.datetime, app_url: str = "") -> str:
         jobs = {j["id"]: j for j in safe(lambda: db.rows(f"jobs?select=id,title,company&id=in.({ids})"), [])}
     follow = safe(lambda: db.due_followups(db.iso(now_utc - dt.timedelta(days=7))), [])
 
-    lines = [f"☀️ *GOOD MORNING · DAILY SUMMARY*", f"_{local:%A, %d %b}_", LINE,
-             f"📨 *Applied in the last 24 h: {len(applied)}*"]
-    for j in applied[:8]:
+    lines = ["☀️ *GOOD MORNING · DAILY SUMMARY*", f"_{local:%A, %d %b}_", LINE,
+             f"📨 *Applied in the last 24 h: {sent}*"]
+    for j in applied:
         lines.append(f"• {whatsapp._title(j.get('title'), 45)} — {whatsapp._clean(j.get('company'), 28)}")
-    if len(applied) > 8:
-        lines.append(f"_…and {len(applied) - 8} more_")
+    if sent > len(applied):
+        lines.append(f"_…and {sent - len(applied)} more_")
     if not applied:
         lines.append("_None yesterday_")
     lines += [LINE, "📊 *Where things stand*",
@@ -320,37 +327,76 @@ def send(text: str) -> tuple[bool, str]:
 
 
 def _send_waha(text: str) -> tuple[bool, str]:
-    import random
-    import time
+    global LAST_ID, TROUBLE
     time.sleep(random.uniform(2, 8))  # not on the dot: WhatsApp Web watches for robot-like timing
     from . import whatsapp
     whatsapp._flush_links()  # save the message's short links before anyone can tap them
-    base, session = _env("WAHA_URL").rstrip("/"), _env("WAHA_SESSION", "default")
-    headers = {"X-Api-Key": _env("WAHA_API_KEY")}
-    try:
-        r = requests.post(f"{base}/api/sendText", headers=headers, timeout=30,
-                          json={"session": session, "chatId": f"{phone()}@c.us", "text": text[:3500], "linkPreview": False})
-    except requests.RequestException as ex:
-        return False, f"couldn't reach WAHA ({type(ex).__name__}): is the WAHA server running?"
-    if r.status_code in (200, 201):
-        global LAST_ID
+    body = {"session": _env("WAHA_SESSION", "default"), "chatId": f"{phone()}@c.us", "text": text[:3500], "linkPreview": False}
+    for last_try in (False, True):
         try:
-            d = r.json()
-            LAST_ID = d.get("id") if isinstance(d.get("id"), str) else (d.get("id") or {}).get("_serialized") or (d.get("key") or {}).get("id")
-        except (ValueError, AttributeError):
-            LAST_ID = None
-        return True, "WAHA sent it"
-    if r.status_code == 401:
-        return False, "HTTP 401: WAHA refused the API key (WAHA_API_KEY doesn't match the server's)."
-    try:  # the usual reason: the spare phone isn't linked (or got logged out)
-        st = requests.get(f"{base}/api/sessions/{session}", headers=headers, timeout=15).json().get("status")
-    except (requests.RequestException, ValueError, AttributeError):
-        st = None
-    if st and st != "WORKING":
-        return False, f"WAHA's WhatsApp isn't linked (session {st}): link the spare phone again (infra/aws/waha/README.md)."
+            r = _waha("POST", "sendText", json=body)
+        except requests.RequestException as ex:
+            TROUBLE = "The WhatsApp server doesn't answer."
+            return False, f"couldn't reach WAHA ({type(ex).__name__}): is the WAHA server running?"
+        if r.status_code in (200, 201):
+            try:
+                d = r.json()
+                LAST_ID = d.get("id") if isinstance(d.get("id"), str) else (d.get("id") or {}).get("_serialized") or (d.get("key") or {}).get("id")
+            except (ValueError, AttributeError):
+                LAST_ID = None
+            TROUBLE = ""
+            return True, "WAHA sent it"
+        if r.status_code == 401:
+            TROUBLE = "The WhatsApp server refused the scanner's key."
+            return False, "HTTP 401: WAHA refused the API key (WAHA_API_KEY doesn't match the server's)."
+        before, now = _session()
+        if now == "WORKING" and before != "WORKING" and not last_try:  # it had stopped and is back: send the message now
+            log.info("WAHA's session was %s and works again after a restart", before)
+            continue
+        if now and now != "WORKING":  # the usual reason: the spare phone isn't linked (or got logged out)
+            TROUBLE = "The spare phone's WhatsApp isn't linked any more."
+            return False, f"WAHA's WhatsApp isn't linked (session {now}): link the spare phone again (infra/aws/waha/README.md)."
+        break
+    TROUBLE = "The WhatsApp server refused the last message."
     return False, _mask(f"HTTP {r.status_code}: {r.text[:200]}")
 
 
+def _session() -> tuple[str | None, str | None]:
+    """WAHA's session status, and what it is after a restart when it had stopped or failed (a lost connection is enough for that)."""
+    def status():
+        try:
+            return _waha("GET", "sessions/{session}").json().get("status")
+        except (requests.RequestException, ValueError, AttributeError):
+            return None
+    before = now = status()
+    if before in ("STOPPED", "FAILED"):
+        try:
+            _waha("POST", "sessions/{session}/restart")
+        except requests.RequestException:
+            return before, before
+        for _ in range(10):
+            time.sleep(RESTART_WAIT)
+            now = status()
+            if now in ("WORKING", "SCAN_QR_CODE"):
+                break
+    return before, now
+
+
+def trouble(now_utc: dt.datetime) -> str:
+    """Why your WhatsApp alerts have stopped, at most twice a day. "" while they work."""
+    if not TROUBLE:
+        return ""
+    try:
+        if db.rows(f"notifications?select=id&kind=eq.whatsapp_down&created_at=gte.{db.iso(now_utc - dt.timedelta(hours=12))}&limit=1"):
+            return ""
+    except RuntimeError:
+        return ""
+    return TROUBLE + (" Link it again: ask Claude for a pairing code, then on the spare phone WhatsApp → Linked devices → Link with phone number."
+                      if "linked" in TROUBLE else " Ask Claude to check the WhatsApp server.")
+
+
+TROUBLE = ""       # why the last message didn't go out, for trouble()
+RESTART_WAIT = 3   # seconds between two looks at a restarting session
 LAST_ID: str | None = None  # WAHA's id for the last message sent, for pin()
 
 
@@ -558,17 +604,18 @@ def weekly_report(now_utc: dt.datetime, app_url: str = "") -> str:
 
 
 # ------------------------------------------------------------------ interview pings (about an hour before)
-PING_WINDOW = dt.timedelta(minutes=90)  # scans run hourly, so a ping lands 30 to 90 minutes before the interview
+PING_WINDOW = dt.timedelta(minutes=30)  # and the time to the next scan: with hourly scans a ping lands 30 to 90 minutes before the interview
 
 
-def interview_pings(now_utc: dt.datetime, app_url: str = "") -> int:
-    """One WhatsApp message per interview starting in the next 90 minutes, once each. -> how many were sent."""
+def interview_pings(now_utc: dt.datetime, app_url: str = "", every: int = 1) -> int:
+    """One WhatsApp message per interview that starts within 30 minutes of the next scan (every hours from now), once each.
+    -> how many were sent."""
     if provider() != "waha" or not db.enabled():
         return 0
     from . import whatsapp
     app = (app_url or whatsapp.APP).rstrip("/")
     try:
-        soon = db.interviews_between(db.iso(now_utc), db.iso(now_utc + PING_WINDOW))
+        soon = db.interviews_between(db.iso(now_utc), db.iso(now_utc + PING_WINDOW + dt.timedelta(hours=every)))
         if not soon:
             return 0
         done = {str(x) for r in db.rows(f"wa_outbox?select=refs&kind=eq.interview_ping&created_at=gte.{db.iso(now_utc - dt.timedelta(days=2))}")
@@ -620,7 +667,7 @@ def remember_alert(now_utc: dt.datetime, text: str, ids: list[str]) -> None:
 
 
 CMD = re.compile(r"^\s*(apply|skip|help)\b[\s#:.-]*([\d\s,&+and]*)$", re.I)
-INBOX_HOURS = 3  # a command older than this is left alone (a scan runs every hour)
+INBOX_HOURS = 6  # a command older than this is left alone. Scans pause for up to three hours at night (pace.py)
 
 
 def _waha(method: str, path: str, **kw):

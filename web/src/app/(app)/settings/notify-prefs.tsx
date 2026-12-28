@@ -39,8 +39,7 @@ export function NotifyPrefsPanel({ initial }: { initial: NotifyPrefs }) {
   }
 
   return (
-    <Panel className="scroll-mt-24 p-5 md:p-6">
-      <div id="notifications" className="relative -top-24" />
+    <Panel id="notifications" className="p-5 md:p-6">
       <PanelTitle aside={<Bell size={18} className="text-lagoon" />}>Notifications</PanelTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">Everything always appears in the bell. These choose what pops up, chimes or buzzes.</p>
       <p className="mb-2 text-sm font-semibold">Alert me about</p>

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, ChartNoAxesColumn, Search, Gauge, Ellipsis, Bell as BellIcon, X } from "lucide-react";
+import { LayoutDashboard, BriefcaseBusiness, SquareKanban, UserRound, SlidersHorizontal, ChartNoAxesColumn, Search, Gauge, Ellipsis, Bell as BellIcon, X, ContactRound } from "lucide-react";
 import { cn, timeAgo } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
 import { Bell, type BellData } from "./bell";
@@ -17,6 +17,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     { href: "/", label: "Home", icon: LayoutDashboard },
     { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
     { href: "/tracker", label: "Tracker", icon: SquareKanban },
+    { href: "/contacts", label: "HR contacts", icon: ContactRound },
   ] },
   { label: "Grow", items: [
     { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
@@ -30,10 +31,11 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
 const TABS: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
+  { href: "/contacts", label: "HR", icon: ContactRound },
   { href: "/tracker", label: "Tracker", icon: SquareKanban },
-  { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
 ];
 const MORE: NavItem[] = [
+  { href: "/insights", label: "Insights", icon: ChartNoAxesColumn },
   { href: "/usage", label: "Usage & limits", icon: Gauge },
   { href: "/notifications", label: "Notifications", icon: BellIcon },
   { href: "/profile", label: "Profile", icon: UserRound },
@@ -44,19 +46,25 @@ export type LastScan = { at: string; errors: number } | null;
 
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
-/** "Synced 2m ago"; re-renders every minute so it never goes stale. */
+/** Scans rest for up to three hours at night (radar/pace.py); a longer silence means that something is wrong. */
+const QUIET_HOURS = 5;
+
+/** "Synced 2m ago", and whether scans have stopped; re-renders every minute so it never goes stale. */
 function useSynced(scan: LastScan) {
-  const [, tick] = useState(0);
-  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(id); }, []);
-  return scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan";
+  const [now, tick] = useState<number | null>(null);
+  useEffect(() => {
+    const look = () => tick(Date.now());
+    const first = setTimeout(look, 0), id = setInterval(look, 60000);
+    return () => { clearTimeout(first); clearInterval(id); };
+  }, []);
+  return { synced: scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan",
+    quiet: Boolean(scan && now && now - new Date(scan.at).getTime() > QUIET_HOURS * 3600_000) };
 }
 
 export function Logo({ className }: { className?: string }) {
   return (
     <Link href="/" className={cn("flex items-center gap-2.5", className)} aria-label={`${APP_NAME} home`}>
-      <span className="grid h-9 w-9 place-items-center rounded-[11px] border border-[var(--stroke-strong)] bg-[linear-gradient(150deg,#1a1236,#0b0b12)] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]">
-        <LogoMark size={24} />
-      </span>
+      <LogoMark className="rounded-[9px] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]" />
       <span className="font-display text-[17px] leading-none tracking-[-0.03em]">{APP_NAME}</span>
     </Link>
   );
@@ -84,7 +92,7 @@ export function Shell({ children, newCount, lastScan, bell, initial, name }: {
   children: React.ReactNode; newCount: number; lastScan: LastScan; bell: BellData; initial?: string; name?: string;
 }) {
   const path = usePathname();
-  const synced = useSynced(lastScan);
+  const { synced, quiet } = useSynced(lastScan);
   const [more, setMore] = useState(false);
   const badge = newCount > 99 ? "99+" : String(newCount);
 
@@ -123,8 +131,8 @@ export function Shell({ children, newCount, lastScan, bell, initial, name }: {
           </nav>
           <div className="space-y-2 pt-3">
             <Link href="/usage" className="ring-grad block rounded-[16px] bg-[linear-gradient(150deg,rgba(139,92,246,0.16),rgba(34,211,238,0.05))] p-3.5 transition-transform hover:-translate-y-0.5">
-              <p className="flex items-center gap-2 text-[13px] font-semibold"><span className={cn("live-dot", lastScan?.errors ? "live-dot-warn" : "")} /> Radar is live</p>
-              <p className="mt-1 text-xs text-muted" suppressHydrationWarning>{synced} · hourly scans</p>
+              <p className="flex items-center gap-2 text-[13px] font-semibold"><span className={cn("live-dot", quiet || lastScan?.errors ? "live-dot-warn" : "")} /> {quiet ? "Scans have stopped" : "Radar is live"}</p>
+              <p className="mt-1 text-xs text-muted" suppressHydrationWarning>{synced}{quiet ? " · see Usage" : " · hourly scans"}</p>
             </Link>
             <div className="flex items-center gap-2.5 rounded-[14px] px-2 py-2">
               <Avatar initial={initial} />

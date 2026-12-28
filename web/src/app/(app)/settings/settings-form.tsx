@@ -4,8 +4,8 @@ import { X, LoaderCircle, CircleCheck, TriangleAlert, Plus, Briefcase, Wrench, B
 import { createClient } from "@/lib/db/client";
 import type { Settings, SearchConfig } from "@/lib/types";
 import { Panel, PanelTitle, btn } from "@/components/ui";
-import { cn, timeAgo } from "@/lib/format";
-import { LOCATION_GROUPS, PRIORITIES, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURCES, DEFAULT_BUDGET, SCALE_BUDGET, coverage, seedFromLegacy, type Loc, type UniversalSearch } from "@/lib/search";
+import { cn, isAhead, timeAgo } from "@/lib/format";
+import { LOCATION_GROUPS, PRIORITIES, ROLE_SUGGESTIONS, SKILL_SUGGESTIONS, SOURCES, BOARDS, DEFAULT_BUDGET, SCALE_BUDGET, coverage, seedFromLegacy, type Loc, type UniversalSearch } from "@/lib/search";
 
 const MODES = [
   { v: "approve", t: "I send each one myself", d: "AI writes the email in the job's Apply kit; you press Send in the app." },
@@ -34,19 +34,22 @@ export function SettingsForm({ initial, status, suggest }: {
   const setRep = (patch: Partial<NonNullable<SearchConfig["replies"]>>) => setCfg((c) => ({ ...c, replies: { ...REPLY_DEFAULTS, ...c.replies, ...patch } }));
   const f = cfg.filters ?? {};
   const setF = (patch: Partial<NonNullable<SearchConfig["filters"]>>) => setCfg((c) => ({ ...c, filters: { ...c.filters, ...patch } }));
-  const setPart = <K extends "jsearch" | "naukri" | "jobspy" | "adzuna" | "gmail">(k: K, patch: Partial<NonNullable<SearchConfig[K]>>) =>
+  const setPart = <K extends "jsearch" | "naukri" | "jobspy" | "adzuna" | "gmail" | "boards" | "careers">(k: K, patch: Partial<NonNullable<SearchConfig[K]>>) =>
     setCfg((c) => ({ ...c, [k]: { ...(c[k] as object), ...patch } }));
   const sites = cfg.jobspy?.sites ?? ["indeed", "linkedin"];
   const JOBSPY: Record<string, string> = { linkedin: "linkedin", indeed: "indeed", glassdoor: "glassdoor", bayt: "bayt", naukri_free: "naukri" };
+  const off = cfg.boards?.off ?? [];
   const on = (k: string) => k in JOBSPY
     ? cfg.jobspy?.enabled !== false && sites.includes(JOBSPY[k])
+    : BOARDS.includes(k) ? cfg.boards?.enabled !== false && !off.includes(k)
     : (cfg[k as "jsearch"] as { enabled?: boolean } | undefined)?.enabled !== false;
   function toggleSource(k: string) {
     if (k in JOBSPY) {
       const site = JOBSPY[k];
       const next = sites.includes(site) ? sites.filter((x) => x !== site) : [...sites, site];
       setPart("jobspy", { sites: next, enabled: next.length > 0 });
-    } else setPart(k as "jsearch", { enabled: !on(k) });
+    } else if (BOARDS.includes(k)) setPart("boards", { enabled: true, off: on(k) ? [...off, k] : off.filter((x) => x !== k) });
+    else setPart(k as "jsearch", { enabled: !on(k) });
   }
   const scale = Boolean(cfg.scale?.enabled);
   const setScale = (patch: Partial<NonNullable<SearchConfig["scale"]>>) => setCfg((c) => ({ ...c, scale: { ...c.scale, ...patch } }));
@@ -65,7 +68,7 @@ export function SettingsForm({ initial, status, suggest }: {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-6">
-        <Panel strong className="p-5 md:p-6">
+        <Panel strong id="roles" className="p-5 md:p-6">
           <PanelTitle aside={<span className="rounded-full bg-[var(--glass)] px-3 py-1 text-xs font-medium text-muted">One search for every source</span>}>
             What you&apos;re looking for
           </PanelTitle>
@@ -105,12 +108,12 @@ export function SettingsForm({ initial, status, suggest }: {
           </div>
         </Panel>
 
-        <Panel className="p-5 md:p-6">
+        <Panel id="where" className="p-5 md:p-6">
           <PanelTitle aside={<span className="text-xs text-faint">{search.locations.length} selected</span>}>Where</PanelTitle>
           <Locations value={search.locations} onChange={(locations) => setSearch((x) => ({ ...x, locations }))} />
         </Panel>
 
-        <Panel className="p-5 md:p-6">
+        <Panel id="sources" className="p-5 md:p-6">
           <PanelTitle>Sources</PanelTitle>
           <div className="flex flex-wrap gap-2">
             {SOURCES.map((src) => (
@@ -135,13 +138,14 @@ export function SettingsForm({ initial, status, suggest }: {
             <Cov name="LinkedIn · Indeed · Naukri (free)" c={cov.jobspy} off={!on("linkedin") && !on("indeed") && !on("naukri_free") && !on("glassdoor") && !on("bayt")} />
             <Cov name="Naukri (Apify)" c={cov.naukri} off={!on("naukri")} india />
             <Cov name="Adzuna" c={cov.adzuna} off={!on("adzuna")} india />
+            <Cov name="Foundit, Shine, Apna and the other boards" c={cov.boards} off={!BOARDS.some(on)} india />
           </ul>
           <p className="mt-4 rounded-2xl bg-[color-mix(in_srgb,var(--lagoon)_10%,transparent)] px-4 py-3 text-sm">
             ≈ <b className="tabular">{cov.estimate.toLocaleString("en-US")}</b> postings scanned a day before duplicates are removed.
           </p>
           <p className="mt-3 text-xs text-faint">
             Each role, skill or company is searched in each location. Sources with a limit search a fixed number a day and take turns,
-            so a long list is still fully covered in a few days. Adzuna and Naukri only cover India.
+            so a long list is still fully covered in a few days. Adzuna, Naukri, the other boards and the company career sites only cover India.
           </p>
         </Panel>
 
@@ -187,14 +191,22 @@ export function SettingsForm({ initial, status, suggest }: {
           </PanelTitle>
           <p className="-mt-2 text-sm text-muted">
             Searches every hour instead of every 3 hours, {SCALE_BUDGET.jobspy} LinkedIn / Indeed / Naukri searches a day and Adzuna&apos;s full free limit.
-            Every role is also searched once a day across India. Aims for 50,000 or more postings a day at no cost.
+            Every role is also searched once a day across India and on eight more job sites, and about 700 employers&apos; own career sites are read.
+            Target: 75,000 postings a day, with scans on your AWS.
           </p>
-          {scale && (
-            <p className="mt-4 rounded-2xl bg-[var(--glass)] px-4 py-3 text-sm">On. Scans run on AWS every hour, so there is nothing to set up on a computer.</p>
-          )}
+          <div className="mt-4">
+            <span className="text-sm text-muted">Your AWS Amplify plan</span>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {([["free", "Free, 100 database hours a month"], ["pro", "Pro, 300 hours"]] as const).map(([v, l]) => (
+                <button key={v} type="button" aria-pressed={(cfg.scale?.aws_plan ?? "free") === v} onClick={() => setScale({ aws_plan: v })}
+                  className={cn("rounded-full px-3.5 py-1.5 text-sm transition-colors", (cfg.scale?.aws_plan ?? "free") === v ? "bg-[var(--lagoon)] text-white" : "bg-[var(--glass)] text-muted hover:text-ink")}>{l}</button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-faint">On the free plan AWS pauses the database when the hours are used, so scans become fewer before that happens.</p>
+          </div>
         </Panel>
 
-        <Panel strong className="p-5 md:p-6">
+        <Panel strong id="sending" className="p-5 md:p-6">
           <PanelTitle>How applications are sent</PanelTitle>
           <div className="space-y-2" role="radiogroup">
             {MODES.map((m) => (
@@ -223,9 +235,10 @@ export function SettingsForm({ initial, status, suggest }: {
               {mine ? (
                 <>
                   <p className="rounded-2xl bg-[var(--glass)] px-4 py-3 text-sm text-muted">
-                    First mechanical / production, business analysis and consulting, and data / MIS / Excel jobs, best match first. Then
-                    entry-level jobs open to any graduate, at most 30% of the day. Never jobs that need another degree or a licence, or that
-                    are only for women or nationals.
+                    First business analysis, consulting, operations, process improvement, project coordination, strategy and data / MIS / Excel
+                    jobs, then mechanical / production, India before abroad. Then
+                    entry-level jobs open to any graduate, at most 20% of the day. Never sales, telecalling, freight, logistics or store jobs,
+                    jobs that need another degree or a licence, or that are only for women or nationals.
                   </p>
                   <label className="block">
                     <span className="text-sm text-muted">Asking for up to {ap.max_experience_years ?? 3} year{(ap.max_experience_years ?? 3) === 1 ? "" : "s"} of experience</span>
@@ -255,7 +268,7 @@ export function SettingsForm({ initial, status, suggest }: {
                   At most {ap.daily_cap ?? 5} application{(ap.daily_cap ?? 5) === 1 ? "" : "s"} a day
                   {(ap.daily_cap ?? 5) > 100 && <span className="text-faint"> · starts at 100 and grows by 50 a day, so Gmail doesn&apos;t take it for spam</span>}
                 </span>
-                <input type="range" min={1} max={200} value={ap.daily_cap ?? 5} className="mt-2 w-full"
+                <input type="range" min={1} max={350} value={ap.daily_cap ?? 5} className="mt-2 w-full"
                   onChange={(e) => setAp({ daily_cap: Number(e.target.value) })} />
               </label>
               <label className="block">
@@ -283,13 +296,14 @@ export function SettingsForm({ initial, status, suggest }: {
               </div>
               <p className="text-xs text-faint">
                 Always skipped: postings without a recruiter email, nationals-only roles, and any company you emailed in the last 30 days.
-                Emails go out from your Gmail.
+                Emails go out from your Gmail while the recruiter is at work, with a pause between them: 400 in 24 hours at most, follow-ups
+                and answers included. Gmail blocks a mailbox for a day at 500. More bounces mean fewer mails the next day.
               </p>
             </div>
           )}
         </Panel>
 
-        <Panel className="p-5 md:p-6">
+        <Panel id="replies" className="p-5 md:p-6">
           <PanelTitle aside={<button type="button" role="switch" aria-checked={rep.auto} aria-label="Answer recruiters automatically" onClick={() => setRep({ auto: !rep.auto })}
             className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", rep.auto ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
             <span className={cn("absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all", rep.auto ? "left-[22px]" : "left-0.5")} /></button>}>
@@ -341,13 +355,14 @@ export function SettingsForm({ initial, status, suggest }: {
           <p className="mt-2 text-xs text-faint">Sent by your <a href="#whatsapp" className="underline">WhatsApp phone bot</a> (free, so &ldquo;Every scan&rdquo; is fine) or the WhatsApp secrets in GitHub. Nothing is sent overnight except the 8 AM digest.</p>
         </Panel>
 
-        <Panel className="p-5 md:p-6">
+        <Panel id="connections" className="p-5 md:p-6">
           <PanelTitle>Connections</PanelTitle>
           <ul className="space-y-3 text-sm">
             <Status ok label="Job database" detail="Connected" />
             <Status ok={status.ai} label="AI on the website (Gemini, then Groq)" detail={status.ai ? "Connected" : "Add GEMINI_API_KEY to the app’s environment variables"} />
             <Status ok={initial.mail_ok === true} label="Gmail sending (Telegram + automatic)"
-              detail={initial.mail_ok ? `Working, checked ${timeAgo(initial.mail_checked_at)}`
+              detail={isAhead(initial.mail_paused_until) ? "Gmail asked for a break: mails go on by themselves later"
+                : initial.mail_ok ? `Working, checked ${timeAgo(initial.mail_checked_at)}`
                 : initial.mail_error ?? "Add GMAIL_USER and GMAIL_APP_PASSWORD in GitHub → Settings → Secrets"} />
             <Status ok={status.mail} label="Instant send from the app" detail={status.mail ? "Connected"
               : "Optional: add the same two values to the app’s environment variables. Without them, Send queues the email for the next hourly scan."} />

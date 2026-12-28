@@ -7,6 +7,7 @@ import type { ApplyKit, Outbox } from "@/lib/types";
 import { createClient } from "@/lib/db/client";
 import { Panel, Chip, btn } from "@/components/ui";
 import { cn, gmailComposeUrl, recruiterSearchUrl, timeAgo } from "@/lib/format";
+import { atsReport } from "@/lib/keywords";
 import { CopyButton } from "./job-actions";
 
 const TABS = [
@@ -17,9 +18,9 @@ const TABS = [
 export type KitTab = (typeof TABS)[number]["k"];
 type Extra = "cv" | "outreach" | "followup" | "form";
 
-export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab, recruiterEmail, aiReady, mailReady, hasCv, hasCvText, appliedDays }: {
+export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab, recruiterEmail, aiReady, mailReady, hasCv, hasCvText, appliedDays, ask }: {
   jobId: string; company: string; initialKit: ApplyKit | null; initialOutbox: Outbox | null; initialTab?: string; recruiterEmail: string;
-  aiReady: boolean; mailReady: boolean; hasCv: boolean; hasCvText: boolean; appliedDays: number | null;
+  aiReady: boolean; mailReady: boolean; hasCv: boolean; hasCvText: boolean; appliedDays: number | null; ask: string[];
 }) {
   const router = useRouter();
   const [kit, setKit] = useState(initialKit);
@@ -37,6 +38,7 @@ export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab
   const core = Boolean(kit?.email_body || kit?.cover_letter);
   const hasEmail = Boolean(core || outbox);
   const locked = outbox?.state === "sent" || outbox?.state === "approved";
+  const ats = kit?.tailored_cv ? atsReport(kit.tailored_cv, ask) : null;
 
   /** Queue the email for the scanner to send (used when the app itself has no Gmail password), or change its state. */
   async function setQueue(state: Outbox["state"]) {
@@ -173,6 +175,13 @@ export function KitPanel({ jobId, company, initialKit, initialOutbox, initialTab
                 <span className="shrink-0">{rewrite("cv")}</span>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">{kit.tailored_cv.skills.slice(0, 10).map((s) => <Chip key={s} tone="lagoon">{s}</Chip>)}</div>
+              {ats && (
+                <div className="mt-4 border-t border-[var(--stroke)] pt-4 text-sm">
+                  <p className="font-semibold">{ats.have.length} of the {ask.length} keywords in this posting are in this CV ({ats.score}%)</p>
+                  <p className="mt-1.5 text-muted">Shown: {ats.have.join(", ") || "none"}</p>
+                  {ats.missing.length > 0 && <p className="mt-1 text-muted">Not in your CV: {ats.missing.join(", ")}</p>}
+                </div>
+              )}
               <a href={`/cv/${jobId}`} target="_blank" rel="noreferrer" className={cn(btn.base, btn.primary, "mt-4")}>
                 <FileText size={16} /> Open CV and save as PDF
               </a>

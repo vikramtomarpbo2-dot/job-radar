@@ -1,17 +1,35 @@
 # Seeker’s Rest
 
-Personal job search platform: a daily scan of Google Jobs (LinkedIn, Indeed, Bayt, Glassdoor…), Adzuna and your job-alert emails, AI match scoring against your CV, a dashboard, AI apply kits and a Telegram digest.
+Personal job search platform: an hourly scan of about 20 job sites and 690 employers' own career pages, AI match scoring against your CV, an application with its own CV for each good match, recruiters' numbers with a message ready, a dashboard, and alerts on WhatsApp and Telegram.
 
 - **Dashboard:** https://job-radar.amplify.app (code in `web/`, Next.js on AWS Amplify, with its database and sign-in)
 - **Scanner:** `main.py` + `radar/`, runs every hour on AWS ([infra/aws/README.md](infra/aws/README.md))
 
+## Finding jobs
+
+- **Where** (`radar/sources.py`, `radar/boards.py`, `radar/careers.py`): LinkedIn, Indeed, Naukri, Google Jobs, Adzuna, Foundit, Shine, Apna,
+  Internshala, iimjobs, hirist, Himalayas, Amazon, hiring posts found through Google, and the employers in `careers.json`. Only
+  pages and feeds that anyone may read: a site that refuses is left alone.
+- **How much** (`radar/plan.py`): Settings → Search gives roles, places and companies; every combination gets its turn, spread over the day.
+  About 75,000 to 100,000 postings are read a day, of which some thousands are new and in your line. Each source's own limit is
+  kept count of and shown on the Usage page (`radar/usage.py`).
+- **When** (`radar/pace.py`): every hour, except five hours at night, whose searches the next scan runs too. The free database has only
+  so many hours a month ([infra/aws/README.md](infra/aws/README.md)).
+
 ## Applying and answering
 
-- **Which jobs** (`radar/fields.py`, word lists shared with the website in `web/src/lib/fields.json`): your own fields first
-  (mechanical and production, business analysis and consulting, data / MIS / Excel / PowerPoint), then entry-level jobs open to
-  any graduate, at most 30% of the day. Never a job from another profession, or one limited to women or nationals.
-- **What goes out** (`radar/cv.py`): an email and a one-page CV written for that job. Every employer, title, date, number and
-  tool in it is checked against your real CV; when too little is left, the uploaded CV goes instead.
+- **Which jobs** (`radar/fields.py`, word lists shared with the website in `web/src/lib/fields.json`): your own fields, the roles to go for
+  first on top (business analyst and consultant, operations, process improvement, project coordination, MIS and data), India first, then
+  entry-level jobs open to any graduate, at most 20% of the day. Never a job from another profession, sales or freight, or one limited to
+  women or nationals.
+- **What goes out** (`radar/cv.py`): an email and a one-page CV written for that job, with the posting's own keywords where your CV
+  really shows them (`radar/keywords.py`). Every employer, title, date, number and tool in it is checked against your real CV; when too
+  little is left, the ready CV for that kind of role goes instead (`radar/cv_versions.py`: seven of them, kept up to date).
+- **How many mails** (`radar/outbound.py`): up to 400 in 24 hours, applications, follow-ups and answers together. 8 to 20 seconds apart, in the
+  recruiter's office hours, growing slowly from day to day; it stops when Gmail says so, slows down when mails bounce, checks that a
+  domain takes mail before writing to it, writes to nobody twice for the same job, and never again to someone who asked for that.
+- **Recruiters' contacts** (`radar/hr_book.py`, `radar/hr_numbers.py`, page HR contacts): who hires for which opening, with a WhatsApp message,
+  an email and a follow-up for each. A report comes at 8 AM; you send the WhatsApp messages yourself, with one tap.
 - **Recruiter replies** (`radar/replies.py`): read every scan. Asked to come in, it offers an online interview in your hours on
   the next working day; asked for details, it answers from Profile → Autofill. Offers, documents and anything about money are
   never answered for you. Settings → Automatic replies turns it off or changes the hours.

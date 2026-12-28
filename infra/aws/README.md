@@ -17,12 +17,23 @@ Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with
 (recruiter messages and the answers they would get), `test-apply` (fresh scores for 20 jobs and three applications with their CVs) and `test-contacts`
 (hiring addresses on company websites). To try a branch, run the task with `CODE_REF` set to its name.
 
+## The database's hours
+
+Amplify's free plan gives the backend 100 BCU-hours a month (the database uses 0.5 an hour while it is awake, and stays awake for five
+minutes after the last question) and 1 GB. When either is used up AWS **pauses the whole backend, the website's data and the scans**, until the
+month ends or the plan is changed; then `aws amplifygen3 backend resume --app job-radar` wakes it up. A scan every hour of day and
+night would need about 150 hours, so `radar/pace.py` leaves out five hours at night (the next scan runs their searches), the scan does as much as
+it can side by side, and it skips more scans when the month's share runs out too fast. The Usage page shows the hours left.
+
+With the Pro plan (Amplify console → the app → Manage plan; $20 a month, AWS credits can pay it) there are 300: then choose "Pro" in
+Settings → Free max. The clean-up every morning (`cleanup_jobs`) keeps the database far below 1 GB.
+
 ## How many applications a day
 
-Settings → Auto-apply sets the most a day (up to 200). The scanner starts at 100 and adds 50 to the best of the last five days
-(`ramp()` in `radar/mailer.py`), writes 20 a scan and sends them in the recruiter's office hours, a third of those waiting each
-time. With follow-ups and replies that is about 320 mails on a full day; a free Gmail account stops at 500 in 24 hours. What
-usually limits the number is how many postings have a usable address, so every scan reads 80 more company websites for one.
+Settings → Auto-apply sets the most a day (up to 300). The scanner starts lower and grows from the best of the last days (`allowance()` in
+`radar/outbound.py`), writes its applications ahead and sends them in the recruiter's office hours. With follow-ups and answers it never goes over 400
+mails in 24 hours; a free Gmail account stops at 500. What usually limits the number is how many postings have a usable
+address, so every scan reads 80 more company websites for one.
 
 ## AI on Amazon Bedrock
 
@@ -34,7 +45,13 @@ the first refusal skips it for the rest of the scan, and Groq and Gemini do the 
 The move from Supabase finished on 24 December 2026. `copy_data.py`, `check_db.py` and `create_owner.mjs` did it; the workflow that ran
 them is gone (it could have written old data over new).
 
-## WhatsApp alerts through WATI
+## WhatsApp alerts
+
+Through WAHA on our own small server ([waha/README.md](waha/README.md)): a job alert every hour from 8 AM to 11 PM, the summary and the
+HR report at 8 AM, recruiters' numbers, interview pings, and "apply 3" / "skip 3" as an answer. When its session drops, the scanner starts it
+again; when the spare phone was unlinked, you get a warning in the app and on Telegram.
+
+### Without WAHA: WATI
 
 `radar/wati.py`. Turned on by GitHub secrets `WATI_API_ENDPOINT`, `WATI_ACCESS_TOKEN`, `WATI_TEMPLATE` and `WATI_PHONE`
 (see the top of that file for the optional ones). `aws-setup.yml` copies them to `/seekers-rest/scanner`; re-run it

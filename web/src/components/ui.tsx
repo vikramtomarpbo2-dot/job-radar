@@ -4,8 +4,8 @@ import { cn, scoreTone } from "@/lib/format";
 
 export type Tone = "violet" | "pink" | "orange" | "yellow" | "sky" | "mint" | "dark";
 
-export function Panel({ className, children, strong }: { className?: string; children: ReactNode; strong?: boolean }) {
-  return <section className={cn(strong ? "glass-strong" : "glass", "rounded-[22px]", className)}>{children}</section>;
+export function Panel({ className, children, strong, id }: { className?: string; children: ReactNode; strong?: boolean; id?: string }) {
+  return <section id={id} className={cn(strong ? "glass-strong" : "glass", "rounded-[22px]", id && "scroll-mt-24", className)}>{children}</section>;
 }
 
 export function PanelTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {

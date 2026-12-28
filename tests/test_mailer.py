@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest import mock
 
-from radar import ai, contacts, cv, db, mailer, notify, usage
+from radar import ai, contacts, cv, db, mailer, notify, outbound, usage
 
 from .sample import PROFILE, job
 from .test_cv import GOOD
@@ -18,7 +18,7 @@ class Fits(unittest.TestCase):
     def test_rule(self):
         ok = lambda *a, **k: mailer.fits(job(*a, **k), CFG)  # noqa: E731
         self.assertTrue(ok("Mechanical Engineer"))
-        self.assertTrue(ok("Customer Support Executive", "Freshers can apply, any graduate.", 30))
+        self.assertTrue(ok("Office Executive", "Freshers can apply, any graduate.", 40))
         self.assertFalse(ok("Dentist", "Freshers can apply, any graduate.", 90))
         self.assertFalse(ok("Mechanical Engineer", min_experience=6))
         self.assertFalse(ok("Mechanical Engineer", salary="INR 15,000 / month"))
@@ -27,9 +27,40 @@ class Fits(unittest.TestCase):
         self.assertFalse(mailer.fits(job("Dentist", score=95), {"rule": "score", "min_score": 80}))
 
 
+class NoAiLeft(unittest.TestCase):
+    """The free AI quota of the day is used up: applications go on, from the candidate's own CV lines."""
+
+    def test_your_own_lines(self):
+        j = job("Business Analyst - Insurance (Pune)", "Excel dashboards, Power BI, process mapping, stakeholder management and Lean Six Sigma.", company="Contoso Foods")
+        with mock.patch.object(ai, "enabled", lambda: False), mock.patch.object(db, "rows", lambda path: []):
+            (_, (subject, body, made)), = mailer._drafts([(j, "hr@contoso-parts.co")], PROFILE, {"apply": CFG})
+        self.assertEqual(subject, "Application for Business Analyst - Asha Example")
+        self.assertIn("In my work I built Excel and Power BI dashboards for 3 plants and cut reporting time by 40%.", body)
+        self.assertIn("at Contoso Foods", body)
+        self.assertEqual([e["company"] for e in made["experience"]], ["Northwind Consulting", "Contoso Motors"])
+
+    def test_a_slow_moment_waits_for_the_next_scan(self):
+        picks = [(job(f"Business Analyst {i}"), f"hr@c{i}-parts.co") for i in range(9)]
+        with mock.patch.object(ai, "enabled", lambda: True), mock.patch.object(ai, "_generate", side_effect=RuntimeError("AI failed: out of time")):
+            out = [made for _, made in mailer._drafts(picks, PROFILE, {"apply": CFG})]
+        self.assertTrue(all(m is None or isinstance(m, RuntimeError) for m in out))
+        self.assertIsNone(out[-1])
+
+
+class StillYours(unittest.TestCase):
+    def test_queued_jobs_you_no_longer_want(self):
+        def row(i, title, mode="auto"):
+            return {"job_id": i, "mode": mode, "jobs": {"title": title, "description": "", "flags": [], "ai_score": 80, "nationality_restricted": False}}
+        queue, saved = [row("a", "Business Analyst"), row("b", "Sales Executive"), row("c", "Sales Executive", "manual")], []
+        with mock.patch.object(db, "patch", lambda path, body: saved.append((path, body))):
+            self.assertEqual([r["job_id"] for r in mailer._still_yours(queue, CFG)], ["a", "c"])  # what you asked for yourself always goes
+            self.assertEqual(len(mailer._still_yours(queue, {"rule": "score"})), 3)
+        self.assertEqual([(p, b["state"]) for p, b in saved], [("outbox?job_id=eq.b", "skipped")])
+
+
 class Prepare(unittest.TestCase):
     def test_your_fields_first_and_one_per_company(self):
-        jobs = [job(f"Customer Support Executive {i}", "Freshers can apply, any graduate.", 45, company=f"Open {i}", emails=[f"hr@open{i}.example.org"]) for i in range(8)]
+        jobs = [job(f"Office Executive {i}", "Freshers can apply, any graduate.", 45, company=f"Open {i}", emails=[f"hr@open{i}.example.org"]) for i in range(8)]
         jobs += [job(f"Mechanical Engineer {i}", score=50 + i, company=f"Own {i}", emails=[f"hr@own{i}.example.org"]) for i in range(4)]
         jobs += [job("Production Engineer", score=99, company="Own 3", emails=["jobs@own3.example.org"]), job("Dentist", "Any graduate", 99, company="Clinic")]
         for j in jobs:  # example.* is refused as an address on purpose, so use an invented domain
@@ -41,7 +72,7 @@ class Prepare(unittest.TestCase):
             mailer.prepare(jobs, "full_auto", CFG, PROFILE, NOW, full_cfg={"apply": CFG})
         out = [row for path, row in posted if path.startswith("outbox")]
         kinds = ["open" if "open" in r["to_email"] else "own" for r in out]
-        self.assertEqual(kinds, ["own"] * 4 + ["open"] * 3)  # 30% of 10
+        self.assertEqual(kinds, ["own"] * 4 + ["open"] * 2)  # 20% of 10
         self.assertEqual(out[0]["to_email"], "jobs@own3-parts.co")  # best first, and only one for that company
         self.assertLessEqual(len(out), mailer.DRAFTS_PER_SCAN)
         kits = [row for path, row in posted if path.startswith("apply_kits")]
@@ -73,11 +104,11 @@ class Volume(unittest.TestCase):
         return [{"job_id": f"{days_ago}-{i}", "sent_at": at} for i in range(n)]
 
     def test_grows_by_fifty_a_day(self):
-        self.assertEqual(mailer.ramp([], NOW), 100)
-        self.assertEqual(mailer.ramp(self.sent(12, 1) + self.sent(45, 3), NOW), 100)
-        self.assertEqual(mailer.ramp(self.sent(100, 1), NOW), 150)
-        self.assertEqual(mailer.ramp(self.sent(150, 2), NOW), 200)  # a day off doesn't start it over
-        self.assertEqual(mailer.ramp(self.sent(150, 9) + self.sent(120, 0), NOW), 100)  # too long ago, and today doesn't count
+        self.assertEqual(outbound.allowance([], NOW), 100)
+        self.assertEqual(outbound.allowance(self.sent(12, 1) + self.sent(45, 3), NOW), 100)
+        self.assertEqual(outbound.allowance(self.sent(100, 1), NOW), 150)
+        self.assertEqual(outbound.allowance(self.sent(150, 2), NOW), 200)  # a day off doesn't start it over
+        self.assertEqual(outbound.allowance(self.sent(150, 9) + self.sent(120, 0), NOW), 100)  # too long ago, and today doesn't count
 
     def test_every_page_is_read(self):
         table = [{"i": i} for i in range(2300)]
@@ -125,6 +156,39 @@ class Deliver(unittest.TestCase):
     def test_the_uploaded_cv_when_there_is_no_other(self):
         self.assertEqual(self.send(answer=RuntimeError("no AI")).get_payload(decode=True), b"%PDF-uploaded")
         self.assertEqual(self.send(cv_mode="uploaded").get_payload(decode=True), b"%PDF-uploaded")
+
+
+class OnceOnly(unittest.TestCase):
+    """What goes out is marked as sent, or nothing more goes out."""
+
+    def run_it(self, to="hr@own-parts.co", patch=None, takes=lambda a: True):
+        mails, marks = [], []
+        smtp = mock.Mock(send_message=mails.append)
+        queue = [{"job_id": f"j{i}", "to_email": to, "subject": "S", "body": "B", "mode": "auto", "attempts": 0,
+                  "jobs": {"title": "Mechanical Engineer", "company": f"Own Parts {i}", "status": "new"}} for i in range(3)]
+        rows = lambda path: queue if path.startswith("outbox") else [dict(PROFILE, cv_path=None)] if path.startswith("profile") else []  # noqa: E731
+        with mock.patch.object(db, "rows", rows), mock.patch.object(db, "patch", patch or (lambda p, d: marks.append((p, d)))), mock.patch.object(mailer.time, "sleep"), \
+                mock.patch.object(mailer, "creds", lambda: ("asha@example.org", "x" * 16)), mock.patch.object(mailer, "_login", lambda now: (smtp, "")), \
+                mock.patch.object(mailer, "_BLOCKED", set()), mock.patch.object(notify, "add"), mock.patch.object(usage, "hit"), \
+                mock.patch.object(outbound, "room", lambda now: 50), mock.patch.object(outbound, "takes_mail", takes), mock.patch.object(mailer, "due", lambda q, now: list(q)):
+            _, warning = mailer.deliver(NOW, {"cv_mode": "uploaded"})
+        return mails, marks, warning
+
+    def test_stops_when_it_cannot_be_saved(self):
+        def broken(path, fields):
+            raise RuntimeError("Amplify network error")
+        mails, _, warning = self.run_it(patch=broken)
+        self.assertEqual(len(mails), 1)
+        self.assertIn("no more are sent", warning)
+
+    def test_a_dead_domain_gets_nothing(self):
+        mails, marks, _ = self.run_it(takes=lambda a: False)
+        self.assertEqual(mails, [])
+        self.assertEqual({d["state"] for _, d in marks}, {"failed"})
+
+    def test_an_address_with_a_word_stuck_to_it(self):
+        mails, _, _ = self.run_it(to="hr@own-parts.comor")
+        self.assertEqual({m["To"] for m in mails}, {"hr@own-parts.com"})
 
 
 class OfficeHours(unittest.TestCase):

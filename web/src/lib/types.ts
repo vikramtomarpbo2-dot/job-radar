@@ -66,7 +66,11 @@ export type TailoredCv = {
   projects?: { name: string; bullets: string[] }[];
   education: { degree: string; school: string; year: string }[];
   certifications: string[];
+  ats?: { score: number; have: string[]; missing: string[] };
 };
+
+/** Your CV for one kind of role (radar/cv_versions.py). */
+export type CvVersion = { role: string; name: string; cv: TailoredCv; asked: { term: string; percent: number | null }[]; made_by: string; updated_at: string };
 
 /** A recruiter's answer to an application, and what went back (radar/replies.py). */
 export type Reply = {
@@ -99,10 +103,12 @@ export type Profile = {
 export type SearchConfig = {
   search?: { roles: string[]; skills: string[]; companies: string[]; locations: { country: string; city: string; weight?: number }[];
     posted_days?: number; max_experience?: number | null; any_fresher?: boolean };
-  scale?: { enabled?: boolean; github_ok?: boolean };
+  scale?: { enabled?: boolean; github_ok?: boolean; aws_plan?: "free" | "pro" };
   jsearch?: { enabled?: boolean; daily?: number; date_posted?: string; queries?: { q: string; country: string }[] };
   adzuna?: { enabled?: boolean; daily?: number; max_days_old?: number; queries?: { what: string; where?: string; country: string }[] };
   gmail?: { enabled?: boolean; label?: string };
+  boards?: { enabled?: boolean; off?: string[] };
+  careers?: { enabled?: boolean };
   whatsapp?: { when?: "morning" | "every_scan" | "off" };
   naukri?: { enabled?: boolean; daily?: number; freshness?: number; max_jobs?: number; experience?: number | null; stop_at?: number;
     queries?: { keywords: string; location?: string }[] };
@@ -128,6 +134,15 @@ export type Settings = {
   mail_ok: boolean | null;
   mail_checked_at: string | null;
   mail_error: string | null;
+  mail_paused_until?: string | null;
+};
+
+/** A recruiter or hiring desk, written down by radar/hr_book.py with the texts to send. */
+export type HrContact = {
+  contact_key: string; name: string | null; company: string; role: string | null; city: string | null; country: string | null;
+  phone: string | null; on_whatsapp: boolean | null; email: string | null; job_id: string | null; score: number | null; source: string | null;
+  whatsapp_text: string | null; followup_text: string | null; email_subject: string | null; email_text: string | null;
+  state: "new" | "messaged" | "answered" | "done"; messaged_at: string | null; first_seen: string; last_seen: string;
 };
 
 export type Outbox = {

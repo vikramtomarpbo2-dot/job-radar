@@ -2,29 +2,30 @@
   "_about": "Which jobs are worth applying to. Read by the scanner (radar/fields.py) and the website (lib/fields.ts). Each list is joined with | into one case-insensitive pattern.",
   "strong": 60,
   "min_own": 35,
-  "min_open": 15,
+  "min_open": 35,
   "mechanical": [
     "mechanical", "production", "manufactur", "maintenance", "\\bplant\\b", "quality", "\\bq[ac]\\b",
     "process (?:engineer|executive|technician)", "industrial engineer", "design engineer", "tool ?room", "fabricat", "foundry", "forging",
     "\\bcnc\\b", "machin", "\\bnpd\\b", "new product", "product development", "assembly", "\\bppc\\b", "planning engineer",
-    "\\bplanner\\b", "supply (?:chain|quality|management|plan\\w*)", "mou?ld", "logistic", "procure", "purchas", "sourcing", "inventory", "warehous",
-    "\\bstores?\\b (?:executive|in-?charge|keeper|assistant|manager)",
+    "\\bplanner\\b", "supply (?:chain|quality|management|plan\\w*)", "mou?ld", "procure", "purchas", "sourcing", "inventory",
     "\\bmaterials? (?:management|planning|handling|executive|engineer)", "\\blean\\b", "six sigma", "kaizen", "\\btpm\\b", "\\bopex\\b",
     "(?:operations?|operational|process|business) excellence", "continuous improvement", "(?:field |customer )?service engineer",
     "project engineer", "graduate engineer", "industrial trainee", "engineer(?:ing)? trainee", "trainee engineer", "\\bget\\b", "\\bdet\\b", "\\bhvac\\b",
-    "\\bmep\\b", "costing", "estimat", "technical sales", "sales engineer", "application engineer", "autocad", "\\bcad\\b", "solidworks",
+    "\\bmep\\b", "costing", "estimat", "application engineer", "autocad", "\\bcad\\b", "solidworks",
     "catia", "shift (?:supervisor|engineer|in-?charge)", "automo(?:bile|tive)", "\\bsteel\\b", "rolling mill"
   ],
   "business": [
-    "business (?:analyst|analysis|consult\\w*|process|transformation|operations)",
+    "business (?:analyst|analysis|consult\\w*|process|transformation|operations|performance|planning|strategy)", "management analyst",
+    "(?:functional|process|operations?|strategy|strategic|decision|insights?|pricing|planning|supply chain|logistics|commercial|market|workforce|cost|transformation|improvement|growth) analyst",
     "(?:management|operations?|process|strategy|associate|junior|jr\\.?|trainee) consult\\w+", "^consultant\\b",
     "operations? (?:executive|analyst|associate|co-?ordinator|specialist|manager|trainee|officer|assistant|support)",
     "(?:executive|manager|trainee|associate)\\W{1,3}operations", "process (?:analyst|associate|improvement|mapping|co-?ordinator)",
     "project (?:co-?ordinator|management|manager|associate|analyst|executive|assistant)", "\\bpmo\\b",
     "program(?:me)? (?:co-?ordinator|manager|associate|analyst)", "management trainee", "executive assistant", "\\bea to\\b",
     "product (?:operations|analyst)", "implementation (?:engineer|executive|specialist|consultant|analyst)", "change management",
-    "digital transformation", "client support analyst", "strategy", "fleet operations",
-    "(?:trainee|junior|jr\\.?|graduate|support|associate|research|performance) analyst", "analyst (?:trainee|intern|graduate)"
+    "digital transformation", "client support analyst", "strateg(?:y|ic)", "founder'?s? office", "chief of staff",
+    "(?:trainee|junior|jr\\.?|graduate|support|associate|research|performance) analyst", "analyst (?:trainee|intern|graduate)",
+    "^(?:(?:sr|jr|senior|junior|lead|associate)\\.? )?analyst\\b"
   ],
   "data": [
     "\\bdata\\b (?:analyst|analysis|analytics|management|entry|executive|co-?ordinator|associate|operator|processing|quality|specialist|steward|science|scientist)",
@@ -33,13 +34,37 @@
     "back[- ]?(?:office|end) (?:executive|operations?|associate|assistant|&|and)", "\\berp\\b",
     "\\bcrm\\b (?:executive|analyst|co-?ordinator|&)", "\\bai\\b (?:tools?|automation|analyst|operations|&)", "reconciliation"
   ],
+  "focus": [
+    "business (?:analy|consult|operations|process|excellence|transformation|performance|planning|strategy|intelligence)", "management (?:analyst|consult)",
+    "(?:operations?|process|strategy|associate|junior|jr\\.?|trainee|lean|functional) consult", "^consultant\\b", "(?<!quality )\\banalyst\\b", "\\banalytics\\b",
+    "operations? (?:manager|associate|executive|excellence|specialist|co-?ordinator|lead|trainee)", "(?:operational|process|service) excellence",
+    "process (?:improvement|analy|mapping|excellence)", "continuous improvement", "\\blean\\b", "six sigma", "kaizen", "\\bopex\\b",
+    "(?:project|program(?:me)?) (?:co-?ordinator|management|associate|analyst|executive|manager)", "\\bpmo\\b", "strateg(?:y|ic)", "founder'?s? office",
+    "chief of staff", "change management", "digital transformation", "\\bmis\\b", "power ?bi", "dashboard", "management trainee"
+  ],
+  "unwanted": [
+    "\\bfreight\\b", "\\bforward(?:ing|er)\\b", "\\bcustoms?\\b (?:clear|brok|house|exec|doc|agent)", "courier", "\\b3pl\\b",
+    "tele[- ]?(?:call|sales|market)", "\\b(?:cold|ndr|outbound|inbound)[- ]?call", "(?<!non)(?<!non[- ])\\bvoice\\b", "call cent(?:er|re)", "\\bbpo\\b", "\\bcashier", "collections? (?:exec|officer|agent)",
+    "relationship (?:manager|exec|officer|associate|banker)", "(?:insurance|loan|credit card) (?:advis|agent|exec|officer|sales)", "counsell?or",
+    "\\bbd[em]\\b", "lead gen", "wealth", "client acquisition", "customer acquisition", "acquisition (?:manager|exec|officer)", "admissions? (?:exec|officer|counsel|coord|manager)", "(?:equity|stock|share|forex|commodity)(?: market)? (?:trader|dealer|advis|brok)", "customer (?:support|service|care)", "people operations", "\\baccountant\\b", "recruiter\\b", "\\bhr recruit", "talent acquisition", "digital market", "\\bseo\\b", "social media",
+    "marketing (?:exec|trainee|intern|associate|officer|manager|represent)", "field (?:officer|boy|sales|marketing)", "sales (?:exec|officer|manager|rep|engineer|promoter|consult|person|man\\b|girl)",
+    "\\bstores?\\b (?:exec|in-?charge|keep|assist|manager|officer|supervisor|associate|help)", "store[- ]?keeper", "(?:retail|showroom|shop) (?:assoc|assist|sales|exec|store)",
+    "\\bpickers?\\b", "\\bpackers?\\b", "\\bloaders?\\b", "\\bhelpers?\\b", "office boy", "\\bpeon\\b", "data cent(?:er|re) (?:logistic|tech)", "\\bsales(?:person|man|woman|people)\\b", "(?:property|real estate|realty) (?:consult|advis|agent|sales|exec|trainee|intern|associate|broker)", "fund[- ]?rais", "\\bwedding", "\\bevents? (?:manage|plann|co-?ord|exec|intern|trainee)", "\\b(?:travel|tours?|visa|holidays?) (?:consult|exec|agent|advis|sales|desk)", "\\b(?:us|uk|it|bench) recruit"
+  ],
+  "unwanted_unless_analyst": [
+    "\\bsales\\b", "business develop", "logistic", "warehous", "transport", "\\bshipping\\b", "\\b(?:dis|des)patch", "\\b(?:import|export)s?\\b", "\\bexim\\b", "\\bfleet\\b", "hotel", "human resources?", "\\bhr\\b"
+  ],
+  "analyst": [
+    "analyst", "analytics", "analysis", "\\bmis\\b", "\\bdata (?:manage|quality|analy|vis)", "data ?warehous", "business intelligence", "power ?bi",
+    "(?:operational|operations|process|business) excellence", "process improvement", "continuous improvement", "six sigma", "supply chain planning", "demand plan"
+  ],
   "not_consulting": [
     "property", "real estate", "travel", "visa", "immigration", "admission", "education", "career", "beauty", "skin", "insurance", "loan",
     "wealth", "sales consult", "\\bhr consult", "recruit", "tax", "\\bsap\\b", "medical", "health", "business setup", "cornerstone"
   ],
   "needs_other": [
     "dentist", "dental", "\\bdoctor", "physician", "surgeon", "\\bnurs(?:e|es|ing)\\b", "physio", "therapist", "pharmac", "pharmacovig",
-    "b\\.?pharm", "\\bmbbs\\b", "\\bbds\\b", "optometr", "radiolog", "radiograph", "x-?ray", "lab(?:oratory)? (?:technician|assistant)",
+    "b\\.?pharm", "\\bmbbs\\b", "odontist", "implantolog", "hygienist", "orthopa?edic", "ayurved", "homeopath", "\\boptician", "phlebotom", "an(?:a)?esthe[ts]", "audiolog", "caregiver", "care taker", "midwi", "ward (?:boy|assist)", "play ?(?:group|school)", "pre-?school", "kindergarten", "nursery", "\\bnanny\\b", "babysit", "\\bbds\\b", "optometr", "radiolog", "radiograph", "x-?ray", "lab(?:oratory)? (?:technician|assistant)",
     "medical (?:officer|cod\\w+|bill\\w+|rep\\w*|writer)", "clinical", "patient care", "paramedic", "veterinar", "dieti[ct]ian",
     "nutritionist", "psycholog", "revenue cycle", "\\brcm\\b", "\\bar (?:caller|trainee|executive)", "regulatory affairs",
     "\\bteachers?\\b", "\\btgt\\b", "\\bpgt\\b", "professor", "faculty", "lecturer", "\\btutor", "post-?doc\\w*", "research scientist",

@@ -12,7 +12,9 @@ import json
 import logging
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -23,6 +25,7 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 API = BASE + "/models/{model}:generateContent"
 _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|computer")
 BATCH = 10  # jobs per scoring call: 20 made answers so long that they were cut off and lost
+SCORERS = 3  # scoring calls at a time; with the pause after each that is about 14 a minute, inside the free plan's 15
 FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash"]
 ORDER = {"score": ("bedrock", "gemini", "groq"), "write": ("bedrock", "groq", "gemini")}
 _ALL: list | None = None      # Gemini models this key can call (listed once per run)
@@ -210,7 +213,7 @@ def _gemini(prompt: str, deadline_s: float, kind: str, schema: dict | None = Non
                 LAST.update(model=model, finish=cand.get("finishReason", ""),
                             blocked=(r.json().get("promptFeedback") or {}).get("blockReason", ""))
                 text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
-                if cand.get("finishReason") == "MAX_TOKENS" and kind == "score" and not parse_json_array(text):
+                if cand.get("finishReason") == "MAX_TOKENS" and kind == "score" and not parse_json_array(text, loose=False):
                     last = f"{model}: the answer ran on without end"  # seen with a response schema: ask again without one
                     log.info("Gemini %s", last)
                     if schema and model not in _no_schema:
@@ -333,11 +336,12 @@ def tidy(s) -> str:
     return re.sub(r"\s*\u2014\s*", ", ", s)
 
 
-def parse_json_array(raw: str) -> list:
-    """The model's JSON array; if it came back cut off or slightly broken, keep every complete object."""
+def parse_json_array(raw: str, loose: bool = True) -> list:
+    """The model's JSON array; if it came back cut off or slightly broken, keep every complete object. loose: and what can be read of
+    the broken ones."""
     raw = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip()).strip()
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, strict=False)  # a line break inside a text is no reason to ask again
         if isinstance(data, dict):  # {"jobs": [...]} or similar wrapper
             data = next((v for v in data.values() if isinstance(v, list)), [])
         return data if isinstance(data, list) else []
@@ -360,9 +364,34 @@ def parse_json_array(raw: str) -> list:
             depth -= 1
             if depth == 0 and start is not None:
                 try:
-                    out.append(json.loads(raw[start:k + 1]))
+                    out.append(json.loads(raw[start:k + 1], strict=False))
                 except ValueError:
                     pass
+    return max(out, _item_by_item(raw), key=len) if loose else out
+
+
+def _item_by_item(raw: str) -> list:
+    """The scores from an answer with a stray quote in one text, which makes the rest of it unreadable as a whole."""
+    out = []
+    for part in re.split(r'(?=\{\s*"i"\s*:)', raw)[1:]:
+        try:
+            out.append(json.loads(part[:part.rindex("}") + 1], strict=False))
+        except ValueError:
+            i, score = re.search(r'"i"\s*:\s*(\d+)', part), re.search(r'"score"\s*:\s*(\d+)\s*[,}]', part)
+            if i and score:
+                item = {"i": int(i.group(1)), "score": int(score.group(1))}
+                for key in ("reason", "summary", "salary"):
+                    m = re.search(rf'"{key}"\s*:\s*"(.*?)"\s*(?:,\s*"\w+"\s*:|\}})', part, re.S)
+                    if m:
+                        item[key] = m.group(1).replace('\\"', '"')
+                for key in ("nationality_restricted", "eligible", "any_graduate"):
+                    m = re.search(rf'"{key}"\s*:\s*(true|false)', part)
+                    if m:
+                        item[key] = m.group(1) == "true"
+                m = re.search(r'"min_experience"\s*:\s*(\d+)', part)
+                if m:
+                    item["min_experience"] = int(m.group(1))
+                out.append(item)
     return out
 
 
@@ -391,9 +420,12 @@ CANDIDATE
 {profile}
 
 WHAT THE CANDIDATE WANTS
-First choice, at any level including trainee and fresher roles: mechanical / production / quality / maintenance / supply
-chain work; business analyst, consultant, operations or project coordination work; data, MIS, Excel or PowerPoint work.
-Second choice: entry-level jobs in any other field that take a graduate of any discipline.
+First choice, at any level including trainee and fresher roles, mainly in India: business analyst, business or management
+consultant, business operations, operations analyst or manager, process improvement, operational excellence, management
+analyst, project coordinator, strategy; data, MIS, Excel or PowerPoint work.
+Also first choice when it fits the CV: mechanical / production / planning / quality work.
+Second choice: entry-level office jobs in any other field that take a graduate of any discipline.
+Not wanted, score below 30: sales, telecalling, voice support, freight, logistics, warehouse and store work, medical work.
 
 For each job below, return a JSON array with one object per job, same order:
 {{"i": <job number>, "score": <0-100, see the guide>, "reason": "<max 25 words: why it fits or not>",
@@ -440,26 +472,37 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
     (so a big batch never pushes the run past its time limit; leftovers are scored by later runs). Returns number scored."""
     todo = jobs[:limit]
     ptext = _profile_text(profile)
-    done, failed, start = 0, 0, time.monotonic()
-    for b in range(0, len(todo), BATCH):
-        if budget_s is not None and time.monotonic() - start > budget_s:
-            log.info("AI scoring paused after %.0fs; %d left for the next run", time.monotonic() - start, len(todo) - b)
-            break
-        batch = todo[b:b + BATCH]
+    start, stop, failed = time.monotonic(), threading.Event(), []
+    batches = [todo[b:b + BATCH] for b in range(0, len(todo), BATCH)]
+
+    def one(batch):
+        """The AI's answers for one batch, or None when it wasn't asked."""
+        if stop.is_set() or (budget_s is not None and time.monotonic() - start > budget_s):
+            return None
         try:
             data = _score_batch(batch, ptext)
             if not data and len(batch) > 5:  # empty or unreadable answer: try again in two halves
                 half = len(batch) // 2
                 data = _score_batch(batch[:half], ptext) + [dict(x, i=int(x["i"]) + half) for x in _score_batch(batch[half:], ptext)
                                                             if str(x.get("i", "")).lstrip("-").isdigit()]
+            failed.clear()
         except RuntimeError as ex:
             log.error("AI scoring batch failed: %s", ex)
-            failed += 1
-            if failed >= 2 or not enabled():
-                log.info("AI scoring stopped for this run; unscored jobs are retried by the next scan")
-                break  # no service is answering: don't burn the run's time
+            failed.append(1)
+            if len(failed) >= 2 or not enabled():
+                stop.set()  # no service is answering: don't burn the run's time
+            return None
+        if batch is not batches[-1]:
+            time.sleep(4)  # stay inside free-tier rate limits
+        return data
+
+    done = left = 0
+    with ThreadPoolExecutor(SCORERS) as pool:
+        answers = list(pool.map(one, batches))
+    for batch, data in zip(batches, answers):
+        if data is None:
+            left += len(batch)
             continue
-        failed = 0
         if not data:
             log.warning("AI scoring batch returned nothing usable (%s, finish: %s%s); retrying these jobs next run",
                         LAST.get("model"), LAST.get("finish") or "?", f", blocked: {LAST['blocked']}" if LAST.get("blocked") else "")
@@ -483,9 +526,9 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
             elif item.get("any_graduate") is True:
                 j.flags.append(fields.OPEN)
             done += 1
-        if b + BATCH < len(todo):
-            time.sleep(4)  # stay inside free-tier rate limits
-    log.info("AI scored %d/%d jobs", done, len(todo))
+    if left:
+        log.info("AI scoring stopped after %.0fs; %d jobs left for the next scans", time.monotonic() - start, left)
+    log.info("AI scored %d/%d jobs in %.0fs", done, len(todo), time.monotonic() - start)
     return done
 
 

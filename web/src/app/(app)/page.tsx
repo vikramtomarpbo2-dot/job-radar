@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { TriangleAlert, Clock, Inbox, Mic, Radar, Bookmark, Send, MessagesSquare, Trophy, CalendarClock, Bot, FileCheck2, Check, X, Sparkles, Eye } from "lucide-react";
+import { TriangleAlert, Clock, Inbox, Mic, Radar, Bookmark, Send, MessagesSquare, Trophy, CalendarClock, Bot, FileCheck2, Check, X, Sparkles, Eye, MessageCircle, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/db/server";
 import type { Profile, Stats } from "@/lib/types";
 import { Panel, PanelTitle, Empty, IconDot, btn } from "@/components/ui";
 import { StepCards } from "@/components/step-cards";
 import { WelcomeHero, Section, JobsHub, CompanyList, QuickSearch, AskButton, type CardJob } from "@/components/home";
-import { cn, dateTime, flagOf, scoreTone, shortDate, timeAgo } from "@/lib/format";
+import { cn, dateTime, flagOf, num, scoreTone, shortDate, timeAgo } from "@/lib/format";
+import { focus } from "@/lib/fields";
 import { welcome, MOTIVATION } from "@/lib/greetings";
 import { resumeHealth } from "@/lib/resume";
 import { omanDayStart } from "@/lib/autoapply";
@@ -19,11 +20,11 @@ export default async function Home() {
   const now = Date.now();
   const since60 = new Date(now - 60 * 86400e3).toISOString();
   const [{ data: stats }, { data: prof }, { data: picks }, { data: fitPool }, { data: recent }, { data: strong }, { data: upcoming },
-    { data: viewed }, { data: saved }, { data: st }, { data: waiting }, { count: sentWeek }, { count: usedToday }, { data: demandRows }] = await Promise.all([
+    { data: viewed }, { data: saved }, { data: st }, { count: queued }, { count: drafts }, { count: sentWeek }, { count: usedToday }, { data: demandRows }, { count: toMessage }] = await Promise.all([
     supabase.rpc("dashboard_stats"),
     supabase.from("profile").select("*").eq("id", 1).maybeSingle(),
     supabase.from("jobs").select(CARD).in("status", ["new", "saved"]).eq("nationality_restricted", false)
-      .order("ai_score", { ascending: false, nullsFirst: false }).limit(12),
+      .gte("found_at", new Date(now - 21 * 86400e3).toISOString()).order("ai_score", { ascending: false, nullsFirst: false }).limit(250),
     supabase.from("jobs").select(CARD).in("status", ["new", "saved"]).gte("ai_score", 55).eq("nationality_restricted", false)
       .order("found_at", { ascending: false }).limit(80),
     supabase.from("jobs").select(CARD).neq("status", "hidden").order("found_at", { ascending: false }).limit(12),
@@ -33,10 +34,12 @@ export default async function Home() {
     supabase.from("jobs").select(CARD).not("viewed_at", "is", null).order("viewed_at", { ascending: false }).limit(12),
     supabase.from("jobs").select(CARD).eq("status", "saved").order("status_updated_at", { ascending: false, nullsFirst: false }).limit(12),
     supabase.from("settings").select("apply_mode,config").eq("id", 1).maybeSingle(),
-    supabase.from("outbox").select("job_id,state").in("state", ["draft", "approved"]).limit(50),
+    supabase.from("outbox").select("job_id", { count: "exact", head: true }).eq("state", "approved"),
+    supabase.from("outbox").select("job_id", { count: "exact", head: true }).eq("state", "draft"),
     supabase.from("outbox").select("job_id", { count: "exact", head: true }).eq("state", "sent").gte("sent_at", new Date(now - 7 * 86400e3).toISOString()),
     supabase.from("outbox").select("job_id", { count: "exact", head: true }).neq("mode", "manual").gte("created_at", omanDayStart(now)),
-    supabase.from("jobs").select("matched_skills,missing_skills").gte("ai_score", 60).gte("found_at", since60).limit(400),
+    supabase.from("jobs").select("matched_skills,missing_skills").gte("ai_score", 60).gte("found_at", since60).order("found_at", { ascending: false }).limit(400),
+    supabase.from("hr_contacts").select("contact_key", { count: "exact", head: true }).eq("state", "new").not("phone", "is", null),
   ]);
   const s = stats as Stats | null;
   const profile = prof as Profile | null;
@@ -75,8 +78,9 @@ export default async function Home() {
   const health = resumeHealth(profile, demand);
   const mode = (st?.apply_mode as string) ?? "approve";
   const cap = cfg.apply?.daily_cap ?? 5;
-  const drafts = (waiting ?? []).filter((x) => x.state === "draft").length;
-  const queued = (waiting ?? []).filter((x) => x.state === "approved").length;
+  // the roles to go for first, India before abroad, and a fresh posting before an old one (same order as radar/fields.py)
+  const rank = (j: CardJob) => (j.ai_score ?? 0) + (focus(j.title) ? 15 : 0) - ((j.country || "India") === "India" ? 0 : 20) - (now - Date.parse(j.found_at)) / 86400e3;
+  const top = ((picks ?? []) as CardJob[]).sort((a, b) => rank(b) - rank(a)).slice(0, 12);
   const roles = [...(cfg.search?.roles ?? []), ...(cfg.search?.skills ?? [])].slice(0, 10);
   const places = (cfg.search?.locations ?? []).map((l) => l.city || l.country).slice(0, 10);
   const funnel = [s.total, (s.status.saved ?? 0) + (s.status.applied ?? 0) + (s.status.interview ?? 0) + (s.status.offer ?? 0),
@@ -93,8 +97,19 @@ export default async function Home() {
           { label: "Applied", value: s.status.applied ?? 0, tone: "#38bdf8", href: "/tracker" },
         ]} />
 
+      {(toMessage ?? 0) > 0 && (
+        <Link href="/contacts" className="reveal glass hover-lift flex items-center gap-3 rounded-[18px] p-3.5 md:p-4">
+          <IconDot lime className="h-11 w-11"><MessageCircle size={20} /></IconDot>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold leading-tight">{num(toMessage!)} recruiter{toMessage === 1 ? "" : "s"} to message on WhatsApp</span>
+            <span className="mt-0.5 block text-[13px] text-muted">The message for each job is written. One tap opens the chat.</span>
+          </span>
+          <ArrowRight size={18} className="shrink-0 text-muted" />
+        </Link>
+      )}
+
       <JobsHub tabs={[
-        { key: "picks", label: "Top picks", jobs: (picks ?? []) as CardJob[], href: "/jobs?sort=score" },
+        { key: "picks", label: "Top picks", jobs: top, href: "/jobs?sort=score" },
         { key: "fit", label: "Profile fit", jobs: fit, href: "/jobs?min=55", skills: true, empty: "Add skills to your profile to see jobs that fit them." },
         { key: "fresh", label: "Fresh", jobs: (recent ?? []) as CardJob[], href: "/jobs?sort=new" },
         { key: "saved", label: "Saved", jobs: (saved ?? []) as CardJob[], href: "/jobs?status=saved", total: s.status.saved ?? 0, empty: "Nothing saved yet. Tap the bookmark on any job." },
@@ -118,8 +133,8 @@ export default async function Home() {
           </div>
           <p className="mt-1.5 text-xs text-muted">{usedToday ?? 0} of {cap} used today</p>
           <div className="mt-auto grid grid-cols-3 gap-2 pt-4 text-center">
-            {[["Sent (7d)", sentWeek ?? 0], ["Queued", queued], ["Drafts", drafts]].map(([l, n]) => (
-              <div key={l as string} className="rounded-[14px] border border-[var(--stroke)] bg-[var(--glass)] px-2 py-3"><p className="font-display text-[22px] leading-none tabular">{n}</p><p className="mt-1 text-[11px] text-muted">{l}</p></div>
+            {([["Sent (7d)", sentWeek ?? 0], ["Queued", queued ?? 0], ["Drafts", drafts ?? 0]] as const).map(([l, n]) => (
+              <div key={l} className="rounded-[14px] border border-[var(--stroke)] bg-[var(--glass)] px-2 py-3"><p className="font-display text-[22px] leading-none tabular">{num(n)}</p><p className="mt-1 text-[11px] text-muted">{l}</p></div>
             ))}
           </div>
         </Panel>
@@ -167,9 +182,11 @@ export default async function Home() {
               </li>
             ))}
           </ul>
-          <AskButton q="How can I improve my CV for the jobs I'm matching with?" className={cn(btn.base, btn.soft, "mt-auto w-full")}>
-            <FileCheck2 size={15} /> Improve my CV with Sky
-          </AskButton>
+          <div className="mt-auto pt-4">
+            <AskButton q="How can I improve my CV for the jobs I'm matching with?" className={cn(btn.base, btn.soft, "w-full")}>
+              <FileCheck2 size={15} /> Improve my CV with Sky
+            </AskButton>
+          </div>
         </Panel>
       </div>
 
@@ -186,7 +203,7 @@ export default async function Home() {
             <div key={i} style={{ width: `${(n / Math.max(1, funnel[0])) * 100}%`, background: ["#a78bfa", "#818cf8", "#38bdf8", "#34d399"][i] }} />
           ))}
         </div>
-        <p className="mt-1.5 px-0.5 text-xs text-muted">{funnel[2]} applied from {funnel[0]} found · {funnel[3]} reached interview</p>
+        <p className="mt-1.5 px-0.5 text-xs text-muted">{num(funnel[2])} applied from {num(funnel[0])} found · {num(funnel[3])} reached interview</p>
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
@@ -204,7 +221,7 @@ export default async function Home() {
             <div className="rounded-[16px] border border-[var(--stroke)] bg-[var(--glass)] p-4">
               <p className="eyebrow">Best source</p>
               <p className="mt-1.5 font-display text-[20px]">{s.by_source[0]?.name ?? "–"}</p>
-              <p className="text-xs text-muted">{s.by_source[0]?.n ?? 0} roles · average match {s.avg_score ?? "–"}%</p>
+              <p className="text-xs text-muted">{num(s.by_source[0]?.n ?? 0)} roles · average match {s.avg_score ?? "–"}%</p>
             </div>
           </div>
           <AskButton q="Look at my insights. What should I change to get more interviews?" className={cn(btn.base, btn.soft, "mt-4")}>
@@ -246,7 +263,7 @@ function DayBars({ days }: { days: Stats["by_day"] }) {
               boxShadow: i === days.length - 1 ? "0 0 18px rgba(34,211,238,0.5)" : undefined,
             }} />
           <span className="pointer-events-none absolute -top-8 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border border-[var(--stroke-strong)] bg-[var(--surface-2)] px-2 py-1 text-[11px] font-semibold group-hover:block">
-            {shortDate(d.day)}: {d.n}
+            {shortDate(d.day)}: {num(d.n)}
           </span>
         </div>
       ))}
@@ -261,7 +278,7 @@ function Bars({ items }: { items: { name: string; n: number }[] }) {
     <ul className="flex flex-col gap-3">
       {items.map((it) => (
         <li key={it.name}>
-          <div className="mb-1 flex justify-between text-sm"><span className="truncate font-medium">{it.name}</span><span className="tabular font-semibold text-muted">{it.n}</span></div>
+          <div className="mb-1 flex justify-between text-sm"><span className="truncate font-medium">{it.name}</span><span className="tabular font-semibold text-muted">{num(it.n)}</span></div>
           <div className="h-2 overflow-hidden rounded-full bg-[var(--track)]">
             <div className="h-full rounded-full [background-image:var(--grad)]" style={{ width: `${(it.n / max) * 100}%` }} />
           </div>
@@ -290,7 +307,7 @@ function ScoreBands({ bands }: { bands: Stats["score_bands"] }) {
             <Link href={r.href} className="flex items-center gap-2 hover:text-ink">
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: r.tone, boxShadow: `0 0 8px ${r.tone}` }} />
               <span className="flex-1 text-muted">{r.label}</span>
-              <span className="tabular font-semibold">{r.n}</span>
+              <span className="tabular font-semibold">{num(r.n)}</span>
             </Link>
           </li>
         ))}
@@ -307,7 +324,7 @@ function LastRun({ run }: { run: Stats["last_run"] }) {
       <dl className="mt-3 grid grid-cols-3 gap-2">
         {([["Fetched", run.fetched, "tile-dark"], ["Matched", run.matched, "tile-yellow"], ["New", run.new_jobs, "tile-violet"]] as const).map(([l, n, t]) => (
           <div key={l} className={cn("tile rounded-[14px] px-3 py-2.5", t)}>
-            <dt className="text-xs text-muted">{l}</dt><dd className="font-display text-[24px] leading-tight tabular">{n}</dd>
+            <dt className="text-xs text-muted">{l}</dt><dd className="font-display text-[24px] leading-tight tabular">{num(n)}</dd>
           </div>
         ))}
       </dl>

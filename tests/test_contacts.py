@@ -1,7 +1,8 @@
 import unittest
 from unittest import mock
 
-from radar import company_site as cs
+from radar import company_site as cs, process
+from radar.models import Job
 from radar import mailer, web_search
 
 
@@ -60,6 +61,21 @@ class CompanySite(unittest.TestCase):
         q = web_search._plain('site:linkedin.com/posts ("hiring" OR "vacancy") "Quality Engineer" (Delhi OR Noida)')
         self.assertFalse(set('"()') & set(q) or "site:" in q or " OR " in q)
         self.assertIn("Quality Engineer", q)
+
+
+class FromPostings(unittest.TestCase):
+    def test_words_stuck_to_an_address(self):
+        for text, want in [("mail hr@fabrikam-parts.comor call", "hr@fabrikam-parts.com"), ("to hr@fabrikam.co.inor", "hr@fabrikam.co.in"), ("jobs@contoso.comMobile 98", "jobs@contoso.com"),
+                           ("cv@contoso.com.Regards", "cv@contoso.com"), ("hr@contoso.inSubject", "hr@contoso.in"), ("hr@contoso.com.sa", "hr@contoso.com.sa"),
+                           ("hr@contoso.org.in", "hr@contoso.org.in"), ("a@contoso.company", "a@contoso.company"), ("a@contoso.info", "a@contoso.info"),
+                           ("HR@CONTOSO.CO.IN", "hr@contoso.co.in"), ("hr [at] contoso [dot] com", "hr@contoso.com")]:
+            self.assertEqual(process.emails(text), [want], text)
+
+    def test_symbols_around_a_title(self):
+        for title, want in [("#*D2C Business Analyst*#", "D2C Business Analyst"), ("** MIS Executive !!", "MIS Executive"), ("C# Developer", "C# Developer"), ("Analyst #2", "Analyst #2")]:
+            j = Job(title=title)
+            process.enrich(j)
+            self.assertEqual(j.title, want)
 
 
 if __name__ == "__main__":

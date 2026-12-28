@@ -21,9 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="relative flex min-h-dvh flex-col overflow-hidden px-5 lg:h-dvh">
       <header className="flex items-center gap-2.5 py-5 md:px-4">
-        <span className="grid h-9 w-9 place-items-center rounded-[11px] border border-[var(--stroke-strong)] bg-[linear-gradient(150deg,#1a1236,#0b0b12)] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]">
-          <LogoMark size={24} />
-        </span>
+        <LogoMark className="rounded-[9px] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]" />
         <span className="font-display text-[17px] leading-none">{APP_NAME}</span>
       </header>
 

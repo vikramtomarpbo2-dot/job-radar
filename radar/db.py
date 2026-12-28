@@ -60,7 +60,7 @@ def _encode_query(query: str) -> str:
     if not query:
         return ""
     parts = []
-    for pair in query.split("&"):
+    for pair in re.split(r'&(?=(?:[^"]*"[^"]*")*[^"]*$)', query):  # an & inside "quotes" belongs to the value (a web address)
         k, sep, v = pair.partition("=")
         parts.append(quote(k, safe="-_.~") + (("=" + quote(v, safe="-_.~")) if sep else ""))
     return "&".join(parts).replace(quote(_AMP), "%26").replace(quote(_HASH), "%23")

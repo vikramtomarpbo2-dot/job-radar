@@ -96,6 +96,30 @@ class Limit(unittest.TestCase):
         self.assertEqual(w.mails, [])
 
 
+class LeftHalfDone(unittest.TestCase):
+    """A scan was cut off after "answering": the Sent folder says whether the answer went out."""
+
+    def test_the_sent_folder_decides(self):
+        asked, marks = [], []
+
+        class Box:
+            def select(self, box, readonly=False):
+                assert readonly
+                return "OK", [b"1"]
+
+            def search(self, charset, *args):
+                asked.append(args)
+                return "OK", [b"7" if "sent-one" in args[2] else b""]
+
+            def fetch(self, nums, what):
+                return "OK", [(b"7 (BODY", b"Date: Sun, 27 Dec 2026 22:26:12 +0400\r\n\r\n"), b")"]
+        with mock.patch.object(db, "patch", lambda path, fields: marks.append(fields)):
+            replies.settle(Box(), "Sent", [{"id": "<sent-one@m.example>"}, {"id": "<cut-off@m.example>"}])
+        self.assertEqual(asked[0], ("HEADER", "In-Reply-To", '"<sent-one@m.example>"'))
+        self.assertEqual([m["state"] for m in marks], ["answered", "needs_you"])
+        self.assertTrue(marks[0]["answered_at"].startswith("2026-12-27T18:26:12"))
+
+
 class Filters(unittest.TestCase):
     """What comes from outside stays one value in a database filter."""
 
