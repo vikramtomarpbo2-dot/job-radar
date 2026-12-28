@@ -17,6 +17,24 @@
   },
   "env": {
     "preview": {},
-    "production": {}
+    "production": {
+      "backend": {
+        // the live site's sign-in; this block replaces the one above whole, so the password rules stand here again
+        "auth": {
+          "appName": "Seekers Rest",
+          "emailAndPassword": { "enabled": true, "disableSignUp": true, "minPasswordLength": 12 },
+          "socialProviders": {
+            // a client in Google's Personal mode: only the owner's own Google account can use it. The ID is public, the secret
+            // is stored with AWS (infra/aws/README.md, "Who can sign in")
+            "google": {
+              "clientId": "219908290425-5h2nqp97u86f61rof3fkahso82h309j8.apps.googleusercontent.com",
+              "clientSecret": "${env:GOOGLE_CLIENT_SECRET}"
+            }
+          },
+          // Google opens the account that already has the same, verified address, instead of refusing it
+          "account": { "accountLinking": { "enabled": true } }
+        }
+      }
+    }
   }
 }
