@@ -23,6 +23,7 @@ UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, 
 HIRING = re.compile(r"^(?:careers?|jobs?|hr[a-z]{0,8}|hiring|recruit\w*|talent\w*|people|resumes?|cv|apply|vacanc\w*|employment|humanresources?|join\w*|work)\d*(?:[._-]\w+)*@|"
                     r"^\w+[._-](?:hr|careers?|recruitment|jobs)@", re.I)
 GENERAL = re.compile(r"^(?:info|contact(?:us)?|office|admin|enquir(?:y|ies)|inquir(?:y|ies)|mail|hello|corporate)@", re.I)
+_HR = re.compile(r"^(?:\w+[._-])?(?:hr|human)", re.I)
 DIRECTORY = re.compile(r"(?:^|\.)(?:linkedin|indeed|naukri\w*|glassdoor|facebook|instagram|twitter|x|youtube|justdial|indiamart|zaubacorp|tofler|ambitionbox|"
                        r"wikipedia|crunchbase|quora|jobaaj|gov|shine|foundit|monster\w*|timesjobs|apna|internshala|bayt|gulftalent|zoominfo|rocketreach|apollo|"
                        r"signalhire|lusha|placementindia|tradeindia|exportersindia|google|bing|jooble|adzuna|simplyhired|iimjobs|freshersworld|sulekha|dnb|"
@@ -61,6 +62,8 @@ def guesses(company: str) -> list[str]:
     return [f"{n}.{t}" for n in names[:4] for t in ("com", "in", "co.in")]
 
 
+SURE = (90, 60)     # confidence of a hiring address and of a general one
+OLD_SURE = (80, 50)  # the same, found before 29 Dec 2026, when a page's code counted too (contacts.recheck)
 _NO_NAME = re.compile(r"\b(?:leading|confidential|reputed|undisclosed|anonymous|client|mnc|hiring|company founded|jobs?\.com)\b", re.I)
 
 
@@ -110,6 +113,14 @@ def is_theirs(company: str, page: str) -> bool:
     own = [w for w in ws if w not in _COMMON] or ws
     first = ws[:2] if any(w not in _SHARED for w in ws[:2]) else ws  # "National Institute" could be anybody: the whole name then
     return " ".join(first) in text if len(ws) > 1 else bool(own) and len(own[0]) >= 6 and own[0] in text
+
+
+def not_theirs(company: str, host: str) -> bool:
+    """This website answers and is somebody else's: a job board, a directory, a namesake. False when it can't be read now."""
+    if DIRECTORY.search(host) or not (host in guesses(company) or host_fits(company, host)):
+        return True
+    page = _get(f"https://{host}", 6)[1] or _get(f"https://www.{host}", 6)[1]
+    return len(page) > 2000 and not is_theirs(company, page)
 
 
 def _uncloak(page: str) -> str:
@@ -170,7 +181,14 @@ def pick(found: list[str], host: str, company: str) -> dict | None:
         rank = 2 * bool(hiring) + (1 if free else 2) if hiring or free or GENERAL.search(a) else 0
         if rank and (best is None or rank > best[0]):
             best = (rank, a)
-    return {"email": best[1], "name": None, "position": None, "confidence": 80 if best[0] > 2 else 50} if best else None
+    return {"email": best[1], "name": None, "position": None, "confidence": SURE[0] if best[0] > 2 else SURE[1]} if best else None
+
+
+def unproven(address: str) -> bool:
+    """For an address read off a website: careers@ and the like, or a free mailbox. Sites show them long after, or before, anybody has set
+    them up: of the first 34 such mails 6 bounced, of 37 to hr@ or info@ there 1, of 369 to addresses in postings 12."""
+    from .process import FREE_MAIL
+    return address.rsplit("@", 1)[-1] in FREE_MAIL or bool(HIRING.search(address)) and not _HR.search(address)
 
 
 def find(company: str, search=None, known: str | None = None) -> tuple[str | None, dict | None, str | None]:
@@ -200,7 +218,7 @@ def find(company: str, search=None, known: str | None = None) -> tuple[str | Non
         return None, None, None
     host, found, calls = _host(site), addresses(page), numbers(page)
     best = pick(found, host, company)
-    if not best or best["confidence"] < 80:
+    if not best or best["confidence"] < SURE[0]:
         links = []
         for href, label in _LINK.findall(page):
             u = urljoin(site, href.strip())
@@ -212,7 +230,7 @@ def find(company: str, search=None, known: str | None = None) -> tuple[str | Non
             found += addresses(text)
             calls += numbers(text)
             best = pick(found, host, company)
-            if best and best["confidence"] >= 80:
+            if best and best["confidence"] >= SURE[0]:
                 break
     usage.hit("company_site", 1 if best else 0)
     return host, best, calls[0] if calls else None

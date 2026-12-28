@@ -10,6 +10,7 @@ import datetime as dt
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import requests
@@ -22,6 +23,7 @@ log = logging.getLogger("radar")
 API = "https://api.hunter.io/v2/domain-search"
 RECHECK_DAYS = 60
 SITE_LOOKUPS = 80      # company websites read in one scan: about one in four shows an address
+RECHECKS = 500         # older finds read once more in one scan (recheck)
 SITE_SEARCHES = 200    # companies a day whose website is looked up on Google when it can't be guessed (about half; Serper's free credit is limited)
 GENERIC_OK = re.compile(r"^(careers?|jobs?|hr|hiring|recruit\w*|talent\w*|people|resumes?|cv|apply|vacanc\w*|employment|humanresources)[._-]?\w*@", re.I)
 HR_ROLE = re.compile(r"\b(hr|human resources?|recruit\w*|talent|hiring|people (?:partner|operations)|staffing)\b", re.I)
@@ -86,10 +88,54 @@ def account():
         pass
 
 
+def recheck(now: dt.datetime) -> int:
+    """Addresses that the finder's older, weaker rules took from company websites: reads those websites once more. An address that the site
+    doesn't show its visitors is replaced by the one it does show, or by nothing, in the postings and in the mails still waiting.
+    -> how many were wrong."""
+    try:
+        old = db.all_rows(f"contacts?select=company_key,company,domain,email&source=eq.website&confidence=in.({','.join(map(str, company_site.OLD_SURE))})"
+                          "&email=not.is.null&order=company_key")[:RECHECKS]
+    except RuntimeError as ex:
+        log.warning("Email finder: older addresses can't be checked now: %s", str(ex)[:120])
+        return 0
+    if not old:
+        return 0
+    results = company_site.find_many([c["company"] for c in old], None, known={c["company"]: c["domain"] for c in old if c.get("domain")})
+
+    def verdict(c):  # (address to use from now on, its confidence); an unreachable website proves nothing, so its address stays
+        site, contact, _ = results.get(c["company"]) or (None, None, None)
+        if contact:
+            return contact["email"], contact["confidence"]
+        gone = bool(site) or not c.get("domain") or company_site.not_theirs(c["company"], c["domain"])
+        return (None, None) if gone else (c["email"], company_site.SURE[1])
+    with ThreadPoolExecutor(16) as pool:
+        verdicts = list(pool.map(verdict, old))
+    rows = [{"company_key": c["company_key"], "company": c["company"], "source": "website", "checked_at": db.iso(now), "email": e, "confidence": sure}
+            for c, (e, sure) in zip(old, verdicts)]
+    wrong = [(c, e) for c, (e, _) in zip(old, verdicts) if e != c["email"]]
+    try:
+        for c, e in wrong:  # before the contacts are marked as checked: a scan that stops halfway does the rest next time
+            _swap(c["email"], e)
+        for i in range(0, len(rows), 50):
+            db.post("contacts?on_conflict=company_key", rows[i:i + 50], "return=minimal,resolution=merge-duplicates")
+    except RuntimeError as ex:
+        log.warning("Email finder: the check of older addresses stopped: %s", str(ex)[:160])
+    log.info("Email finder: read %d websites once more, %d addresses replaced and %d taken out", len(old), sum(bool(e) for _, e in wrong), sum(not e for _, e in wrong))
+    return len(wrong)
+
+
+def _swap(old: str, new: str | None) -> None:
+    """In postings that got this address from a website (their own text doesn't have it), and in applications not sent yet."""
+    db.patch(f'jobs?emails=eq.{{{old}}}&status=in.(new,saved)&description=not.ilike.*{old}*', {"emails": [new] if new else []})
+    db.patch(f"outbox?to_email=eq.{old}&mode=eq.auto&state=in.(approved,draft)",
+             {"to_email": new} if new else {"state": "skipped", "error": "Not sent: the company's website doesn't show this address"})
+
+
 def find(cfg: dict, now: dt.datetime) -> list:
     """Looks up recruiter emails for the best email-less matches and fills them into the jobs.
     Returns Telegram lines describing what was found."""
-    from .mailer import MY_FIELDS, fits
+    from .mailer import MY_FIELDS, fits, usable
+    recheck(now)
     mine = cfg.get("rule") in MY_FIELDS
     min_score = 50 if mine else int(cfg.get("min_score", 80))
     per_day = int(cfg.get("lookups_per_day", 1)) if enabled() else 0
@@ -126,6 +172,8 @@ def find(cfg: dict, now: dt.datetime) -> list:
     found, recheck_before = [], db.iso(now - dt.timedelta(days=RECHECK_DAYS))
     # companies we already have an address for: fill it into their new postings (costs nothing)
     for key, c in known.items():
+        if c.get("email") and not usable(c["email"]):
+            c["email"] = None  # it bounced: see if the website shows another one
         if c.get("email") and key in groups:
             _fill(groups[key]["ids"], c["email"])
         if c.get("phone") and key in groups:

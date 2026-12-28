@@ -11,7 +11,8 @@ are written at any hour and go out while the recruiter is at work (9 AM to 6 PM 
 
 Safety rails: only postings that list a real recruiter email (from the posting, or found by contacts.py), never jobs from
 another profession or limited to women or nationals, one email per company per 30 days, no address that bounced or asked
-not to be written to, one limit over everything the mailbox sends (outbound.py), and every send is logged in the outbox.
+not to be written to, few to addresses that often turn out dead (UNPROVEN_SHARE), one limit over everything the mailbox
+sends (outbound.py), and every send is logged in the outbox.
 
 Candidates are this scan's new jobs plus earlier strong matches still waiting for review (status new or saved,
 found in the last `max_age_days`, nothing in the outbox yet), so switching auto-apply on also covers jobs already
@@ -32,7 +33,7 @@ from email.utils import formataddr, make_msgid
 
 from . import ai, availability, bounces, db, fields, notify, outbound, process, usage
 from . import cv as cvs, cv_versions
-from .company_site import GENERAL
+from .company_site import GENERAL, unproven
 
 log = logging.getLogger("radar")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
@@ -51,6 +52,7 @@ FOLLOW_UPS_A_DAY = 100  # a quarter of what the mailbox sends: new applications 
 DRAFTS_PER_SCAN = 20  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
 WRITERS = 3  # applications written at a time
 OPEN_SHARE = 0.2  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
+UNPROVEN_SHARE = 0.1  # and this part to careers@ and free mailboxes that only a company's website shows (company_site.unproven): many bounce
 MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
 
 
@@ -248,10 +250,11 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
     cap = int(cfg.get("daily_cap", 5))
     day_start = (now + dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0) - dt.timedelta(hours=4)
     try:
-        today = db.rows("outbox?select=job_id,jobs(title,description,flags,ai_score,nationality_restricted)&mode=neq.manual"
+        today = db.rows("outbox?select=job_id,to_email,jobs(title,description,flags,ai_score,nationality_restricted)&mode=neq.manual"
                         f"&created_at=gte.{db.iso(day_start)}")
         recent = db.all_rows(f"outbox?select=job_id,to_email,sent_at,error,jobs(company)&state=neq.skipped"
                              f"&created_at=gte.{db.iso(now - dt.timedelta(days=COMPANY_GAP_DAYS))}&order=job_id")
+        from_sites = {(r.get("email") or "").lower() for r in db.all_rows("contacts?select=email&source=eq.website&email=not.is.null&order=company_key")}
     except RuntimeError as ex:
         log.warning("Outbox unavailable: %s", ex)
         return []
@@ -274,6 +277,11 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
     kind = {uid: fields.verdict(j)[0] for uid, j in candidates.items()}
     open_room = max(1, round(cap * OPEN_SHARE)) - sum(fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0] == "open" for r in today)
 
+    def doubtful(address, posting):  # the posting's own text doesn't have it either
+        return address in from_sites and unproven(address) and address not in (posting or "").lower()
+    doubtful_room, held = max(1, round(cap * UNPROVEN_SHARE)), 0
+    doubtful_room -= sum(doubtful((r.get("to_email") or "").lower(), (r.get("jobs") or {}).get("description")) for r in today)
+
     def rank(j):  # yours first, best first; info@ and the like answer least (0 of the first 16), so they count for less
         return kind[j.uid] == "own", fields.priority(j) - (15 if GENERAL.search(recruiter_email(j.emails) or "") else 0)
     for j in sorted(candidates.values(), key=rank, reverse=True):
@@ -286,6 +294,9 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
             continue
         if mine and kind[j.uid] == "open" and open_room <= 0:
             continue
+        if doubtful(to, j.description) and doubtful_room <= 0:
+            held += 1  # not dropped: it keeps its place for tomorrow
+            continue
         if not outbound.takes_mail(to):
             log.info("No mail server for %s: %s left out", to, j.title)
             try:
@@ -297,9 +308,12 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
         mailed.add(to)
         picks.append((j, to))
         open_room -= kind[j.uid] == "open"
+        doubtful_room -= doubtful(to, j.description)
         if len(picks) >= min(room, DRAFTS_PER_SCAN):
             break
 
+    if held:
+        log.info("Auto-apply: %d wait for another day, their address is only on a website and may not work", held)
     auto, msgs = mode == "full_auto", []
     for (j, to), made in _drafts(picks, profile, full_cfg or {"apply": cfg}):
         if made is None:
