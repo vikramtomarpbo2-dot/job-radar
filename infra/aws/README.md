@@ -73,6 +73,9 @@ the first refusal skips it for the rest of the scan, and Groq and Gemini do the 
 
 What each service gives a day, read on their own pages on 28 December 2026 (Google shows its numbers only in AI Studio, so those come from
 two sites that copied them there). They change often: `radar/ai.py` finds out by itself when one is used up and asks the next.
+Together they score about 12,000 new jobs a day (an estimate: on 28 December the two Flash-Lites and Groq did 8,437, before Gemma and before
+two batches went into one question). Your own fields go first, and what is left over waits for the next scan. Gemma is slow when many people
+use it: in the evening of 28 December it scored 40 of 118 jobs in five minutes on its own.
 
 | Service | Free | What it does with what it reads | Turn it on |
 |---|---|---|---|

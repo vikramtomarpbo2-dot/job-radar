@@ -149,7 +149,7 @@ class Google(Base):
         question = "x" * 22_000  # 5,000 tokens: three a minute
         with mock.patch.object(ai.time, "monotonic", return_value=1000.0):
             waits = [ai._turn("gemma", question) for _ in range(3)]
-        self.assertEqual([None if w is None else round(w) for w in waits], [0, 20, None])
+        self.assertEqual([None if w is None else round(w) for w in waits], [0, 23, None])
 
     def test_a_model_that_hangs_twice_rests(self):
         with mock.patch.object(ai.requests, "post", side_effect=ai.requests.ReadTimeout):
