@@ -59,8 +59,8 @@ export function ScanTrigger() {
     <Panel id="hourly" className="p-5 md:p-6">
       <PanelTitle aside={<Clock size={18} className="text-lagoon" />}>Hourly scans</PanelTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">
-        AWS starts a scan at :05 past every hour (the big one at 8:05 AM Oman time). Each runs for a few minutes on its own
-        server, then stops, so you only pay for those minutes.
+        AWS starts a scan at :05 past every hour (the big one at 8:05 AM Oman time). Five scans at night rest, and the next one
+        runs their searches too. Each runs for a few minutes on its own server, then stops, so you only pay for those minutes.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Chip tone={status.tone}>{status.text}</Chip>

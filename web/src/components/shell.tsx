@@ -46,11 +46,19 @@ export type LastScan = { at: string; errors: number } | null;
 
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
-/** "Synced 2m ago"; re-renders every minute so it never goes stale. */
+/** Scans rest for up to three hours at night (radar/pace.py); a longer silence means that something is wrong. */
+const QUIET_HOURS = 5;
+
+/** "Synced 2m ago", and whether scans have stopped; re-renders every minute so it never goes stale. */
 function useSynced(scan: LastScan) {
-  const [, tick] = useState(0);
-  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(id); }, []);
-  return scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan";
+  const [now, tick] = useState<number | null>(null);
+  useEffect(() => {
+    const look = () => tick(Date.now());
+    const first = setTimeout(look, 0), id = setInterval(look, 60000);
+    return () => { clearTimeout(first); clearInterval(id); };
+  }, []);
+  return { synced: scan ? `Synced ${timeAgo(scan.at)}` : "Waiting for first scan",
+    quiet: Boolean(scan && now && now - new Date(scan.at).getTime() > QUIET_HOURS * 3600_000) };
 }
 
 export function Logo({ className }: { className?: string }) {
@@ -84,7 +92,7 @@ export function Shell({ children, newCount, lastScan, bell, initial, name }: {
   children: React.ReactNode; newCount: number; lastScan: LastScan; bell: BellData; initial?: string; name?: string;
 }) {
   const path = usePathname();
-  const synced = useSynced(lastScan);
+  const { synced, quiet } = useSynced(lastScan);
   const [more, setMore] = useState(false);
   const badge = newCount > 99 ? "99+" : String(newCount);
 
@@ -123,8 +131,8 @@ export function Shell({ children, newCount, lastScan, bell, initial, name }: {
           </nav>
           <div className="space-y-2 pt-3">
             <Link href="/usage" className="ring-grad block rounded-[16px] bg-[linear-gradient(150deg,rgba(139,92,246,0.16),rgba(34,211,238,0.05))] p-3.5 transition-transform hover:-translate-y-0.5">
-              <p className="flex items-center gap-2 text-[13px] font-semibold"><span className={cn("live-dot", lastScan?.errors ? "live-dot-warn" : "")} /> Radar is live</p>
-              <p className="mt-1 text-xs text-muted" suppressHydrationWarning>{synced} · hourly scans</p>
+              <p className="flex items-center gap-2 text-[13px] font-semibold"><span className={cn("live-dot", quiet || lastScan?.errors ? "live-dot-warn" : "")} /> {quiet ? "Scans have stopped" : "Radar is live"}</p>
+              <p className="mt-1 text-xs text-muted" suppressHydrationWarning>{synced}{quiet ? " · see Usage" : " · hourly scans"}</p>
             </Link>
             <div className="flex items-center gap-2.5 rounded-[14px] px-2 py-2">
               <Avatar initial={initial} />
