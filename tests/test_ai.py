@@ -121,7 +121,7 @@ class Google(Base):
     def test_each_kind_has_its_own_models(self):
         self.assertEqual(ai._pool("score"), self.MODELS[1:3])
         self.assertEqual(ai._pool("write"), self.MODELS[:1])
-        self.assertEqual(ai._gemma_pool(), self.MODELS[3:5])  # the quick one first
+        self.assertEqual(ai._gemma_pool(), self.MODELS[3:4])  # the quick one
         with mock.patch.object(ai, "_ALL", self.MODELS[:3]):  # a key without Gemma: everything Gemini has
             self.assertEqual(ai._pool("score"), self.MODELS[1:3] + self.MODELS[:1])
 
@@ -134,11 +134,16 @@ class Google(Base):
         def full(quota):
             return reply(429, {"error": {"details": [{"violations": [{"quotaId": quota}]}, {"retryDelay": "31s"}]}})
         minute, day = full("GenerateContentInputTokensPerModelPerMinute-FreeTier"), full("GenerateRequestsPerDayPerProjectPerModel-FreeTier")
-        with self.post({self.MODELS[3]: minute, self.MODELS[4]: google("ok")}):
+        with self.post({self.MODELS[3]: minute}):
+            for _ in range(2):  # the second time nobody is asked: it has 31 seconds to wait
+                with self.assertRaises(ai.Busy):
+                    ai._gemma("x", 60, "score")
+        self.assertEqual(self.asked, self.MODELS[3:4])
+        ai._free_at.clear()
+        with self.post({self.MODELS[3]: day, self.MODELS[4]: google("ok")}):
+            with self.assertRaises(ai.TryNext):
+                ai._gemma("x", 60, "score")
             self.assertEqual(ai._gemma("x", 60, "score"), "ok")
-        with self.post({self.MODELS[4]: day}), self.assertRaises(ai.Busy):  # the first one still has some seconds to wait
-            ai._gemma("x", 60, "score")
-        self.assertEqual(ai.EXHAUSTED, {self.MODELS[4]})
 
     def test_gemma_gets_no_more_tokens_than_its_minute_takes(self):
         question = "x" * 22_000  # 5,000 tokens: three a minute
@@ -159,8 +164,10 @@ class Google(Base):
         with self.post({self.MODELS[1]: reply(503), self.MODELS[2]: google("ok")}):
             self.assertEqual(ai._gemini("x", 60, "score"), "ok")
         self.assertEqual(self.asked, [self.MODELS[1]] * 3 + [self.MODELS[2]])
-        with self.post({self.MODELS[3]: reply(503), self.MODELS[4]: reply(503)}), self.assertRaises(ai.Busy):
+        self.asked.clear()
+        with self.post({self.MODELS[3]: reply(503)}), self.assertRaises(ai.Busy):
             ai._gemma("x", 60, "score")
+        self.assertEqual(self.asked, self.MODELS[3:4] * 6)
 
 
 class Hosts(Base):

@@ -35,7 +35,8 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 API = BASE + "/models/{model}:generateContent"
 _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|computer")
 _GEMMA = re.compile(r"^gemma-\d+-\d\db")  # the big ones, 26B and 31B
-BATCH = 10  # jobs per scoring call: 20 made answers so long that they were cut off and lost
+BATCH = 10   # jobs per scoring call
+DOUBLE = 2   # batches in one call to Gemini, whose answers a day are few. The others would need too long for so many, or don't take them
 # Where each scoring call at a time starts asking, the first ones for a few jobs. Two on Flash-Lite take about two thirds of the jobs and
 # three on Gemma, which needs half a minute for an answer, the rest: so Flash-Lite's daily quota lasts for 12,000 jobs instead of 8,500.
 LANES = ("gemini", "gemma", "gemini", "gemma", "gemma")
@@ -76,8 +77,8 @@ def _on(name: str) -> bool:
     return bedrock_enabled() if name == "bedrock" else gemini_enabled()
 
 
-def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", first: str = "") -> str:
-    """The answer as JSON text, from the first service that gives one (first: the one to begin with, after AWS).
+def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", first: str = "", only: bool = False) -> str:
+    """The answer as JSON text, from the first service that gives one (first: the one to begin with, after AWS; only: ask no other).
     RuntimeError when none does in time."""
     if getattr(ONLY, "ask", None):
         return ONLY.ask(prompt, deadline_s, kind)
@@ -86,7 +87,7 @@ def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", first: 
     order = sorted(ORDER.get(kind, ORDER["score"]), key=lambda n: (n != "bedrock", n != first))
     while True:
         why, busy = [], False
-        names = [n for n in order if _on(n)]
+        names = [n for n in order if _on(n) and (not only or n in ("bedrock", first))]
         for i, name in enumerate(names):
             left = deadline_s - (time.monotonic() - t0)
             if left < 8:
@@ -107,7 +108,7 @@ def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", first: 
                     log.info("AI for %s: %s (%s)", kind, name, LAST.get("model") or "?")
                 return text
             why.append(f"{name}: empty answer ({LAST.get('finish') or '?'})")
-        if not busy or deadline_s - (time.monotonic() - t0) < 40:
+        if not busy or only or deadline_s - (time.monotonic() - t0) < 40:
             raise (Busy if busy else RuntimeError)("AI failed: " + ("; ".join(why) or "no AI service is set up"))
         time.sleep(20)  # all that is missing is the next minute
 
@@ -190,10 +191,10 @@ def _pool(kind: str = "score") -> list:
 
 
 def _gemma_pool() -> list:
-    """The two big Gemma models, the quick one first (26B is a mixture of experts: half a minute for ten scores, where 31B often had
-    no answer in two). Each has its own limits, so the other one steps in when one is busy."""
+    """The big Gemma model to ask: 26B, a mixture of experts that scores ten jobs in half a minute. 31B only steps in when that one's day
+    is used up: on 28 December 2026 it had no answer in two minutes for any of a dozen questions."""
     found = sorted((n for n in _models() if _GEMMA.search(n)), key=lambda n: (-int(n.split("-")[1]), int(n.split("-")[2][:2])))[:2]
-    return [m for m in found or GEMMA_USUAL if m not in EXHAUSTED]
+    return [m for m in found or GEMMA_USUAL if m not in EXHAUSTED][:1]
 
 
 def _models() -> list:
@@ -245,19 +246,25 @@ def _turn(model: str, prompt: str) -> float | None:
         start = max(now, _free_at.get(model, 0))
         if start - now > 25:
             return None
-        _free_at[model] = start + 60 * len(prompt) / 4.4 / GEMMA_MINUTE
+        _free_at[model] = start + _share(prompt)
         return start - now
+
+
+def _share(prompt: str) -> float:
+    """The seconds of a Gemma model's minute that a question takes."""
+    return 60 * len(prompt) / 4.4 / GEMMA_MINUTE
 
 
 def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) -> str:
     last, busy, t0 = "", False, time.monotonic()
+    tries = 6 if name == "gemma" else 3  # Gemma is often overloaded, but says so within a second
     for model in models:
         if name != "gemma" and time.monotonic() < _free_at.get(model, 0):
             last, busy = last or f"{model} is resting", True
             continue
         options = [_think_choice[model]] if model in _think_choice else list(_THINKING)
         attempt = 0
-        while options and attempt < 3:
+        while options and attempt < tries:
             left = deadline_s - (time.monotonic() - t0)
             if left < 5:
                 raise TryNext(f"too slow right now ({last or 'no answer'})")
@@ -313,7 +320,7 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
                     EXHAUSTED.add(model)
                     log.info("Google %s: free daily quota used up, switching model", model)
                     break
-                if name == "gemma":  # this minute's tokens are used up: the other model has its own
+                if name == "gemma":  # this minute's tokens are used up
                     _free_at[model], busy = time.monotonic() + min(wait, 60), True
                     break
                 attempt += 1
@@ -321,8 +328,12 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
                 continue
             if r.status_code in (500, 503):
                 attempt += 1  # "high demand": a moment later it often answers
-                busy = busy or attempt == 3
-                time.sleep(min(8 * attempt, max(0.0, left - 5)) if attempt < 3 else 0)
+                busy = busy or attempt == tries
+                if name == "gemma":
+                    with _gate:
+                        _free_at[model] -= _share(prompt)  # it read nothing
+                if attempt < tries:
+                    time.sleep(min(6 if name == "gemma" else 8 * attempt, max(0.0, left - 5)))
                 continue
             if r.status_code in (401, 403) or (r.status_code == 400 and "api key" in r.text.lower()):
                 DOWN.update(("gemini", "gemma"))
@@ -584,11 +595,11 @@ def _named(x: dict) -> dict:
     return dict(x, score=x[key]) if key else x
 
 
-def _score_batch(batch, ptext: str, first: str = "") -> list:
+def _score_batch(batch, ptext: str, first: str = "", only: bool = False) -> list:
     listing = "\n\n".join(
         f"[{i}] {j.title} | {j.company} | {j.location}\n{(j.description or '(no description; judge from title)')[:900]}"
         for i, j in enumerate(batch))
-    raw = _generate(PROMPT.format(profile=ptext, jobs=listing), first=first)
+    raw = _generate(PROMPT.format(profile=ptext, jobs=listing), first=first, only=only)
     data = [x for x in (_named(x) for x in parse_json_array(raw) if isinstance(x, dict)) if "score" in x]
     if not data and raw:
         log.info("Unreadable AI answer (%s): %s", LAST.get("finish") or "?", raw[:160].replace("\n", " "))
@@ -625,20 +636,35 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
 
     answers, turn, tries, lock = [None] * len(batches), deque(range(len(batches))), Counter(), threading.Lock()
 
+    def together(ks, first) -> bool:
+        """Several batches in one question. False when that gave no answer: then they are asked one by one."""
+        try:
+            data = _score_batch([j for k in ks for j in batches[k]], ptext, first, only=True)
+        except RuntimeError:
+            return False
+        for x in data:
+            if str(x.get("i", "")).isdigit() and int(x["i"]) < BATCH * len(ks):
+                n, i = divmod(int(x["i"]), BATCH)
+                answers[ks[n]] = (answers[ks[n]] or []) + [dict(x, i=i)]
+        return bool(data)
+
     def lane(first):
         while not stop.is_set() and (budget_s is None or time.monotonic() - start <= budget_s):
             with lock:
-                k = turn.popleft() if turn else None
-            if k is None:
+                mine = [turn.popleft() for _ in range(min(len(turn), DOUBLE if first == "gemini" else 1))]
+            if not mine:
                 return
-            answer = one(batches[k], first)
-            if answer == "later":
+            if len(mine) > 1 and together(mine, first):
+                mine = []
+            for k in mine:
+                answer = one(batches[k], first)
+                if answer != "later":
+                    answers[k] = answer
+                    continue
                 with lock:
                     tries[k] += 1
                     if tries[k] < 3:
                         turn.append(k)
-                continue
-            answers[k] = answer
             if turn:
                 time.sleep(4)  # stay inside free-tier rate limits
 

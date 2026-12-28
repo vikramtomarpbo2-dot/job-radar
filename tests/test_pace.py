@@ -50,7 +50,7 @@ class SideBySide(unittest.TestCase):
         jobs = [job(f"Job {i}", score=None) for i in range(47)]
         lock, now, most = threading.Lock(), [0], [0]
 
-        def answer(batch, *_):
+        def answer(batch, *_, **__):
             with lock:
                 now[0] += 1
                 most[0] = max(most[0], now[0])
@@ -66,16 +66,29 @@ class SideBySide(unittest.TestCase):
     def test_a_batch_gets_another_turn_when_everybody_is_busy(self):
         jobs, said = [job(f"Job {i}", score=None) for i in range(20)], []
 
-        def answer(batch, *_):
+        def answer(batch, *_, **__):
             said.append(batch[0].title)
-            if len(said) <= 2:
+            if len(said) <= 3:
                 raise ai.Busy("this minute is full")
             return [{"i": i, "score": 60} for i in range(len(batch))]
         with mock.patch.object(ai, "_score_batch", side_effect=answer), mock.patch.object(ai.time, "sleep"):
             self.assertEqual(ai.score(jobs, PROFILE), 20)
         with mock.patch.object(ai, "_score_batch", side_effect=ai.Busy("full")) as ask, mock.patch.object(ai.time, "sleep"):
             self.assertEqual(ai.score(jobs, PROFILE), 0)
-        self.assertEqual(ask.call_count, 6)  # three turns each, and no more
+        self.assertLessEqual(ask.call_count, 1 + 3 * 2 + 2)  # three turns each, and once more for both together
+
+    def test_gemini_is_asked_about_twice_as_many_at_once(self):
+        jobs, asked = [job(f"Job {i}", score=None) for i in range(40)], []
+
+        def answer(batch, _, first, only=False):
+            asked.append((first, len(batch), only))
+            if len(batch) > ai.BATCH and batch[0].title == "Job 0":
+                raise RuntimeError("no answer to so many")
+            return [{"i": i, "score": int(j.title.split()[1])} for i, j in enumerate(batch)]
+        with mock.patch.object(ai, "_score_batch", side_effect=answer), mock.patch.object(ai.time, "sleep"), mock.patch.object(ai, "LANES", ("gemini",)):
+            self.assertEqual(ai.score(jobs, PROFILE), 40)
+        self.assertEqual([j.ai_score for j in jobs], list(range(40)))
+        self.assertEqual(asked, [("gemini", 20, True), ("gemini", 10, False), ("gemini", 10, False), ("gemini", 20, True)])
 
     def test_stops_when_no_ai_answers(self):
         jobs = [job(f"Job {i}", score=None) for i in range(200)]
