@@ -52,8 +52,6 @@ const DEFS: Def[] = [
     note: "Google's open models on the same key: up to 14,400 answers a day on each of two. Shares every scan with Gemini." },
   { key: "groq", name: "AI writing", via: "gpt-oss-120b · Groq free tier", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
     note: "Writes CVs, emails and replies, and backs up Gemini. About 100 answers a day for each model." },
-  { key: "ovh", name: "Backup AI in Europe", via: "OVHcloud · free, no account", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
-    note: "Two answers a minute on each model. Keeps nothing it reads." },
   { key: "cloudflare", name: "Backup AI", via: "Cloudflare Workers AI · free tier", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
     note: "About 85 batches of scores a day. Doesn't train on what it reads." },
   { key: "openrouter", name: "Backup AI", via: "OpenRouter · free models", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
@@ -74,7 +72,7 @@ const DEFS: Def[] = [
 
 const omanDay = (offset = 0) => new Date(Date.now() + 4 * 3600e3 - offset * 86400e3).toISOString().slice(0, 10);
 /** Not a source of jobs, or not a call to anyone. */
-const NOT_JOBS = ["bedrock", "gemini", "gemma", "groq", "ovh", "cloudflare", "openrouter", "company_site", "serper", "hunter", "gmail_send", "github_actions", "scan_time", "database", "database_hours", "gmail_alerts", "whatsapp", "wati"];
+const NOT_JOBS = ["bedrock", "gemini", "gemma", "groq", "cloudflare", "openrouter", "company_site", "serper", "hunter", "gmail_send", "github_actions", "scan_time", "database", "database_hours", "gmail_alerts", "whatsapp", "wati"];
 const fmt = (n: number, d = 0) => n.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d });
 
 export default async function UsagePage() {

@@ -374,7 +374,7 @@ def main():
     if new and ai.enabled() and args.mode != "dry-run":
         kinds = {j.uid: fields.verdict(j)[0] for j in new}  # your fields first, so the free AI quota goes to them
         new.sort(key=lambda j: (kinds[j.uid] == "own", fields.focus(j.title), kinds[j.uid] == "open", j.score), reverse=True)
-        scored = ai.score(new, profile, limit=1200 if scale else 160, budget_s=600 if scale else 360)
+        scored = ai.score(new, profile, limit=500 if scale else 160, budget_s=600 if scale else 360)
         if scored:  # the AI sometimes finds a job for you behind an odd title; one it had no time for is only kept when it is your field
             new = [j for j in new if j.ai_score is not None or kinds[j.uid]]
     found, new = new, [j for j in new if not j.weak]  # weak ones are saved out of sight, so they aren't read again

@@ -7,13 +7,12 @@ tried in order until one answers (what each one gives a day, as read on 28 Decem
   gemini      Google's free tier (GEMINI_API_KEY): 500 answers on each Flash-Lite, 20 on each full Flash model.
   gemma       Google's open models with the same key: 14,400 answers on each of two models, 16,000 tokens a minute each.
   groq        gpt-oss-120b, gpt-oss-20b and Qwen (GROQ_API_KEY): 100 answers and 200,000 tokens on each.
-  ovh         gpt-oss-120b and Gemma 4 at OVHcloud in Europe: no key and no account, 2 answers a minute on each. It keeps nothing.
   cloudflare  Gemma 4 and gpt-oss-120b (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN): 10,000 "neurons", about 85 batches of
               scores. It doesn't train on what it reads.
   openrouter  open models marked ":free" (OPENROUTER_API_KEY): 50 answers. Only hosts that don't keep or train on what they read.
 
 A service without its key is skipped. Scoring takes many answers, so Gemini and Gemma share it and Groq comes last; writing takes few
-that matter, so it starts at Groq and Gemini's full Flash. AI_OFF="ovh,openrouter" leaves services out.
+that matter, so it starts at Groq and Gemini's full Flash. AI_OFF="gemma,openrouter" leaves services out.
 Your email address, phone number and links are taken out of the CV before any of them reads it.
 """
 import json
@@ -42,9 +41,9 @@ BATCH = 10  # jobs per scoring call: 20 made answers so long that they were cut 
 LANES = ("gemini", "gemini", "gemini", "gemma", "gemma", "gemma")
 FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash"]
 GEMMA_USUAL = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
-ORDER = {"score": ("bedrock", "gemini", "gemma", "cloudflare", "openrouter", "ovh", "groq"),
-         "write": ("bedrock", "groq", "gemini", "gemma", "cloudflare", "ovh", "openrouter")}
-PATIENCE = {"gemma": 75, "ovh": 60}  # seconds the slower ones get at least; the others 25
+ORDER = {"score": ("bedrock", "gemini", "gemma", "cloudflare", "openrouter", "groq"),
+         "write": ("bedrock", "groq", "gemini", "gemma", "cloudflare", "openrouter")}
+PATIENCE = {"gemma": 75}  # seconds a slower one gets at least; the others 25
 _ALL: list | None = None      # Google models this key can call (listed once per run)
 _free_at: dict = {}           # model -> when it may be asked again
 EXHAUSTED: set = set()        # models whose free daily quota is used up (this run)
@@ -63,14 +62,12 @@ class Busy(TryNext):
 
 
 def enabled() -> bool:
-    return any(_on(name) for name in ORDER["score"] if name != "ovh")
+    return any(_on(name) for name in ORDER["score"])
 
 
 def _on(name: str) -> bool:
     if name in DOWN or name in re.split(r"[,\s]+", os.getenv("AI_OFF", "").lower()):
         return False
-    if name == "ovh":  # needs no key: a backup for the others, never the only one
-        return gemini_enabled() or bool(os.getenv("GROQ_API_KEY"))
     if name in HOSTS:
         return all(os.getenv(k) for k in HOSTS[name].keys)
     return bedrock_enabled() if name == "bedrock" else gemini_enabled()
@@ -323,7 +320,6 @@ class Host(NamedTuple):
     score: tuple = ()          # models, best first; () asks the host what it has
     write: tuple = ()
     tokens: int = 6000         # longest answer
-    pause: float = 0           # seconds between two calls to one model
     shared: bool = False       # one daily quota for all its models
     extra: dict = {}
 
@@ -331,23 +327,18 @@ class Host(NamedTuple):
 HOSTS = {
     # the free plan allows 8,000 tokens a minute, question and answer together
     "groq": Host("https://api.groq.com/openai/v1", ("GROQ_API_KEY",), tokens=3800),
-    "ovh": Host("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", (), ("gpt-oss-120b", "Mistral-Small-3.2-24B-Instruct-2506"),
-                ("gpt-oss-120b", "Mistral-Small-3.2-24B-Instruct-2506"), pause=31),
     "cloudflare": Host("https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"),
                        ("@cf/google/gemma-4-26b-a4b-it",), ("@cf/openai/gpt-oss-120b",), shared=True),
     "openrouter": Host("https://openrouter.ai/api/v1", ("OPENROUTER_API_KEY",), ("google/gemma-4-31b-it:free", "openai/gpt-oss-120b:free"),
-                       ("openai/gpt-oss-120b:free", "google/gemma-4-31b-it:free"), pause=3, shared=True,
-                       extra={"provider": {"data_collection": "deny"}}),
+                       ("openai/gpt-oss-120b:free", "google/gemma-4-31b-it:free"), shared=True, extra={"provider": {"data_collection": "deny"}}),
 }
 _GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed|orpheus|allam", re.I)
 _groq_model: dict = {}
 _no_json: set = set()          # models that don't take response_format
-_gate = threading.Lock()
 
 
 def _headers(name: str) -> dict:
-    keys = HOSTS[name].keys
-    return {"Authorization": f"Bearer {os.getenv(keys[0], '')}"} if keys else {}
+    return {"Authorization": f"Bearer {os.getenv(HOSTS[name].keys[0], '')}"}
 
 
 def _groq_models() -> list:
@@ -372,15 +363,6 @@ def _groq(prompt: str, deadline_s: float, kind: str) -> str:
     return _host("groq", prompt, deadline_s, kind)
 
 
-def _may_ask(model: str, pause: float) -> bool:
-    """Whether the host's own limit a minute allows another call to this model now; if so, the call is counted."""
-    with _gate:
-        if time.monotonic() < _free_at.get(model, 0):
-            return False
-        _free_at[model] = time.monotonic() + pause
-        return True
-
-
 def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | None = None) -> str:
     host, t0, last, busy = HOSTS[name], time.monotonic(), "", False
     text = prompt + "\n\nAnswer with JSON only. If the answer is a list, return it as {\"items\": [...]}."
@@ -390,9 +372,6 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | N
             left = deadline_s - (time.monotonic() - t0)
             if left < 5:
                 raise TryNext(f"too slow right now ({last or 'no answer'})")
-            if host.pause and not _may_ask(model, host.pause):
-                last, busy = f"{model}: this minute's answers are used up", True
-                break
             body = {"model": model, "messages": [{"role": "user", "content": text}], "temperature": 0.2, "max_tokens": host.tokens, **host.extra}
             if model not in _no_json:
                 body["response_format"] = {"type": "json_object"}
@@ -419,7 +398,6 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | N
                 raise TryNext(last)
             if r.status_code == 400 and model not in _no_json and re.search(r"response_format|json", r.text, re.I):
                 _no_json.add(model)
-                _free_at.pop(model, None)
                 continue
             if r.status_code == 429:
                 try:
@@ -432,7 +410,7 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | N
                     if host.shared:
                         DOWN.add(name)
                         raise TryNext("free daily quota used up")
-                elif 0 < wait <= 45 and wait < left - 10 and attempt == 0 and not host.pause:
+                elif 0 < wait <= 45 and wait < left - 10 and attempt == 0:
                     time.sleep(wait + 0.5)
                     continue
                 else:
@@ -627,8 +605,9 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
                 time.sleep(4)  # stay inside free-tier rate limits
 
     done = left = 0
-    with ThreadPoolExecutor(len(LANES)) as pool:
-        list(pool.map(lane, LANES))
+    lanes = LANES[:max(1, len(batches))]  # a few jobs go to the quick ones
+    with ThreadPoolExecutor(len(lanes)) as pool:
+        list(pool.map(lane, lanes))
     for batch, data in zip(batches, answers):
         if data is None:
             left += len(batch)

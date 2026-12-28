@@ -11,7 +11,8 @@ from . import ai, cv, db
 from .models import Job
 
 log = logging.getLogger("radar")
-BATCHES = 3
+BATCHES = 3      # questions for each model
+TOGETHER = 120   # postings scored the way a scan does it, by all of them side by side
 CANDIDATE = {
     "full_name": "Asha Example", "headline": "Business Consultant | Mechanical Engineer", "location": "Bhopal, India", "experience_years": 2.5,
     "summary": "Mechanical engineer working as a business consultant for manufacturing plants.",
@@ -35,7 +36,7 @@ Lean Six Sigma Green Belt""",
 def _jobs(now) -> list:
     rows = db.rows(f"jobs?select=id,title,company,location,description&ai_score=not.is.null&found_at=gte.{db.iso(now - dt.timedelta(days=2))}"
                    f"&order=found_at.desc&limit=200")
-    rows = [r for r in rows if len(r.get("description") or "") > 300][:BATCHES * ai.BATCH]
+    rows = [r for r in rows if len(r.get("description") or "") > 300][:TOGETHER]
     return [Job(title=r["title"], company=r.get("company") or "", location=r.get("location") or "", description=r["description"]) for r in rows]
 
 
@@ -92,7 +93,8 @@ def _try(name: str, model: str, batches: list, profile: str) -> dict:
 
 
 def run(now):
-    jobs = _jobs(now)
+    every = _jobs(now)
+    jobs = every[:BATCHES * ai.BATCH]
     if not jobs:
         log.info("AI-CHECK: no scored postings of the last two days to ask about")
         return
@@ -110,6 +112,9 @@ def run(now):
         log.info("AI-CHECK   scores %s", " ".join(str(g["scores"].get(k, "-")) for k in range(len(jobs))))
         if g["mail"]:
             log.info("AI-CHECK   application %s", g["mail"])
+    t0 = time.monotonic()
+    done = ai.score(every, CANDIDATE, limit=TOGETHER, budget_s=240)
+    log.info("AI-CHECK all together: %d of %d postings scored in %.0f s", done, len(every), time.monotonic() - t0)
     since = (now - dt.timedelta(days=3)).date().isoformat()
     for r in db.rows(f"api_usage?select=day,source,calls,errors&day=gte.{since}&source=in.({','.join(ai.ORDER['score'])},gmail_send)&order=day,source"):
         log.info("AI-CHECK used on %s: %s %s calls, %s failed", r["day"], r["source"], r["calls"], r["errors"])

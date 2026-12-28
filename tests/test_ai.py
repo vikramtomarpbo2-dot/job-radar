@@ -74,14 +74,14 @@ class FailOver(Base):
         self.services()
         with self.assertRaises(RuntimeError):
             ai._generate("x")
-        self.assertEqual(self.asked, ["bedrock", "gemini", "gemma", "ovh", "groq"])
+        self.assertEqual(self.asked, ["bedrock", "gemini", "gemma", "groq"])
         self.asked.clear()
-        with mock.patch.dict("os.environ", {"CLOUDFLARE_API_TOKEN": "x", "CLOUDFLARE_ACCOUNT_ID": "x", "OPENROUTER_API_KEY": "x", "AI_OFF": "ovh, gemma"}), \
+        with mock.patch.dict("os.environ", {"CLOUDFLARE_API_TOKEN": "x", "CLOUDFLARE_ACCOUNT_ID": "x", "OPENROUTER_API_KEY": "x", "AI_OFF": "gemma, x"}), \
                 self.assertRaises(RuntimeError):
             ai._generate("x")
         self.assertEqual(self.asked, ["bedrock", "gemini", "cloudflare", "openrouter", "groq"])
-        with mock.patch.dict("os.environ", dict.fromkeys(KEYS, "")):  # the one that needs no key never gets your CV on its own
-            self.assertFalse(ai.enabled() or ai._on("ovh"))
+        with mock.patch.dict("os.environ", dict.fromkeys(KEYS, "")):
+            self.assertFalse(ai.enabled())
 
     def test_scores_wait_a_minute_rather_than_take_the_answers_meant_for_writing(self):
         self.services(gemini=ai.TryNext("quota"), gemma=[ai.Busy("minute"), "ok"], groq="no")
@@ -152,14 +152,6 @@ class Google(Base):
 
 
 class Hosts(Base):
-    def test_ovh_two_answers_a_minute_and_no_key(self):
-        with mock.patch.object(ai.requests, "post", return_value=chat("ok")) as post:
-            self.assertEqual([ai._host("ovh", "x", 60, "write") for _ in range(2)], ["ok", "ok"])
-            with self.assertRaises(ai.Busy):
-                ai._host("ovh", "x", 60, "write")
-        self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list], list(ai.HOSTS["ovh"].write))
-        self.assertEqual(post.call_args.kwargs["headers"], {})
-
     def test_cloudflare_and_its_day(self):
         with mock.patch.dict("os.environ", {"CLOUDFLARE_API_TOKEN": "key", "CLOUDFLARE_ACCOUNT_ID": "ab12/../x"}):
             with mock.patch.object(ai.requests, "post", return_value=chat("ok")) as post:
@@ -181,7 +173,7 @@ class Hosts(Base):
 
     def test_a_model_without_json_mode_and_a_bad_key(self):
         with mock.patch.object(ai.requests, "post", side_effect=[reply(400, text="response_format is not supported"), chat("ok")]) as post:
-            self.assertEqual(ai._host("ovh", "x", 60, "score"), "ok")
+            self.assertEqual(ai._host("cloudflare", "x", 60, "score"), "ok")
         self.assertNotIn("response_format", post.call_args.kwargs["json"])
         with mock.patch.object(ai, "_groq_models", lambda: ["a", "b"]), mock.patch.object(ai.requests, "post", return_value=reply(401, text="bad key")) as post, \
                 self.assertRaises(ai.TryNext):

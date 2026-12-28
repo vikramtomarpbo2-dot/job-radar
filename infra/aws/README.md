@@ -78,16 +78,16 @@ two sites that copied them there). They change often: `radar/ai.py` finds out by
 | Gemini Flash-Lite | 500 answers on each of two models | Google may use it to improve its products, and people may read it | `GEMINI_API_KEY` |
 | Gemma 4 (Google) | 14,400 answers on each of two models, 16,000 tokens a minute | the same | the same key |
 | Groq | 100 answers and 200,000 tokens on each of three models | not used for training | `GROQ_API_KEY` |
-| OVHcloud | 2 answers a minute on each model | kept nowhere, not used for training | nothing: no key, no account |
 | Cloudflare Workers AI | 10,000 neurons: about 85 batches of 10 scores | not kept, not used for training | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` |
 | OpenRouter | 50 answers | only hosts that keep nothing are asked | `OPENROUTER_API_KEY` |
 
 The email address, the phone number and the LinkedIn address are taken out of the CV before any of them reads it.
 
 To add a key: GitHub → the repo's Settings → Secrets and variables → Actions → New repository secret, then Actions → AWS setup → Run
-workflow. The next scan uses it. `AI_OFF=ovh,gemma` in the scanner's environment leaves services out.
+workflow. The next scan uses it. `AI_OFF=gemma` in the scanner's environment leaves services out.
 
-Left out: Cerebras and SambaNova want a card, Mistral no longer answers without paying, and Cohere's and NVIDIA's free keys are for trying out only.
+Left out: Cerebras and SambaNova want a card, Mistral no longer answers without paying, Cohere's and NVIDIA's free keys are for trying out only,
+and OVHcloud, which needs no key, refused every question after the first one until the next month (tried on 28 December 2026).
 
 The move from Supabase finished on 24 December 2026. `copy_data.py`, `check_db.py` and `create_owner.mjs` did it; the workflow that ran
 them is gone (it could have written old data over new).

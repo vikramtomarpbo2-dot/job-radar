@@ -34,7 +34,7 @@ Personal job search platform: an hourly scan of about 20 job sites and 690 emplo
   the next working day; asked for details, it answers from Profile → Autofill. Offers, documents and anything about money are
   never answered for you. Settings → Automatic replies turns it off or changes the hours.
 - **Recruiter emails** (`radar/contacts.py`): for good matches that list none, a few company websites are read in each scan.
-- **AI** (`radar/ai.py`): free services only. Gemini and Gemma score the jobs, Groq writes, OVHcloud, Cloudflare and OpenRouter back them up, and Amazon Bedrock goes first once AWS opens it.
+- **AI** (`radar/ai.py`): free services only. Gemini and Gemma score the jobs, Groq writes, Cloudflare and OpenRouter back them up, and Amazon Bedrock goes first once AWS opens it.
 
 Tests, with invented data only: `python -m unittest discover -s tests -t .`
 
