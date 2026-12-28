@@ -175,16 +175,23 @@ class Hosts(Base):
         with mock.patch.object(ai.requests, "post", side_effect=[reply(400, text="response_format is not supported"), chat("ok")]) as post:
             self.assertEqual(ai._host("cloudflare", "x", 60, "score"), "ok")
         self.assertNotIn("response_format", post.call_args.kwargs["json"])
-        with mock.patch.object(ai, "_groq_models", lambda: ["a", "b"]), mock.patch.object(ai.requests, "post", return_value=reply(401, text="bad key")) as post, \
+        with mock.patch.object(ai, "_groq_models", lambda kind: ["a", "b"]), mock.patch.object(ai.requests, "post", return_value=reply(401, text="bad key")) as post, \
                 self.assertRaises(ai.TryNext):
             ai._groq("x", 60, "write")
         self.assertEqual((post.call_count, ai._on("groq")), (1, False))
 
     def test_groq_one_model_after_the_other(self):
         day = reply(429, text="Rate limit reached for model `a` on requests per day (RPD): Limit 100, Used 100")
-        with mock.patch.object(ai, "_groq_models", lambda: ["a", "b"]), mock.patch.object(ai.requests, "post", side_effect=[day, chat("ok"), chat("ok")]) as post:
+        with mock.patch.object(ai, "_groq_models", lambda kind: ["a", "b"]), mock.patch.object(ai.requests, "post", side_effect=[day, chat("ok"), chat("ok")]) as post:
             self.assertEqual([ai._groq("x", 60, "write") for _ in range(2)], ["ok", "ok"])
         self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list], ["a", "b", "b"])
+
+
+    def test_groqs_smallest_model_writes_nothing(self):
+        names = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "whisper-large-v3", "allam-2-7b"]
+        with mock.patch.object(ai, "_groq_model", {}), mock.patch.object(ai.requests, "get", return_value=reply(body={"data": [{"id": n} for n in names]})):
+            self.assertEqual(ai._groq_models("score"), ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"])
+            self.assertEqual(ai._groq_models("write"), ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"])
 
 
 class Answers(unittest.TestCase):

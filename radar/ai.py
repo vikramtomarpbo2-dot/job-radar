@@ -259,7 +259,7 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
             except requests.RequestException as ex:
                 usage.hit(name, error=True)
                 last = f"{model}: network error ({type(ex).__name__})"
-                _free_at[model] = time.monotonic() + 60  # it hung: another model is more likely to answer than the same one again
+                _free_at[model] = time.monotonic() + 120  # it hung: another model is more likely to answer than the same one again
                 break
             usage.hit(name, error=r.status_code != 200)
             if r.status_code == 200:
@@ -341,8 +341,9 @@ def _headers(name: str) -> dict:
     return {"Authorization": f"Bearer {os.getenv(HOSTS[name].keys[0], '')}"}
 
 
-def _groq_models() -> list:
-    """Groq models to try, biggest useful first (GROQ_MODEL wins)."""
+def _groq_models(kind: str = "score") -> list:
+    """Groq models to try, biggest useful first (GROQ_MODEL wins). The smallest one left every second application empty: it only
+    scores, and answers you on the website."""
     if "list" not in _groq_model:
         names = []
         try:
@@ -356,7 +357,7 @@ def _groq_models() -> list:
             return (bool(re.search(r"versatile|instruct|oss|llama|qwen|kimi|deepseek", n)), int(m.group(1)) if m else 0)
         _groq_model["list"] = [m for m in dict.fromkeys([os.getenv("GROQ_MODEL") or ""] + sorted(names, key=size, reverse=True)) if m][:4] \
             or ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
-    return _groq_model["list"]
+    return [m for m in _groq_model["list"] if kind == "score" or not re.search(r"\b(?:\d|1\d|2[0-4])b\b", m)]
 
 
 def _groq(prompt: str, deadline_s: float, kind: str) -> str:
@@ -367,7 +368,7 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | N
     host, t0, last, busy = HOSTS[name], time.monotonic(), "", False
     text = prompt + "\n\nAnswer with JSON only. If the answer is a list, return it as {\"items\": [...]}."
     url = re.sub(r"\{(\w+)\}", lambda m: re.sub(r"\W", "", os.getenv(m.group(1), "")), host.url)
-    for model in [m for m in models or getattr(host, kind, ()) or _groq_models() if m not in EXHAUSTED]:
+    for model in [m for m in models or getattr(host, kind, ()) or _groq_models(kind) if m not in EXHAUSTED]:
         for attempt in range(2):
             left = deadline_s - (time.monotonic() - t0)
             if left < 5:
@@ -391,7 +392,7 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | N
                 LAST.update(model=model, finish=choice.get("finish_reason", ""), blocked="")
                 return (choice.get("message") or {}).get("content") or ""
             last = f"{model} HTTP {r.status_code}: {r.text[:140]}"
-            log.debug("%s %s (retry-after: %s)", name, last, r.headers.get("retry-after"))
+            log.debug("%s HTTP %s (retry-after: %s): %s", model, r.status_code, r.headers.get("retry-after"), r.text[:500])
             if r.status_code in (401, 402) or (r.status_code == 403 and name != "groq"):  # a wrong key, or it wants money
                 DOWN.add(name)
                 log.warning("AI service %s refused: %s", name, last)
