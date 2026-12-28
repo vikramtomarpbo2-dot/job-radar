@@ -80,7 +80,8 @@ def _try(name: str, model: str, batches: list, profile: str) -> dict:
         except (RuntimeError, ValueError, TypeError) as ex:
             got["why"] = str(ex)[:300]
         got["took"].append(round(time.monotonic() - t0))
-        if name in ai.DOWN:
+        if got["why"]:
+            log.info("AI-CHECK %s %s has no answer after %s s", name, model, "/".join(map(str, got["took"])))
             return got
     t0 = time.monotonic()
     try:
