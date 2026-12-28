@@ -70,6 +70,10 @@ class CompanySite(unittest.TestCase):
             site, contact, phone = cs.find("Fabrikam Industries Pvt Ltd")
             self.assertEqual((site, contact["email"]), ("fabrikamindustries.com", "jobs@fabrikamindustries.com"))
             self.assertEqual(cs.find("Tailspin Toys"), (None, None, None))
+            pages["https://fabrikamgases.com"] = "Fabrikam Gases sells oxygen and argon in cylinders. " * 10 + "hr@fabrikamgases.com"
+            self.assertEqual(cs.find("Fabrikam Specialty Gases"), (None, None, None))
+            self.assertEqual(cs.find("Fabrikam Specialty Gases", known="fabrikamgases.com")[1]["email"], "hr@fabrikamgases.com")
+            self.assertEqual(cs.find("Moon Pharma", known="examplepharmajobs.com"), (None, None, None))
 
     def test_a_searched_site_must_carry_the_name(self):
         self.assertTrue(cs.host_fits("Hygienic Example Institute", "heiindia.com"))

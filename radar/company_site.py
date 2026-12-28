@@ -104,11 +104,14 @@ def _host(url: str) -> str:
     return re.sub(r"^www\.", "", (urlsplit(url).hostname or "").lower())
 
 
-def is_theirs(company: str, page: str) -> bool:
-    """The home page names the company: its own words close together in the title or the text."""
+def is_theirs(company: str, page: str, known: bool = False) -> bool:
+    """The home page names the company: its own words close together in the title or the text. For the site known to be theirs, whose
+    address carries the name, one word of it is enough ("Fabrikam Gases" for Fabrikam Specialty Gases)."""
     text = re.sub(r"[^a-z0-9]+", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>|<[^>]+>", " ", page[:200_000]).lower())
     if len(text) < 200 or re.search(r"domain (?:is )?(?:for sale|may be for sale|parked)|buy this domain", text):
         return False
+    if known and any(w in text for w in _own(company)):
+        return True
     ws = words(company)
     own = [w for w in ws if w not in _COMMON] or ws
     first = ws[:2] if any(w not in _SHARED for w in ws[:2]) else ws  # "National Institute" could be anybody: the whole name then
@@ -117,10 +120,11 @@ def is_theirs(company: str, page: str) -> bool:
 
 def not_theirs(company: str, host: str) -> bool:
     """This website answers and is somebody else's: a job board, a directory, a namesake. False when it can't be read now."""
-    if DIRECTORY.search(host) or not (host in guesses(company) or host_fits(company, host)):
+    fits = host_fits(company, host)
+    if DIRECTORY.search(host) or not (fits or host in guesses(company)):
         return True
     page = _get(f"https://{host}", 6)[1] or _get(f"https://www.{host}", 6)[1]
-    return len(page) > 2000 and not is_theirs(company, page)
+    return len(page) > 2000 and not is_theirs(company, page, fits)
 
 
 def _uncloak(page: str) -> str:
@@ -197,12 +201,12 @@ def find(company: str, search=None, known: str | None = None) -> tuple[str | Non
     site = page = ""
     if _NO_NAME.search(company or ""):
         return None, None, None
-    names = guesses(company)
-    if known and (known in names or host_fits(company, known)):
+    names, fits = guesses(company), bool(known) and host_fits(company, known)
+    if known and (fits or known in names):
         names = [known, f"www.{known}"] + names
     for dom in dict.fromkeys(names):
         url, text = _get(f"https://{dom}", 6)
-        if url and not DIRECTORY.search(_host(url)) and is_theirs(company, text):
+        if url and not DIRECTORY.search(_host(url)) and is_theirs(company, text, fits and dom.endswith(known)):
             site, page = url, text
             break
     if not site and search:
