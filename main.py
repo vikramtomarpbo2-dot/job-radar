@@ -358,7 +358,6 @@ def main():
     for part in intake.read(asks, lambda name, ex: sources.ERRORS.append(f"{LABEL.get(name, name)}: {type(ex).__name__}")):
         sieve.add(part)
     new, scored = sieve.finish(), sieve.scored
-    log.info("Fetched %d → matched %d → new %d", sieve.fetched, len(sieve.by_key), len(new))
     found, new = new, [j for j in new if not j.weak]  # weak ones are saved out of sight, so they aren't read again
     new.sort(key=lambda j: j.rank, reverse=True)
 

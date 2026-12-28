@@ -104,8 +104,9 @@ class Sieve:
     def finish(self) -> list:
         """The new jobs. One the AI had no time for is only kept when its title is in your fields."""
         self._score(self.waiting + self.odd)
-        if self.scored:
-            self.new = [j for j in self.new if j.ai_score is not None or self.kinds[j.uid]]
         by = Counter(j.source if j.origin in ("jobspy", "boards") else j.origin for j in self.new)
         log.info("New by site: %s", ", ".join(f"{k} {by[k]}/{n}" for k, n in self.origins.most_common()) or "nothing read")
+        log.info("Fetched %d → matched %d → new %d", self.fetched, len(self.by_key), len(self.new))
+        if self.scored:
+            self.new = [j for j in self.new if j.ai_score is not None or self.kinds[j.uid]]
         return self.new
