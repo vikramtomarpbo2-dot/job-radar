@@ -34,7 +34,7 @@ log = logging.getLogger("radar")
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
       "Accept": "application/json, text/html;q=0.9, */*;q=0.8", "Accept-Language": "en-IN,en;q=0.9"}
 DETAILS = 80  # postings opened in one hour's share to read their text, over all boards
-AGAIN = 90  # seconds before a big board that showed nothing at all is asked a second time (Apna did so for five minutes one night)
+AGAIN = 90  # seconds before a big board that showed nothing at all is asked again, twice at most (Apna's own search came and went for half an hour one night)
 _robots: dict = {}
 _lock = threading.Lock()
 
@@ -291,7 +291,7 @@ def fetch(cfg: dict, slot: int | None = None, known=None, until: float | None = 
                     jobs.extend(found)
             found = []
         try:
-            for turn in range(2):
+            for turn in range(3):
                 for term in terms:
                     for page in range(pages):
                         if late():
@@ -307,7 +307,7 @@ def fetch(cfg: dict, slot: int | None = None, known=None, until: float | None = 
                             break
                     if not read:
                         hand_over()
-                if seen or not terms or pages < 10 or late() or turn:
+                if seen or not terms or pages < 10 or late() or turn == 2:
                     break
                 log.info("%s shows nothing at all, which is not like it: once more in a while", label)
                 time.sleep(AGAIN)
