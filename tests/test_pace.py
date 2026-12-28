@@ -59,6 +59,20 @@ class SideBySide(unittest.TestCase):
         self.assertEqual([j.ai_score for j in jobs], list(range(45)) + [None, None])
         self.assertLessEqual(most[0], len(ai.LANES))
 
+    def test_a_batch_gets_another_turn_when_everybody_is_busy(self):
+        jobs, said = [job(f"Job {i}", score=None) for i in range(20)], []
+
+        def answer(batch, *_):
+            said.append(batch[0].title)
+            if len(said) <= 2:
+                raise ai.Busy("this minute is full")
+            return [{"i": i, "score": 60} for i in range(len(batch))]
+        with mock.patch.object(ai, "_score_batch", side_effect=answer), mock.patch.object(ai.time, "sleep"):
+            self.assertEqual(ai.score(jobs, PROFILE), 20)
+        with mock.patch.object(ai, "_score_batch", side_effect=ai.Busy("full")) as ask, mock.patch.object(ai.time, "sleep"):
+            self.assertEqual(ai.score(jobs, PROFILE), 0)
+        self.assertEqual(ask.call_count, 6)  # three turns each, and no more
+
     def test_stops_when_no_ai_answers(self):
         jobs = [job(f"Job {i}", score=None) for i in range(200)]
         with mock.patch.object(ai, "_score_batch", side_effect=RuntimeError("limit")) as ask, mock.patch.object(ai, "enabled", return_value=True), \

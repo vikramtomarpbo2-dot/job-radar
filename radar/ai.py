@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import NamedTuple
@@ -46,6 +47,9 @@ ORDER = {"score": ("bedrock", "gemini", "gemma", "cloudflare", "openrouter", "gr
 PATIENCE = {"gemma": 75}  # seconds a slower one gets at least; the others 25
 _ALL: list | None = None      # Google models this key can call (listed once per run)
 _free_at: dict = {}           # model -> when it may be asked again
+_hung: dict = {}              # model -> how many times in a row it gave no answer at all
+_gate = threading.Lock()
+GEMMA_MINUTE = 15_000         # tokens to send one Gemma model in a minute; the free plan takes 16,000
 EXHAUSTED: set = set()        # models whose free daily quota is used up (this run)
 DOWN: set = set()             # services that refused us in a way that won't change this run
 WORKING: dict = {}            # which service and model answered (this run)
@@ -105,7 +109,7 @@ def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", first: 
                 return text
             why.append(f"{name}: empty answer ({LAST.get('finish') or '?'})")
         if not busy or deadline_s - (time.monotonic() - t0) < 40:
-            raise RuntimeError("AI failed: " + ("; ".join(why) or "no AI service is set up"))
+            raise (Busy if busy else RuntimeError)("AI failed: " + ("; ".join(why) or "no AI service is set up"))
         time.sleep(20)  # all that is missing is the next minute
 
 
@@ -235,10 +239,21 @@ def _gemma(prompt: str, deadline_s: float, kind: str) -> str:
     return _google("gemma", _gemma_pool(), prompt, deadline_s, kind)
 
 
+def _turn(model: str, prompt: str) -> float | None:
+    """Seconds until this question fits into what a Gemma model takes in a minute, with its place kept; None when that is too long."""
+    with _gate:
+        now = time.monotonic()
+        start = max(now, _free_at.get(model, 0))
+        if start - now > 25:
+            return None
+        _free_at[model] = start + 60 * len(prompt) / 4.4 / GEMMA_MINUTE
+        return start - now
+
+
 def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) -> str:
     last, busy, t0 = "", False, time.monotonic()
     for model in models:
-        if time.monotonic() < _free_at.get(model, 0):
+        if name != "gemma" and time.monotonic() < _free_at.get(model, 0):
             last, busy = last or f"{model} is resting", True
             continue
         options = [_think_choice[model]] if model in _think_choice else list(_THINKING)
@@ -247,6 +262,11 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
             left = deadline_s - (time.monotonic() - t0)
             if left < 5:
                 raise TryNext(f"too slow right now ({last or 'no answer'})")
+            wait = _turn(model, prompt) if name == "gemma" else 0
+            if wait is None or wait > max(0, left - 30):
+                last, busy = last or f"{model}: this minute is full", True
+                break
+            time.sleep(wait)
             think = options[0]
             # no response schema: with one, Flash-Lite's answer ran on without end about twice in every scan
             cfg = {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 7000 if kind == "score" else 9000}
@@ -259,9 +279,12 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
             except requests.RequestException as ex:
                 usage.hit(name, error=True)
                 last = f"{model}: network error ({type(ex).__name__})"
-                _free_at[model] = time.monotonic() + 120  # it hung: another model is more likely to answer than the same one again
-                break
+                _hung[model] = _hung.get(model, 0) + 1
+                if _hung[model] > 1:
+                    _free_at[model] = time.monotonic() + 120
+                break  # it hung: another model is more likely to answer than the same one again
             usage.hit(name, error=r.status_code != 200)
+            _hung.pop(model, None)
             if r.status_code == 200:
                 if model not in _think_choice:
                     _think_choice[model] = think
@@ -281,6 +304,7 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
                     break
                 return text
             last = f"{model} HTTP {r.status_code}: {r.text[:160]}"
+            log.debug("%s HTTP %s after %.0f s", model, r.status_code, time.monotonic() - sent)
             if r.status_code == 400 and think and re.search(r"think", r.text, re.I) and model not in _think_choice:
                 options.pop(0)  # this model doesn't take that setting: try the next spelling
                 continue
@@ -297,9 +321,8 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
                 time.sleep(min(max(wait, 5), 40, max(0.0, left - 5)))
                 continue
             if r.status_code in (500, 503):
-                attempt += 1
-                if attempt == 3:  # "high demand": leave it alone for a minute
-                    _free_at[model] = time.monotonic() + 60
+                attempt += 1  # "high demand": a moment later it often answers
+                busy = busy or attempt == 3
                 time.sleep(min(8 * attempt, max(0.0, left - 5)) if attempt < 3 else 0)
                 continue
             if r.status_code in (401, 403) or (r.status_code == 400 and "api key" in r.text.lower()):
@@ -591,6 +614,9 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
                                                                    if str(x.get("i", "")).lstrip("-").isdigit()]
             failed.clear()
             return data
+        except Busy as ex:  # nobody has a minute left: this batch gets another turn
+            log.info("AI scoring: %s", str(ex)[:200])
+            return "later"
         except RuntimeError as ex:
             log.error("AI scoring batch failed: %s", ex)
             failed.append(1)
@@ -598,16 +624,23 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
                 stop.set()  # no service is answering: don't burn the run's time
             return None
 
-    answers, turn, lock = [None] * len(batches), iter(range(len(batches))), threading.Lock()
+    answers, turn, tries, lock = [None] * len(batches), deque(range(len(batches))), Counter(), threading.Lock()
 
     def lane(first):
         while not stop.is_set() and (budget_s is None or time.monotonic() - start <= budget_s):
             with lock:
-                k = next(turn, None)
+                k = turn.popleft() if turn else None
             if k is None:
                 return
-            answers[k] = one(batches[k], first)
-            if k < len(batches) - len(LANES):
+            answer = one(batches[k], first)
+            if answer == "later":
+                with lock:
+                    tries[k] += 1
+                    if tries[k] < 3:
+                        turn.append(k)
+                continue
+            answers[k] = answer
+            if turn:
                 time.sleep(4)  # stay inside free-tier rate limits
 
     done = left = 0

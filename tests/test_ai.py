@@ -27,7 +27,7 @@ def chat(text):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        for x in (ai.DOWN, ai.EXHAUSTED, ai.WORKING, ai._think_choice, ai._free_at, ai._no_json):
+        for x in (ai.DOWN, ai.EXHAUSTED, ai.WORKING, ai._think_choice, ai._free_at, ai._hung, ai._no_json):
             x.clear()
         self.asked = []
         for p in (mock.patch.dict("os.environ", {**NONE, **KEYS}), mock.patch.object(usage, "hit"), mock.patch.object(ai.time, "sleep")):
@@ -139,15 +139,27 @@ class Google(Base):
         with self.post({self.MODELS[4]: day}), self.assertRaises(ai.Busy):  # the first one still has some seconds to wait
             ai._gemma("x", 60, "score")
         self.assertEqual(ai.EXHAUSTED, {self.MODELS[4]})
-        self.assertFalse(ai.time.sleep.called)
 
-    def test_a_model_that_hangs_or_is_overloaded_rests_for_a_minute(self):
-        with self.post({self.MODELS[1]: reply(503), self.MODELS[2]: google("ok")}):
-            self.assertEqual([ai._gemini("x", 60, "score") for _ in range(2)], ["ok", "ok"])
-        self.assertEqual(self.asked, [self.MODELS[1]] * 3 + [self.MODELS[2]] * 2)
-        with mock.patch.object(ai.requests, "post", side_effect=ai.requests.ReadTimeout), self.assertRaises(ai.TryNext):
-            ai._gemma("x", 60, "score")
+    def test_gemma_gets_no_more_tokens_than_its_minute_takes(self):
+        question = "x" * 22_000  # 5,000 tokens: three a minute
+        with mock.patch.object(ai.time, "monotonic", return_value=1000.0):
+            waits = [ai._turn("gemma", question) for _ in range(3)]
+        self.assertEqual([None if w is None else round(w) for w in waits], [0, 20, None])
+
+    def test_a_model_that_hangs_twice_rests(self):
+        with mock.patch.object(ai.requests, "post", side_effect=ai.requests.ReadTimeout):
+            for _ in range(2):
+                with self.assertRaises(ai.TryNext):
+                    ai._gemini("x", 60, "score")
         with self.post({}), self.assertRaises(ai.Busy):
+            ai._gemini("x", 60, "score")
+        self.assertEqual(self.asked, [])
+
+    def test_high_demand_is_worth_another_question(self):
+        with self.post({self.MODELS[1]: reply(503), self.MODELS[2]: google("ok")}):
+            self.assertEqual(ai._gemini("x", 60, "score"), "ok")
+        self.assertEqual(self.asked, [self.MODELS[1]] * 3 + [self.MODELS[2]])
+        with self.post({self.MODELS[3]: reply(503), self.MODELS[4]: reply(503)}), self.assertRaises(ai.Busy):
             ai._gemma("x", 60, "score")
 
 
