@@ -114,7 +114,7 @@ describe("who gets in", () => {
     assert.equal(error, undefined);
     const all = [config.backend?.auth, ...Object.values(config.env ?? {}).map((e) => e.backend?.auth)].filter(Boolean); // a block for one environment replaces the general one whole
     assert.ok(all.length);
-    assert.deepEqual(config.env.production.backend.auth.emailAndPassword, { enabled: false }, "the live site has no password");
+    assert.deepEqual([config.backend.auth.emailAndPassword, Object.keys(config.backend.auth.socialProviders)], [{ enabled: false }, ["google"]], "the live site: Google only");
     for (const auth of all) {
       if (auth.emailAndPassword.enabled) assert.equal(auth.emailAndPassword.disableSignUp, true);
       for (const [name, p] of Object.entries(auth.socialProviders ?? {})) {
