@@ -9,32 +9,28 @@
     "output_directory": ".amplify"
   },
   "backend": {
+    // the live site's sign-in: Google only, no password. It stands here and not under "env.production", because a deployment from
+    // GitHub used only this block (28 December 2026)
     "auth": {
       "appName": "Seekers Rest",
-      // previews of a branch: nobody can sign up, and Google doesn't know their addresses. The live site's settings are below
-      "emailAndPassword": { "enabled": true, "disableSignUp": true, "minPasswordLength": 12 }
+      "emailAndPassword": { "enabled": false },
+      "socialProviders": {
+        // a client in Google's Personal mode: only the owner's own Google account can use it. The ID is public, the secret is
+        // stored with AWS (infra/aws/README.md, "Who can sign in")
+        "google": {
+          "clientId": "219908290425-5h2nqp97u86f61rof3fkahso82h309j8.apps.googleusercontent.com",
+          "clientSecret": "${env:GOOGLE_CLIENT_SECRET}"
+        }
+      },
+      // Google opens the account that already has the same, verified address, instead of refusing it
+      "account": { "accountLinking": { "enabled": true } }
     }
   },
   "env": {
-    "preview": {},
-    "production": {
-      "backend": {
-        // the live site's sign-in; this block replaces the one above whole: Google only, no password
-        "auth": {
-          "appName": "Seekers Rest",
-          "emailAndPassword": { "enabled": false },
-          "socialProviders": {
-            // a client in Google's Personal mode: only the owner's own Google account can use it. The ID is public, the secret
-            // is stored with AWS (infra/aws/README.md, "Who can sign in")
-            "google": {
-              "clientId": "219908290425-5h2nqp97u86f61rof3fkahso82h309j8.apps.googleusercontent.com",
-              "clientSecret": "${env:GOOGLE_CLIENT_SECRET}"
-            }
-          },
-          // Google opens the account that already has the same, verified address, instead of refusing it
-          "account": { "accountLinking": { "enabled": true } }
-        }
-      }
-    }
+    "preview": {
+      // a branch's preview has no Google secret and an address that Google doesn't know: nobody signs in there
+      "backend": { "auth": { "appName": "Seekers Rest", "emailAndPassword": { "enabled": true, "disableSignUp": true, "minPasswordLength": 12 } } }
+    },
+    "production": {}
   }
 }

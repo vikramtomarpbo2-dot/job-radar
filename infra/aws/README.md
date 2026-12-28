@@ -34,11 +34,11 @@ One account: the address in the database table `allowed_users`, and only with "C
 route and the database's own rules check the address again. Google refuses other accounts by itself, because the client below is a personal
 one; if one came through all the same, it would be told that it has no access and signed out. Settings → Sign-in signs out all other devices.
 
-If Google sign-in ever stops working: set `emailAndPassword` for production back to `{ "enabled": true, "disableSignUp": true,
+If Google sign-in ever stops working: set `emailAndPassword` back to `{ "enabled": true, "disableSignUp": true,
 "minPasswordLength": 12 }` and bring back the form of commit `bb99868` (`web/src/app/login`, `web/src/app/reset-password`). The account and its
 old password are still there.
 
-Google sign-in belongs to the live site only (`env.production` in `web/amplify.jsonc`; that block replaces the general one whole):
+Its settings are `backend.auth` in `web/amplify.jsonc` (not under `env.production`: a deployment from GitHub took only the general block):
 
 1. Signed in to Google with exactly that address: https://console.cloud.google.com/auth/overview/personal (Personal mode: only the account that
    made the client can use it, no review by Google) → Web application, with the redirect address
