@@ -36,7 +36,6 @@ DEFAULT_BUDGET = {"jsearch": 6, "naukri": 12, "jobspy": 48, "adzuna": 6}  # sear
 SCALE_BUDGET = {"jobspy": 1280, "adzuna": 10}  # besides the searches across India
 LINKEDIN = 640  # LinkedIn gets no more of the searches by place than when there were this many a day: at that number it began to refuse
 WIDE = {"indeed": 1000, "naukri": 400, "linkedin": 100}  # results asked for in a search across India
-NEAR = {"naukri": 100}  # and by place, where it isn't the number in the settings (50): half of Naukri's searches had more
 CONTACT = ["interested candidates can share", "interested candidates can send", "interested candidates", "interested candidate can",
            "updated resume", "updated cv", "share your updated cv", "share your resume", "share cv", "send resume", "send your cv", "your resume to",
            "resume at", "cv at", "resume on", "email id", "mail id", "contact number", "contact person", "hr contact", "call or whatsapp",
@@ -249,7 +248,7 @@ def build(cfg, day_index: int, run_index: int = 0, scale: bool = False) -> dict:
     def since(l):  # a place whose turn for a term comes every few days looks back that far, a week at most
         return min(168, max(fresh, round(24 * len(turn) / max(1, turns[l["country"], l["city"]])) + 24))
     asks = [dict(search(f'"{p}"', l, want=WIDE), sites=["indeed"]) for l in wide[:1] if "indeed" in sites for p in CONTACT + CONTACT[12:] + CONTACT[:12]]
-    jp["searches"] = asks + [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l), **({"near": NEAR} if scale else {})) for t, l in pairs]
+    jp["searches"] = asks + [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l)) for t, l in pairs]
     jp["slots"] = 24 if scale else 8
     if scale:
         jp["searches"] = _once_an_hour(jp["searches"], jp["slots"])

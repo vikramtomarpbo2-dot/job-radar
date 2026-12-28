@@ -62,7 +62,7 @@ class Sieve:
         """known(keys) -> those saved already. score(jobs, limit, budget_s) -> how many got a score; None: no AI."""
         self.filters, self.known, self.ask = filters, known, score
         self.left, self.budget = limit, budget_s
-        self.fetched = self.scored = 0
+        self.fetched = self.scored = self.silent = 0
         self.by_key, self.new, self.waiting, self.odd, self.kinds = {}, [], [], [], {}
         self.origins = Counter()
 
@@ -95,8 +95,10 @@ class Sieve:
         if not (jobs and self.ask and self.left > 0 and self.budget > 10):
             return
         t0, jobs = time.monotonic(), jobs[: self.left]
-        self.scored += self.ask(jobs, limit=len(jobs), budget_s=self.budget)
-        self.left -= len(jobs)
+        done = self.ask(jobs, limit=len(jobs), budget_s=self.budget)
+        self.scored += done
+        self.silent = 0 if done else self.silent + 1
+        self.left = 0 if self.silent > 1 else self.left - len(jobs)  # no AI answers any more: the next scans score these
         self.budget -= time.monotonic() - t0
 
     def finish(self) -> list:

@@ -79,6 +79,14 @@ class Scoring(unittest.TestCase):
         self.assertEqual(len(order), 12)
         self.assertEqual(sum(j.title.startswith("Records") for j in new), 1)  # the nine the AI had no time for are left out
 
+    def test_no_more_questions_once_no_ai_answers(self):
+        asked = []
+        s = intake.Sieve(EVERYWHERE, lambda keys: set(), lambda jobs, limit, budget_s: asked.append(len(jobs)) or 0)
+        for part in range(4):
+            s.add([post(f"Data Analyst {part}{n}") for n in range(ai.BATCH)])
+        self.assertEqual(asked, [ai.BATCH] * 2)
+        self.assertEqual(len(s.finish()), 4 * ai.BATCH)  # kept, so the next scans can score them
+
     def test_without_ai_everything_new_is_kept(self):
         s = intake.Sieve(EVERYWHERE, lambda keys: set())
         s.add([post("Records Clerk"), post("Data Analyst")])
