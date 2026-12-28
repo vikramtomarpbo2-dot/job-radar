@@ -99,7 +99,7 @@ class Address(unittest.TestCase):
 
 
 class Doubtful(unittest.TestCase):
-    def test_a_tenth_of_the_day_at_most(self):
+    def test_a_small_part_of_the_day_at_most(self):
         """careers@ from websites waits when its share is used up; the same address in a posting's own text doesn't, nor does hr@."""
         jobs = [job(f"Mechanical Engineer {i}", score=90 - i, company=f"Site {i}", emails=[f"careers@site{i}-parts.co"]) for i in range(4)]
         jobs += [job("Mechanical Engineer 5", "Write to careers@post-parts.co", 60, company="Post", emails=["careers@post-parts.co"]),
@@ -114,6 +114,16 @@ class Doubtful(unittest.TestCase):
                 mock.patch.object(ai, "_generate", lambda *a, **k: ANSWER), mock.patch.object(notify, "add"):
             mailer.prepare(jobs, "full_auto", CFG, PROFILE, NOW, full_cfg={"apply": CFG})
         self.assertEqual([r["to_email"] for p, r in posted if p.startswith("outbox")], ["careers@site0-parts.co", "careers@post-parts.co", "hr@desk-parts.co"])
+
+    def test_an_address_in_the_posting_goes_first(self):
+        jobs = [job("Mechanical Engineer 1", score=80, company="Site", emails=["hr@site-parts.co"]), job("Mechanical Engineer 2", score=75, company="Post", emails=["hr@post-parts.co"]),
+                job("Mechanical Engineer 3", score=65, company="Late", emails=["hr@late-parts.co"])]
+        posted = []
+        with mock.patch.object(db, "rows", lambda p: [{"email": "hr@site-parts.co"}] if p.startswith("contacts") and p.endswith("offset=0") else []), \
+                mock.patch.object(db, "post", lambda path, row, prefer=None: posted.append((path, row))), mock.patch.object(outbound, "takes_mail", lambda a: True), \
+                mock.patch.object(mailer, "_BLOCKED", set()), mock.patch.object(ai, "enabled", lambda: True), mock.patch.object(ai, "_generate", lambda *a, **k: ANSWER), mock.patch.object(notify, "add"):
+            mailer.prepare(jobs, "full_auto", CFG, PROFILE, NOW, full_cfg={"apply": CFG})
+        self.assertEqual([r["to_email"] for p, r in posted if p.startswith("outbox")], ["hr@post-parts.co", "hr@site-parts.co", "hr@late-parts.co"])
 
 
 class Volume(unittest.TestCase):
