@@ -9,8 +9,8 @@
     "output_directory": ".amplify"
   },
   "backend": {
-    // the live site's sign-in: Google only, no password. It stands here and not under "env.production", because a deployment from
-    // GitHub used only this block (28 December 2026)
+    // The live site's sign-in: Google only, no password. This is a copy: deployments from GitHub take the settings stored on the
+    // environment, not these (seen on 28 December 2026). infra/aws/README.md, "Who can sign in", says how to change both.
     "auth": {
       "appName": "Seekers Rest",
       "emailAndPassword": { "enabled": false },

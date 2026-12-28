@@ -34,18 +34,23 @@ One account: the address in the database table `allowed_users`, and only with "C
 route and the database's own rules check the address again. Google refuses other accounts by itself, because the client below is a personal
 one; if one came through all the same, it would be told that it has no access and signed out. Settings → Sign-in signs out all other devices.
 
-If Google sign-in ever stops working: set `emailAndPassword` back to `{ "enabled": true, "disableSignUp": true,
+If Google sign-in ever stops working: set `emailAndPassword` in both places back to `{ "enabled": true, "disableSignUp": true,
 "minPasswordLength": 12 }` and bring back the form of commit `bb99868` (`web/src/app/login`, `web/src/app/reset-password`). The account and its
 old password are still there.
 
-Its settings are `backend.auth` in `web/amplify.jsonc` (not under `env.production`: a deployment from GitHub took only the general block):
+**Where its settings are:** stored on the Amplify environment `production`. AWS's guide says that `backend.auth` in `web/amplify.jsonc` comes first,
+but deployments from GitHub left it out, both the general block and the one for production (28 December 2026). So change both: the file, and the
+stored settings with `aws amplifygen3 env edit --app job-radar --env production --auth-config auth.json` (the API's `UpdateEnvironment`, `Backend.Auth`);
+then deploy again. `aws amplifygen3 env get --app job-radar --env production` shows what the live version runs with. `preview` keeps its own: nobody signs in there.
+
+How the Google client was made:
 
 1. Signed in to Google with exactly that address: https://console.cloud.google.com/auth/overview/personal (Personal mode: only the account that
    made the client can use it, no review by Google) → Web application, with the redirect address
    `https://job-radar.backend.amplify.app/auth/callback/google`.
 2. Its client secret goes into the GitHub secret `GOOGLE_CLIENT_SECRET`, nowhere else. `aws-setup.yml` copies it to the site's backend. A
    deployment fails (and the old version stays live) while the settings name a secret that isn't there, so this comes before step 3.
-3. The client ID, which is no secret, goes into `web/amplify.jsonc` as `socialProviders.google.clientId`.
+3. The client ID, which is no secret, goes into the settings as `socialProviders.google.clientId`.
 
 A new secret: add one to the same client at Google, change the GitHub secret, run `aws-setup.yml` again, deploy again, then switch off the old one.
 
