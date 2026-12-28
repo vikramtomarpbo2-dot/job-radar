@@ -23,6 +23,7 @@ UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, 
 HIRING = re.compile(r"^(?:careers?|jobs?|hr[a-z]{0,8}|hiring|recruit\w*|talent\w*|people|resumes?|cv|apply|vacanc\w*|employment|humanresources?|join\w*|work)\d*(?:[._-]\w+)*@|"
                     r"^\w+[._-](?:hr|careers?|recruitment|jobs)@", re.I)
 GENERAL = re.compile(r"^(?:info|contact(?:us)?|office|admin|enquir(?:y|ies)|inquir(?:y|ies)|mail|hello|corporate)@", re.I)
+_HR = re.compile(r"^(?:\w+[._-])?(?:hr|human)", re.I)
 DIRECTORY = re.compile(r"(?:^|\.)(?:linkedin|indeed|naukri\w*|glassdoor|facebook|instagram|twitter|x|youtube|justdial|indiamart|zaubacorp|tofler|ambitionbox|"
                        r"wikipedia|crunchbase|quora|jobaaj|gov|shine|foundit|monster\w*|timesjobs|apna|internshala|bayt|gulftalent|zoominfo|rocketreach|apollo|"
                        r"signalhire|lusha|placementindia|tradeindia|exportersindia|google|bing|jooble|adzuna|simplyhired|iimjobs|freshersworld|sulekha|dnb|"
@@ -42,7 +43,7 @@ _SHARED = _COMMON | set("""academy agro all auto automation automobile automobil
 _BOARD = re.compile(r"jobs|careers|naukri|vacanc|placement|recruit", re.I)
 _LINK = re.compile(r"""href\s*=\s*["']([^"'#]+)["'][^>]*>(.*?)</a>""", re.I | re.S)
 _PAGE = re.compile(r"career|job|vacanc|join|work.?with|contact|reach|get.?in.?touch|connect|about|recruit|hiring", re.I)
-_MAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}", re.I)
+_MAIL = re.compile(r"[a-z0-9._%+-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}", re.I)
 
 
 def words(company: str) -> list[str]:
@@ -61,6 +62,8 @@ def guesses(company: str) -> list[str]:
     return [f"{n}.{t}" for n in names[:4] for t in ("com", "in", "co.in")]
 
 
+SURE = (90, 60)     # confidence of a hiring address and of a general one
+OLD_SURE = (80, 50)  # the same, found before 29 Dec 2026, when a page's code counted too (contacts.recheck)
 _NO_NAME = re.compile(r"\b(?:leading|confidential|reputed|undisclosed|anonymous|client|mnc|hiring|company founded|jobs?\.com)\b", re.I)
 
 
@@ -101,15 +104,27 @@ def _host(url: str) -> str:
     return re.sub(r"^www\.", "", (urlsplit(url).hostname or "").lower())
 
 
-def is_theirs(company: str, page: str) -> bool:
-    """The home page names the company: its own words close together in the title or the text."""
+def is_theirs(company: str, page: str, known: bool = False) -> bool:
+    """The home page names the company: its own words close together in the title or the text. For the site known to be theirs, whose
+    address carries the name, one word of it is enough ("Fabrikam Gases" for Fabrikam Specialty Gases)."""
     text = re.sub(r"[^a-z0-9]+", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>|<[^>]+>", " ", page[:200_000]).lower())
     if len(text) < 200 or re.search(r"domain (?:is )?(?:for sale|may be for sale|parked)|buy this domain", text):
         return False
+    if known and any(w in text for w in _own(company)):
+        return True
     ws = words(company)
     own = [w for w in ws if w not in _COMMON] or ws
     first = ws[:2] if any(w not in _SHARED for w in ws[:2]) else ws  # "National Institute" could be anybody: the whole name then
     return " ".join(first) in text if len(ws) > 1 else bool(own) and len(own[0]) >= 6 and own[0] in text
+
+
+def not_theirs(company: str, host: str) -> bool:
+    """This website answers and is somebody else's: a job board, a directory, a namesake. False when it can't be read now."""
+    fits = host_fits(company, host)
+    if DIRECTORY.search(host) or not (fits or host in guesses(company)):
+        return True
+    page = _get(f"https://{host}", 6)[1] or _get(f"https://www.{host}", 6)[1]
+    return len(page) > 2000 and not is_theirs(company, page, fits)
 
 
 def _uncloak(page: str) -> str:
@@ -122,11 +137,11 @@ def _uncloak(page: str) -> str:
         except ValueError:
             return ""
     page = re.sub(r'<[^<>]*data-cfemail="([0-9a-f]{6,})"[^<>]*>', lambda m: f" {one(m)} ", page, flags=re.I)
-    return re.sub(r"[^\"'\s<>]*/cdn-cgi/l/email-protection#([0-9a-f]{6,})", lambda m: "mailto:" + one(m), page, flags=re.I)
+    return re.sub(r"(?:https?://[\w.-]{1,100})?/cdn-cgi/l/email-protection#([0-9a-f]{6,})", lambda m: "mailto:" + one(m), page, flags=re.I)
 
 
 # what a visitor doesn't see: the page's code, comments, and elements that are switched off (often a trap for robots)
-_UNSEEN = re.compile(r"<!--.*?-->|<(script|style|template|noscript)\b.*?</\1\s*>|<(\w+)\b[^<>]*\bdisplay\s*:\s*none[^<>]*>[^<]*</\2\s*>", re.I | re.S)
+_UNSEEN = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template|noscript)\b.*?(?:</\1\s*>|\Z)|<(\w+)\b[^<>]*\bdisplay\s*:\s*none[^<>]*>[^<]*</\2\s*>", re.I | re.S)
 _MAILTO = re.compile(r"""href\s*=\s*["']?\s*mailto:([^"'<>?\s]+)""", re.I)
 _WARNING = re.compile(r"fraud|\bfake|scam|impersonat|phishing|look-?\s?alike|beware|not (?:affiliated|associated) with|unauthori[sz]ed", re.I)
 
@@ -136,7 +151,7 @@ def addresses(page: str) -> list[str]:
     mailbox next to words like "fraud" is one the company warns about."""
     from .process import _AT, _DOT, FREE_MAIL
     page = _UNSEEN.sub(" ", _uncloak(page))
-    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)).replace("%40", "@")).lower()
+    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^<>]+>", " ", page)).replace("%40", "@")).lower()
     links = " ".join(unquote(m) for m in _MAILTO.findall(html.unescape(page)))
     found = [m.strip(".") for m in _MAIL.findall(f"{links} {text} {_DOT.sub('.', _AT.sub('@', text))}".lower())]
 
@@ -170,7 +185,14 @@ def pick(found: list[str], host: str, company: str) -> dict | None:
         rank = 2 * bool(hiring) + (1 if free else 2) if hiring or free or GENERAL.search(a) else 0
         if rank and (best is None or rank > best[0]):
             best = (rank, a)
-    return {"email": best[1], "name": None, "position": None, "confidence": 80 if best[0] > 2 else 50} if best else None
+    return {"email": best[1], "name": None, "position": None, "confidence": SURE[0] if best[0] > 2 else SURE[1]} if best else None
+
+
+def unproven(address: str) -> bool:
+    """For an address read off a website: careers@ and the like, or a free mailbox. Sites show them long after, or before, anybody has set
+    them up: of the first 34 such mails 6 bounced, of 37 to hr@ or info@ there 1, of 369 to addresses in postings 12."""
+    from .process import FREE_MAIL
+    return address.rsplit("@", 1)[-1] in FREE_MAIL or bool(HIRING.search(address)) and not _HR.search(address)
 
 
 def find(company: str, search=None, known: str | None = None) -> tuple[str | None, dict | None, str | None]:
@@ -179,12 +201,12 @@ def find(company: str, search=None, known: str | None = None) -> tuple[str | Non
     site = page = ""
     if _NO_NAME.search(company or ""):
         return None, None, None
-    names = guesses(company)
-    if known and (known in names or host_fits(company, known)):
+    names, fits = guesses(company), bool(known) and host_fits(company, known)
+    if known and (fits or known in names):
         names = [known, f"www.{known}"] + names
     for dom in dict.fromkeys(names):
         url, text = _get(f"https://{dom}", 6)
-        if url and not DIRECTORY.search(_host(url)) and is_theirs(company, text):
+        if url and not DIRECTORY.search(_host(url)) and is_theirs(company, text, fits and dom.endswith(known)):
             site, page = url, text
             break
     if not site and search:
@@ -200,7 +222,7 @@ def find(company: str, search=None, known: str | None = None) -> tuple[str | Non
         return None, None, None
     host, found, calls = _host(site), addresses(page), numbers(page)
     best = pick(found, host, company)
-    if not best or best["confidence"] < 80:
+    if not best or best["confidence"] < SURE[0]:
         links = []
         for href, label in _LINK.findall(page):
             u = urljoin(site, href.strip())
@@ -212,7 +234,7 @@ def find(company: str, search=None, known: str | None = None) -> tuple[str | Non
             found += addresses(text)
             calls += numbers(text)
             best = pick(found, host, company)
-            if best and best["confidence"] >= 80:
+            if best and best["confidence"] >= SURE[0]:
                 break
     usage.hit("company_site", 1 if best else 0)
     return host, best, calls[0] if calls else None

@@ -98,6 +98,24 @@ class Address(unittest.TestCase):
         self.assertEqual([r["to_email"] for p, r in posted if p.startswith("outbox")], ["hr@b-parts.co", "info@a-parts.co", "hr@c-parts.co"])
 
 
+class Doubtful(unittest.TestCase):
+    def test_a_tenth_of_the_day_at_most(self):
+        """careers@ from websites waits when its share is used up; the same address in a posting's own text doesn't, nor does hr@."""
+        jobs = [job(f"Mechanical Engineer {i}", score=90 - i, company=f"Site {i}", emails=[f"careers@site{i}-parts.co"]) for i in range(4)]
+        jobs += [job("Mechanical Engineer 5", "Write to careers@post-parts.co", 60, company="Post", emails=["careers@post-parts.co"]),
+                 job("Mechanical Engineer 6", score=59, company="Desk", emails=["hr@desk-parts.co"])]
+        sites = [{"email": j.emails[0]} for j in jobs]
+        posted = []
+
+        def rows(path):
+            return sites if path.startswith("contacts") and path.endswith("offset=0") else []
+        with mock.patch.object(db, "rows", rows), mock.patch.object(db, "post", lambda path, row, prefer=None: posted.append((path, row))), \
+                mock.patch.object(mailer, "_BLOCKED", set()), mock.patch.object(ai, "enabled", lambda: True), mock.patch.object(outbound, "takes_mail", lambda a: True), \
+                mock.patch.object(ai, "_generate", lambda *a, **k: ANSWER), mock.patch.object(notify, "add"):
+            mailer.prepare(jobs, "full_auto", CFG, PROFILE, NOW, full_cfg={"apply": CFG})
+        self.assertEqual([r["to_email"] for p, r in posted if p.startswith("outbox")], ["careers@site0-parts.co", "careers@post-parts.co", "hr@desk-parts.co"])
+
+
 class Volume(unittest.TestCase):
     def sent(self, n, days_ago):
         at = (NOW - dt.timedelta(days=days_ago)).isoformat() + "+00:00"
@@ -234,6 +252,43 @@ class Contacts(unittest.TestCase):
                                   ("jobs?id=in.(a)&phones=eq.{}", {"phones": ["+91 70000 12345"]}), ("jobs?id=in.(a)&emails=eq.{}", {"emails": ["careers@ownparts.co"]})])
         self.assertEqual(saved[0]["phone"], "917000012345")
         self.assertIn("careers@ownparts.co", lines[0])
+
+    def test_a_bounced_address_is_looked_up_again(self):
+        rows = [{"id": "a", "title": "Mechanical Engineer", "company": "Own Parts", "ai_score": 80, "flags": [], "nationality_restricted": False}]
+        contact = [{"company_key": contacts.norm("Own Parts"), "email": "careers@ownparts.co", "phone": None, "checked_at": "2026-12-27T00:00:00+00:00"}]
+        read, saved = [], []
+
+        def get(path):
+            return [] if not path.endswith("offset=0") else rows if path.startswith("jobs") else contact if path.startswith("contacts?select=company_key,email") else []
+
+        def find_many(names, search=None):
+            read.extend(names)
+            return {n: ("ownparts.co", {"email": "info@ownparts.co", "confidence": 60}, None) for n in names}
+        with mock.patch.object(db, "rows", get), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.append(r)), mock.patch.object(db, "patch"), \
+                mock.patch.object(contacts, "enabled", lambda: False), mock.patch.object(contacts.web_search, "enabled", lambda: False), mock.patch.object(notify, "add"), \
+                mock.patch.object(mailer, "_BLOCKED", {"careers@ownparts.co"}), mock.patch.object(contacts.company_site, "find_many", find_many):
+            contacts.find(CFG, NOW)
+        self.assertEqual((read, [r["email"] for r in saved]), (["Own Parts"], ["info@ownparts.co"]))
+
+    def test_older_finds_are_checked_once_more(self):
+        old = [{"company_key": k, "company": n, "domain": d, "email": e} for k, n, d, e in (
+            ("a", "Fabrikam Works", "fabrikamworks.com", "careers@fabrikamworks.com"), ("b", "Contoso Tools", "contosotools.com", "hr@contosotools.com"),
+            ("c", "Tailspin Toys", "tailspintoys.com", "jobs@tailspintoys.com"), ("d", "Litware Placement", "exampleplacement.com", "cv.other@gmail.com"),
+            ("e", "Northwind Foods", "northwindfoods.com", "careers@northwindfoods.com"))]
+        shown = {"Fabrikam Works": ("fabrikamworks.com", {"email": "career@fabrikamworks.com", "confidence": 90}, None),  # another one is shown
+                 "Contoso Tools": ("contosotools.com", {"email": "hr@contosotools.com", "confidence": 90}, None),         # the same
+                 "Tailspin Toys": ("tailspintoys.com", None, None)}                                                      # none; the other two: no answer
+        saved, patched = [], []
+        with mock.patch.object(db, "rows", lambda p: old if p.endswith("offset=0") else []), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.extend(r)), \
+                mock.patch.object(db, "patch", lambda p, d: patched.append((p, d))), mock.patch.object(contacts.company_site, "_get", lambda *a: ("", "")), \
+                mock.patch.object(contacts.company_site, "find_many", lambda names, search=None, known=None: {n: shown.get(n, (None, None, None)) for n in names}):
+            self.assertEqual(contacts.recheck(NOW), 3)
+        self.assertEqual({r["company_key"]: r["email"] for r in saved}, {"a": "career@fabrikamworks.com", "b": "hr@contosotools.com", "c": None, "d": None,
+                                                                       "e": "careers@northwindfoods.com"})
+        self.assertFalse({r["confidence"] for r in saved} & set(contacts.company_site.OLD_SURE))  # so none of them is read again
+        self.assertEqual([d for p, d in patched if p.startswith("jobs")], [{"emails": ["career@fabrikamworks.com"]}, {"emails": []}, {"emails": []}])
+        self.assertIn("jobs?emails=eq.{careers@fabrikamworks.com}&status=in.(new,saved)&description=not.ilike.*careers@fabrikamworks.com*", [p for p, _ in patched])
+        self.assertEqual([d.get("to_email") or d["state"] for p, d in patched if p.startswith("outbox")], ["career@fabrikamworks.com", "skipped", "skipped"])
 
 
 if __name__ == "__main__":

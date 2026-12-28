@@ -21,6 +21,33 @@ class CompanySite(unittest.TestCase):
         self.assertIn("hr@fabrikam.co.in", cs.addresses(page))
         self.assertFalse(any(a.endswith(".png") for a in cs.addresses(page)))
 
+    def test_only_what_a_visitor_sees(self):
+        hidden = """<form><input type="hidden" name="to" value="careers@fabrikam.in"></form><!-- <a href="mailto:hr@fabrikam.in">Mail</a> -->
+            <script>var to = "jobs@fabrikam.in";</script><template>cv@fabrikam.in</template><span style="display: none">trap@fabrikam.in</span>
+            <div data-mail="apply@fabrikam.in">Write to career@fabrikam.in</div>"""
+        self.assertEqual(cs.addresses(hidden), ["career@fabrikam.in"])
+        self.assertEqual(cs.addresses('<a href="mailto:%20HR@fabrikam.in?subject=Job">Apply</a>'), ["hr@fabrikam.in"])
+        self.assertEqual(cs.addresses('<a href="&#109;ailto:h&#114;&#64;fabrikam.in">h&#114;&#64;fabrikam.in</a>'), ["hr@fabrikam.in"])
+
+    def test_cloudflare_hides_them_only_from_robots(self):
+        code = "2a" + "".join(f"{ord(c) ^ 0x2a:02x}" for c in "hr@fabrikam.in")
+        self.assertEqual(cs.addresses(f'<span class="__cf_email__" data-cfemail="{code}">[email&#160;protected]</span>'), ["hr@fabrikam.in"])
+        self.assertEqual(cs.addresses(f'<a href="/cdn-cgi/l/email-protection#{code}">Mail us</a>'), ["hr@fabrikam.in"])
+
+    def test_a_warning_about_fake_recruiters(self):
+        page = "Beware of fraud. These are not ours: fabrikam.recruiter@gmail.com, jobs@fabrikam-careers.com. Report them to info@fabrikam.in."
+        self.assertEqual(cs.pick(cs.addresses(page), "fabrikam.in", "Fabrikam")["email"], "info@fabrikam.in")
+        self.assertIn("fabrikam.recruiter@gmail.com", cs.addresses("Send your CV to fabrikam.recruiter@gmail.com"))
+
+    def test_own_domain_before_a_free_mailbox(self):
+        self.assertEqual(cs.pick(["fabrikam@gmail.com", "info@fabrikam.in"], "fabrikam.in", "Fabrikam")["email"], "info@fabrikam.in")
+        self.assertEqual(cs.pick(["fabrikam.hr@gmail.com", "info@fabrikam.in"], "fabrikam.in", "Fabrikam")["email"], "fabrikam.hr@gmail.com")
+        self.assertIsNone(cs.pick(["cv.capitalplacement@gmail.com"], "fabrikamplacement.com", "Fabrikam Placement"))  # "placement" is everybody's word
+
+    def test_which_ones_often_turn_out_dead(self):
+        self.assertEqual([cs.unproven(a) for a in ("careers@fabrikam.in", "fabrikam@gmail.com", "hr@fabrikam.in", "hr.apac@fabrikam.in", "hrd@fabrikam.in", "info@fabrikam.in")],
+                         [True, True, False, False, False, False])
+
     def test_hiring_address_first_and_only_theirs(self):
         best = cs.pick(["info@fabrikam.co.in", "careers@fabrikam.co.in", "sales@fabrikam.co.in", "hr@webdesigner.com"], "fabrikam.co.in", "Fabrikam")
         self.assertEqual(best["email"], "careers@fabrikam.co.in")
@@ -33,6 +60,7 @@ class CompanySite(unittest.TestCase):
         self.assertTrue(cs.is_theirs("Fabrikam Industries", f"<h1>Fabrikam Industries</h1>{filler}"))
         self.assertFalse(cs.is_theirs("Fabrikam Industries", f"<h1>Fabrikam Bakery</h1>{filler}"))
         self.assertFalse(cs.is_theirs("Fabrikam Industries", f"<h1>Fabrikam Industries</h1>This domain is for sale {filler}"))
+        self.assertFalse(cs.is_theirs("National Institute of Example Studies", f"<h1>National Institute</h1>{filler}"))  # words anybody could have
 
     def test_find(self):
         filler = "Fabrikam Industries makes parts for cars and trucks. " * 10
@@ -42,11 +70,19 @@ class CompanySite(unittest.TestCase):
             site, contact, phone = cs.find("Fabrikam Industries Pvt Ltd")
             self.assertEqual((site, contact["email"]), ("fabrikamindustries.com", "jobs@fabrikamindustries.com"))
             self.assertEqual(cs.find("Tailspin Toys"), (None, None, None))
+            pages["https://fabrikamgases.com"] = "Fabrikam Gases sells oxygen and argon in cylinders. " * 10 + "hr@fabrikamgases.com"
+            self.assertEqual(cs.find("Fabrikam Specialty Gases"), (None, None, None))
+            self.assertEqual(cs.find("Fabrikam Specialty Gases", known="fabrikamgases.com")[1]["email"], "hr@fabrikamgases.com")
+            self.assertEqual(cs.find("Moon Pharma", known="examplepharmajobs.com"), (None, None, None))
 
     def test_a_searched_site_must_carry_the_name(self):
         self.assertTrue(cs.host_fits("Hygienic Example Institute", "heiindia.com"))
         self.assertTrue(cs.host_fits("Fabrikam Pharmatech Pvt Ltd", "fabrikamppl.com"))
         self.assertFalse(cs.host_fits("Lagoon Retail Private Limited", "somejobsite.com"))
+        self.assertFalse(cs.host_fits("Fabrikam Placement", "exampleplacement.com"))  # a directory that lists them
+        self.assertFalse(cs.host_fits("Moon Pharma", "examplepharmajobs.com"))
+        self.assertTrue(cs.host_fits("Moon Pharma", "moonpharma.com"))
+        self.assertTrue(cs.host_fits("Fabrikam Steel", "careers.fabrikamsteel.co.in"))
         self.assertEqual(cs.find("Leading Manufacturing company founded in 1966"), (None, None, None))
 
     def test_hiring_posts(self):
