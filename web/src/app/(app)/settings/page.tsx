@@ -1,12 +1,12 @@
 import { SlidersHorizontal, Gauge, UserRound } from "lucide-react";
-import { createClient } from "@/lib/db/server";
+import { createClient, currentUser } from "@/lib/db/server";
 import type { Settings, Watch } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
 import Link from "next/link";
 import { PageHeader, btn } from "@/components/ui";
 import { cn } from "@/lib/format";
 import { SettingsForm } from "./settings-form";
-import { PasswordForm } from "./password-form";
+import { SignInPanel } from "./sign-in";
 import { Watchlist } from "./watchlist";
 import { AutoApply, type Finder, type Waiting } from "./auto-apply";
 import { NotifyPrefsPanel } from "./notify-prefs";
@@ -67,7 +67,7 @@ export default async function SettingsPage() {
         rule={byFields(cfg) ? `your fields first, then entry-level jobs open to any graduate, ₹${Math.round((cfg.min_monthly_inr ?? 35000) / 1000)}k+/month${cfg.include_unlisted_salary ?? true ? " (or not saying)" : ""}, scams skipped` : undefined} waiting={waiting} finder={finder} aiReady={status.ai} />
       <NotifyPrefsPanel initial={prefsOf((data as { notify_prefs?: unknown } | null)?.notify_prefs)} />
       <Watchlist initial={(watch ?? []) as Watch[]} />
-      <div className="max-w-xl"><PasswordForm /></div>
+      <div className="max-w-xl"><SignInPanel email={(await currentUser())?.email ?? null} /></div>
     </div>
   );
 }
