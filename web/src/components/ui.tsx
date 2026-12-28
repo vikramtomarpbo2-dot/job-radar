@@ -21,7 +21,7 @@ export function PanelTitle({ children, aside }: { children: ReactNode; aside?: R
 export function IconDot({ children, className, lime }: { children: ReactNode; className?: string; lime?: boolean }) {
   return (
     <span className={cn("grid shrink-0 place-items-center rounded-[14px] border",
-      lime ? "border-[rgba(167,139,250,0.3)] bg-[linear-gradient(150deg,rgba(139,92,246,0.35),rgba(79,70,229,0.12))] text-[#e4dcff] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.7)]"
+      lime ? "border-[rgba(167,139,250,0.3)] bg-[linear-gradient(150deg,rgba(139,92,246,0.35),rgba(79,70,229,0.12))] text-[var(--tint-2)] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.7)]"
         : "border-[var(--stroke)] bg-[var(--glass)] text-ink", className ?? "h-11 w-11")}>
       {children}
     </span>

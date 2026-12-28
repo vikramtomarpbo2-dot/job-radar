@@ -29,7 +29,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
       <div className="mx-auto grid w-full max-w-[1120px] flex-1 content-center items-center gap-7 pb-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-14 lg:pb-16">
         <div>
-          <p className="reveal eyebrow !text-[#b9a6ff]" style={{ "--d": 1 } as React.CSSProperties}>{w.hello}</p>
+          <p className="reveal eyebrow !text-lagoon" style={{ "--d": 1 } as React.CSSProperties}>{w.hello}</p>
           <h1 className="reveal font-display mt-3 text-balance text-[2.3rem] leading-[1] sm:text-[3rem] lg:text-[4.1rem]" style={{ "--d": 2 } as React.CSSProperties}>
             Rest easy. <span className="text-pop">Your next job is on its way.</span>
           </h1>
@@ -39,7 +39,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <ul className="reveal mt-8 hidden max-w-lg grid-cols-2 gap-3 lg:grid" style={{ "--d": 4 } as React.CSSProperties}>
             {FEATURES.map(({ icon: Icon, label, hint }) => (
               <li key={label} className="glass flex items-center gap-3 rounded-[16px] p-3">
-                <span className="grid h-9 w-9 place-items-center rounded-[11px] border border-[rgba(167,139,250,0.3)] bg-[rgba(139,92,246,0.14)] text-[#d8ceff]"><Icon size={17} /></span>
+                <span className="grid h-9 w-9 place-items-center rounded-[11px] border border-[rgba(167,139,250,0.3)] bg-[rgba(139,92,246,0.14)] text-[var(--tint)]"><Icon size={17} /></span>
                 <span><span className="block text-[14px] font-semibold">{label}</span><span className="block text-xs text-muted">{hint}</span></span>
               </li>
             ))}

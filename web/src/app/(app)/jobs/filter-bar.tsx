@@ -68,7 +68,7 @@ export function FilterBar({ countries, sources }: { countries: string[]; sources
           <select className="field w-auto shrink-0 py-2 sm:hidden" value={String(min)} onChange={(e) => set("min", e.target.value === "0" ? null : e.target.value)} aria-label="Minimum match score">
             {[0, 50, 60, 70, 75, 80, 90].map((v) => <option key={v} value={v}>{v ? `Match ${v}%+` : "Any match"}</option>)}
           </select>
-          <label className="hidden items-center gap-3 rounded-[14px] border border-[var(--stroke)] bg-[rgba(255,255,255,0.04)] px-3.5 py-2.5 text-sm text-muted sm:flex lg:w-60">
+          <label className="hidden items-center gap-3 rounded-[14px] border border-[var(--stroke)] bg-[rgb(var(--wash)/0.04)] px-3.5 py-2.5 text-sm text-muted sm:flex lg:w-60">
             <span className="w-20 shrink-0 whitespace-nowrap font-semibold">Match {min}%+</span>
             <input type="range" min={0} max={90} step={5} defaultValue={min} className="min-w-0 flex-1"
               onMouseUp={(e) => set("min", (e.target as HTMLInputElement).value === "0" ? null : (e.target as HTMLInputElement).value)}

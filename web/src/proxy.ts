@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "@aws-amplifygen3/auth-js/server";
+import { BG_COOKIE, BG_COOKIE_AGE, isBackground } from "@/lib/background";
 import { crossSite } from "@/lib/safe";
 
 const PUBLIC = ["/login", "/s/"];
@@ -59,6 +60,12 @@ export function proxy(request: NextRequest) {
   headers.set("Content-Security-Policy", policy); // Next puts the nonce from here on its own scripts
   const res = NextResponse.next({ request: { headers } });
   res.headers.set("Content-Security-Policy", policy);
+  // the chosen background: some browsers drop a cookie set by a page after a week, so opening the app renews it (only then: an
+  // answer that is still on its way must not undo a choice made meanwhile)
+  const bg = request.cookies.get(BG_COOKIE)?.value;
+  if (isBackground(bg) && request.headers.get("sec-fetch-dest") === "document") {
+    res.cookies.set(BG_COOKIE, bg, { path: "/", maxAge: BG_COOKIE_AGE, sameSite: "lax", secure: request.nextUrl.protocol === "https:" });
+  }
   return res;
 }
 

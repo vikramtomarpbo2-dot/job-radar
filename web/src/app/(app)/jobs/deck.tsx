@@ -61,7 +61,7 @@ export function Deck({ jobs }: { jobs: JobListItem[] }) {
 
   return (
     <div className="mx-auto max-w-md select-none">
-      <div className="relative h-[460px]">
+      <div className="relative h-[460px] [--panel:var(--surface)]">
         {jobs.slice(i, i + 3).reverse().map((job, k, arr) => {
           const depth = arr.length - 1 - k; // 0 = top card
           const top = depth === 0;
@@ -86,8 +86,8 @@ export function Deck({ jobs }: { jobs: JobListItem[] }) {
                 </span>
               )}
               <div className="flex items-start justify-between gap-3">
-                <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--c-ink)] font-display text-xl text-white">{(job.company || job.title).charAt(0).toUpperCase()}</span>
-                {job.ai_score != null && <span className="rounded-full border border-[var(--stroke-strong)] bg-black/40 px-3.5 py-1.5 font-display text-lg tabular" style={{ color: scoreTone(job.ai_score) }}>{job.ai_score}%</span>}
+                <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--c-ink)] font-display text-xl text-[var(--c-yellow)]">{(job.company || job.title).charAt(0).toUpperCase()}</span>
+                {job.ai_score != null && <span className="rounded-full border border-[var(--stroke-strong)] bg-[var(--score-chip)] px-3.5 py-1.5 font-display text-lg tabular" style={{ color: scoreTone(job.ai_score) }}>{job.ai_score}%</span>}
               </div>
               <p className="muted-ink mt-6 flex items-center gap-1.5 text-sm font-semibold"><Building2 size={14} />{job.company || "Company not listed"}</p>
               <p className="mt-2 line-clamp-3 font-display text-[30px] leading-[1.05]">{job.title}</p>
@@ -98,7 +98,7 @@ export function Deck({ jobs }: { jobs: JobListItem[] }) {
                   <span className="block font-display text-[20px]">{job.salary || job.ai_salary || "Pay not listed"}</span>
                   <span className="muted-ink text-xs" suppressHydrationWarning>{job.source} · {timeAgo(job.found_at)}</span>
                 </span>
-                <Link href={`/jobs/${job.id}`} onPointerDown={(e) => e.stopPropagation()} className="rounded-full bg-[var(--c-ink)] px-5 py-3 text-sm font-bold text-white">See details</Link>
+                <Link href={`/jobs/${job.id}`} onPointerDown={(e) => e.stopPropagation()} className="rounded-full bg-[var(--c-ink)] px-5 py-3 text-sm font-bold text-[var(--c-yellow)]">See details</Link>
               </div>
             </div>
           );

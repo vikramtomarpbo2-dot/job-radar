@@ -7,11 +7,11 @@ import type { Tone } from "./ui";
 export type Step = { icon: React.ReactNode; label: string; tone: Tone; value?: number; href?: string; hint?: string };
 
 const ICON_TINT: Record<Tone, string> = {
-  violet: "text-[#d8ceff] border-[rgba(167,139,250,0.35)] bg-[rgba(139,92,246,0.18)]",
-  orange: "text-[#c7d2fe] border-[rgba(129,140,248,0.35)] bg-[rgba(99,102,241,0.18)]",
-  pink: "text-[#fbcfe8] border-[rgba(244,114,182,0.35)] bg-[rgba(244,114,182,0.16)]",
-  mint: "text-[#a7f3d0] border-[rgba(52,211,153,0.35)] bg-[rgba(52,211,153,0.14)]",
-  sky: "text-[#bae6fd] border-[rgba(56,189,248,0.35)] bg-[rgba(56,189,248,0.14)]",
+  violet: "text-[var(--tint)] border-[rgba(167,139,250,0.35)] bg-[rgba(139,92,246,0.18)]",
+  orange: "text-[var(--tint-indigo)] border-[rgba(129,140,248,0.35)] bg-[rgba(99,102,241,0.18)]",
+  pink: "text-[var(--tint-pink)] border-[rgba(244,114,182,0.35)] bg-[rgba(244,114,182,0.16)]",
+  mint: "text-[var(--tint-mint)] border-[rgba(52,211,153,0.35)] bg-[rgba(52,211,153,0.14)]",
+  sky: "text-[var(--tint-sky)] border-[rgba(56,189,248,0.35)] bg-[rgba(56,189,248,0.14)]",
   yellow: "text-ink border-[var(--stroke-strong)] bg-[var(--glass-strong)]",
   dark: "text-ink border-[var(--stroke)] bg-[var(--glass)]",
 };

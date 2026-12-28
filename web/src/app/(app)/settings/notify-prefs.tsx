@@ -84,7 +84,7 @@ function Toggle({ icon, label, hint, on, onChange }: { icon: React.ReactNode; la
       className="flex items-center gap-3 rounded-[20px] bg-[var(--glass)] px-3.5 py-3 text-left">
       <span className="grid h-9 w-9 place-items-center rounded-full bg-[var(--surface)] text-lagoon">{icon}</span>
       <span className="min-w-0 flex-1"><span className="block text-sm font-bold">{label}</span>{hint && <span className="block text-xs text-muted">{hint}</span>}</span>
-      <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", on ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
+      <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", on ? "bg-[var(--lagoon)]" : "bg-[var(--switch-off)]")}>
         <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", on ? "left-[22px]" : "left-0.5")} />
       </span>
     </button>
