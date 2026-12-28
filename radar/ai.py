@@ -44,12 +44,13 @@ FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash
 GEMMA_USUAL = ["gemma-4-31b-it", "gemma-4-26b-a4b-it"]
 ORDER = {"score": ("bedrock", "gemini", "gemma", "ovh", "cloudflare", "openrouter", "groq"),
          "write": ("bedrock", "groq", "gemini", "gemma", "ovh", "cloudflare", "openrouter")}
-PATIENCE = {"gemma": 80, "ovh": 60}  # seconds the slower ones get at least; the others 25
+PATIENCE = {"gemma": 110, "ovh": 60}  # seconds the slower ones get at least; the others 25
 _ALL: list | None = None      # Google models this key can call (listed once per run)
 _turn = itertools.count()     # which Gemma model is asked first
 EXHAUSTED: set = set()        # models whose free daily quota is used up (this run)
 DOWN: set = set()             # services that refused us in a way that won't change this run
 WORKING: dict = {}            # which service and model answered (this run)
+ONLY = threading.local()      # .ask: the one model that this thread asks (ai_check.py)
 LAST: dict = {}               # finish reason of the last answer (for logs when a batch comes back empty)
 
 
@@ -78,6 +79,8 @@ def _on(name: str) -> bool:
 def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", first: str = "") -> str:
     """The answer as JSON text, from the first service that gives one (first: the one to begin with, after AWS).
     RuntimeError when none does in time."""
+    if getattr(ONLY, "ask", None):
+        return ONLY.ask(prompt, deadline_s, kind)
     t0 = time.monotonic()
     ask = {"bedrock": _bedrock, "gemini": _gemini, "gemma": _gemma, **{n: partial(_host, n) for n in HOSTS}, "groq": _groq}
     order = sorted(ORDER.get(kind, ORDER["score"]), key=lambda n: (n != "bedrock", n != first))
@@ -250,7 +253,7 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
             cfg = {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 7000 if kind == "score" else 9000}
             if think:
                 cfg["thinkingConfig"] = think
-            body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}
+            body, sent = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}, time.monotonic()
             try:
                 r = requests.post(API.format(model=model), json=body, timeout=min(PATIENCE.get(name, 50), max(10, left)),
                                   headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
@@ -264,6 +267,9 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
                     _think_choice[model] = think
                     log.info("Google model %s for %s (thinking: %s)", model, kind, think or "default")
                 WORKING[f"{name}-{kind}"] = model
+                n = r.json().get("usageMetadata") or {}
+                log.debug("%s: %s tokens read, %s written, %s of thinking, %.0f s", model, n.get("promptTokenCount"), n.get("candidatesTokenCount"),
+                          n.get("thoughtsTokenCount") or 0, time.monotonic() - sent)
                 cand = (r.json().get("candidates") or [{}])[0]
                 parts = (cand.get("content") or {}).get("parts") or []
                 LAST.update(model=model, finish=cand.get("finishReason", ""),
@@ -370,12 +376,11 @@ def _may_ask(model: str, pause: float) -> bool:
         return True
 
 
-def _host(name: str, prompt: str, deadline_s: float, kind: str) -> str:
+def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | None = None) -> str:
     host, t0, last, busy = HOSTS[name], time.monotonic(), "", False
     text = prompt + "\n\nAnswer with JSON only. If the answer is a list, return it as {\"items\": [...]}."
     url = re.sub(r"\{(\w+)\}", lambda m: re.sub(r"\W", "", os.getenv(m.group(1), "")), host.url)
-    models = [m for m in getattr(host, kind, ()) or _groq_models() if m not in EXHAUSTED]
-    for model in models:
+    for model in [m for m in models or getattr(host, kind, ()) or _groq_models() if m not in EXHAUSTED]:
         for attempt in range(2):
             left = deadline_s - (time.monotonic() - t0)
             if left < 5:
@@ -388,6 +393,7 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str) -> str:
                 body["response_format"] = {"type": "json_object"}
             if "gpt-oss" in model:
                 body["reasoning_effort"] = "low"
+            sent = time.monotonic()
             try:
                 r = requests.post(url + "/chat/completions", timeout=min(PATIENCE.get(name, 50), max(10, left)), json=body, headers=_headers(name))
             except requests.RequestException as ex:
@@ -396,7 +402,8 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str) -> str:
                 break
             usage.hit(name, error=r.status_code != 200)
             if r.status_code == 200:
-                choice = (r.json().get("choices") or [{}])[0]
+                choice, n = (r.json().get("choices") or [{}])[0], r.json().get("usage") or {}
+                log.debug("%s %s: %s tokens read, %s written, %.0f s", name, model, n.get("prompt_tokens"), n.get("completion_tokens"), time.monotonic() - sent)
                 LAST.update(model=model, finish=choice.get("finish_reason", ""), blocked="")
                 return (choice.get("message") or {}).get("content") or ""
             last = f"{model} HTTP {r.status_code}: {r.text[:140]}"
