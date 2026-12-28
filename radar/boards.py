@@ -33,7 +33,8 @@ from .process import clean
 log = logging.getLogger("radar")
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
       "Accept": "application/json, text/html;q=0.9, */*;q=0.8", "Accept-Language": "en-IN,en;q=0.9"}
-DETAILS = 40  # postings opened in one scan to read their text, over all boards
+DETAILS = 80  # postings opened in one hour's share to read their text, over all boards
+AGAIN = 90  # seconds before a big board that showed nothing at all is asked a second time (Apna did so for five minutes one night)
 _robots: dict = {}
 _lock = threading.Lock()
 
@@ -138,7 +139,8 @@ def shine(term: str, page: int, days: int, max_years: int):
         out.append(Job(title=j.get("jJT") or "", company=j.get("jCName") or "", location=", ".join(j.get("jLoc") or []) or "India", country="India",
                        url=f"https://www.shine.com/jobs/{j.get('jSlug')}", source="Shine", description=_text(j.get("jJD") or j.get("jJDT")),
                        posted=str(j.get("jPDate") or "")[:10], exp_months=years * 12 if years else None))
-    return out, bool(d.get("next")) and len(rows) >= 20
+    fresh = [j for j in out if not j.posted or j.posted >= _since(days)]
+    return fresh, bool(d.get("next")) and len(rows) >= 20 and bool(fresh)
 
 
 def apna(term: str, page: int, days: int, max_years: int):
@@ -157,7 +159,7 @@ def apna(term: str, page: int, days: int, max_years: int):
         out.append(Job(title=name.get_text(" ", strip=True), company=after.get_text(" ", strip=True) if after else "", location=place, country="India",
                        url="https://apna.co" + a["href"].split("?")[0], source="Apna", salary=f"INR {pay.replace('₹', '')} / month" if pay else "",
                        description=" · ".join(dict.fromkeys(spans)), exp_months=years * 12 if years else None))
-    return out, len(out) >= 40
+    return out, len(out) >= 20
 
 
 def internshala(term: str, page: int, days: int, max_years: int):
@@ -229,10 +231,12 @@ def _since(days: int) -> str:
 
 
 # name: (label, search, pages at most, seconds between requests, days back, whether the text has to be read from the posting)
+# How deep is worth it, measured on 28 December 2026 with eight terms: of 100 more postings on Apna 21 were new (down to page 10), on Shine 12
+# (down to page 20), on Foundit 3 beyond page 5.
 BOARDS = {
     "foundit": ("Foundit", foundit, 10, 1.0, 2, False),
-    "shine": ("Shine", shine, 5, 1.0, 2, False),
-    "apna": ("Apna", apna, 2, 1.5, 3, True),
+    "shine": ("Shine", shine, 15, 1.0, 2, False),
+    "apna": ("Apna", apna, 10, 1.5, 3, True),
     "internshala": ("Internshala", internshala, 2, 1.5, 7, False),
     "iimjobs": ("iimjobs", _iim("iimjobs.com", "iimjobs"), 2, 1.0, 10, False),
     "hirist": ("hirist", _iim("hirist.tech", "hirist"), 1, 1.0, 10, False),
@@ -260,56 +264,82 @@ def _worth_reading(j: Job) -> bool:
     return bool(fields.group(j.title)) and not fields.needs_other(j.title) and not fields.unwanted(j.title)
 
 
-def fetch(cfg: dict, slot: int | None = None, known=None) -> list[Job]:
-    """This hour's part of the day's searches on every board that is on. known(keys) says which postings are saved already."""
+def fetch(cfg: dict, slot: int | None = None, known=None, until: float | None = None, emit=None) -> list[Job]:
+    """This hour's part of the day's searches on every board that is on. known(keys) says which postings are saved already.
+    No new page is asked for after `until` (time.monotonic). emit(postings) gets them as they come in, instead of all at the end."""
     plan = cfg.get("searches") or {}
     slots, max_years = int(cfg.get("slots", 24)), int(cfg.get("max_experience", 3))
     off = set(cfg.get("off") or [])
     jobs, left = [], [DETAILS]
 
-    def one(name: str) -> list[Job]:
+    def late() -> bool:
+        return until is not None and time.monotonic() > until
+
+    def one(name: str) -> None:
         label, search, pages, pause, days, read = BOARDS[name]
         terms = [t for i, t in enumerate(plan.get(name) or []) if slot is None or i % slots == slot % slots]
         found, seen, asked = [], set(), 0
+
+        def hand_over():
+            nonlocal found
+            for j in found:
+                j.origin = "boards"
+            if emit:
+                emit(found)
+            else:
+                with _lock:
+                    jobs.extend(found)
+            found = []
         try:
-            for term in terms:
-                for page in range(pages):
-                    rows, more = search(term, page, days, max_years)
-                    asked += 1
-                    fresh = [j for j in rows if j.title and j.url and j.url not in seen]
-                    seen.update(j.url for j in fresh)
-                    found += fresh
-                    usage.hit(name, len(rows))
-                    time.sleep(pause)
-                    if not more or not fresh:
-                        break
+            for turn in range(2):
+                for term in terms:
+                    for page in range(pages):
+                        if late():
+                            break
+                        rows, more = search(term, page, days, max_years)
+                        asked += 1
+                        fresh = [j for j in rows if j.title and j.url and j.url not in seen]
+                        seen.update(j.url for j in fresh)
+                        found += fresh
+                        usage.hit(name, len(rows))
+                        time.sleep(pause)
+                        if not more or not fresh:
+                            break
+                    if not read:
+                        hand_over()
+                if seen or not terms or pages < 10 or late() or turn:
+                    break
+                log.info("%s shows nothing at all, which is not like it: once more in a while", label)
+                time.sleep(AGAIN)
             if read:
                 mine = [j for j in found if _worth_reading(j)]
                 old = known([j.key for j in mine]) if known and mine else set()
+                mine = sorted((j for j in mine if j.key not in old), key=lambda j: not fields.focus(j.title))
+                with _lock:
+                    mine = mine[: left[0]]
+                    left[0] -= len(mine)
+                to_read = {id(j) for j in mine}
+                found = [j for j in found if id(j) not in to_read]
+                hand_over()  # the others needn't wait
                 for j in mine:
-                    with _lock:
-                        if j.key in old or left[0] <= 0:
-                            continue
-                        left[0] -= 1
-                    j.description = f"{posting_text(j.url)} {j.description}".strip()
-                    time.sleep(pause)
+                    if not late():
+                        j.description = f"{posting_text(j.url)} {j.description}".strip()
+                        time.sleep(pause)
+                    found.append(j)
         except Refused as ex:
             usage.hit(name, error=True)
             log.info("%s says no for now (%s): left alone for this run", label, ex)
         except Exception as ex:  # noqa: BLE001 - a board that changed its pages must not stop the others
             usage.hit(name, error=True)
             log.warning("%s could not be read (%s: %s)", label, type(ex).__name__, str(ex)[:120])
-        for j in found:
-            j.origin = "boards"
+        hand_over()
         if asked:
-            log.info("Boards  %-12s %2d terms, %2d pages, %4d postings", label, len(terms), asked, len(found))
-        return found
+            log.info("Boards  %-12s %2d terms, %2d pages, %4d postings", label, len(terms), asked, len(seen))
 
     names = [n for n in BOARDS if n not in off and plan.get(n)]
     if names:
         with ThreadPoolExecutor(max_workers=len(names)) as pool:
-            for found in pool.map(one, names):
-                jobs += found
+            list(pool.map(one, names))
     return jobs
 
 

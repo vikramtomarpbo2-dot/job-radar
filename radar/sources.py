@@ -3,11 +3,13 @@ import datetime as dt
 import email
 import imaplib
 import logging
+import math
 import os
 import re
-from collections import Counter
-from contextlib import nullcontext
+import threading
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from urllib.parse import quote
@@ -206,19 +208,46 @@ def _min_years(text: str):
     return v if v <= 30 else None
 
 
-def fetch_jobspy(cfg, slot=None) -> list[Job]:
+class _Site:
+    """How one site is asked in a scan: only so many searches at a time, and when it refuses it gets a break, then it is left alone."""
+    AT_ONCE = {"indeed": 4, "naukri": 4, "linkedin": 1, "bayt": 1, "glassdoor": 1}
+    BREAK = 25  # seconds without a question after a refusal
+    ENOUGH = {"bayt": 1, "linkedin": 8}  # refusals after which it is left alone (3 otherwise). LinkedIn refuses after about ten pages
+    # whatever the pause, and gives the first pages of the next search again: 14 refusals a scan were usual before there was a pause
+
+    def __init__(self, name: str):
+        self.name, self.refused, self.until, self.lock = name, 0, 0.0, threading.Lock()
+
+    @property
+    def closed(self) -> bool:
+        return self.refused >= self.ENOUGH.get(self.name, 3)
+
+    def refuse(self, why: str) -> None:
+        with self.lock:
+            self.refused, self.until = self.refused + 1, time.monotonic() + self.BREAK
+            if self.refused == self.ENOUGH.get(self.name, 3):
+                log.info("%s says no for now (%s): left alone for this run", JOBSPY_LABEL[self.name], why[:60])
+
+    def wait(self) -> None:
+        left = self.until - time.monotonic()
+        if left > 0 and not self.closed:
+            time.sleep(left)
+
+
+_sites: dict = {}  # name -> _Site, for the whole scan: one that said no stays closed when the scan runs a second hour's searches
+_REFUSAL = re.compile(r"\b(?:401|403|406|429)\b|blocked", re.I)
+
+
+def fetch_jobspy(cfg, slot=None, until: float | None = None, emit=None) -> list[Job]:
     """Indeed, LinkedIn, Naukri, Bayt, Glassdoor public searches. `slot` = which part of the day's searches to run
-    (cfg["slots"] parts, 8 by default, 24 in scale mode); None runs all."""
+    (cfg["slots"] parts, 8 by default, 24 in scale mode); None runs all. Every site goes through its own list at its own pace,
+    so a slow one doesn't hold up the others. No new search starts after `until` (time.monotonic). emit(postings) gets them as
+    they come in, instead of all at the end."""
     try:
         from jobspy import scrape_jobs
     except ImportError:
         log.warning("JobSpy not installed (pip install python-jobspy)")
         return []
-    import math
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Semaphore
-
-    linkedin = Semaphore(2)  # LinkedIn blocks an address that asks more than a few things at a time
     searches = _jobspy_searches(cfg)
     slots = int(cfg.get("slots", 8))
     if slot is not None:
@@ -227,8 +256,8 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
     if not searches:
         return []
     want, hours = int(cfg.get("results_per_search", 40)), int(cfg.get("hours_old", 36))
-    workers = max(1, min(6, int(cfg.get("workers", 1))))
-    fails, attempts, jobs = Counter(), Counter(), []
+    fails, attempts, skipped, jobs = Counter(), Counter(), Counter(), []
+    counts, total, lock = [{} for _ in searches], [0], threading.Lock()
 
     def num(v):
         return None if v is None or (isinstance(v, float) and math.isnan(v)) else v
@@ -236,70 +265,76 @@ def fetch_jobspy(cfg, slot=None) -> list[Job]:
     def txt(v):  # pandas fills gaps with NaN
         return "" if num(v) is None else str(v).strip()
 
-    def one(site, term, loc, n, back):
-        with linkedin if site == "linkedin" else nullcontext():
-            df = scrape_jobs(site_name=[site], search_term=term, location=loc["name"],
-                             country_indeed=loc.get("country") or loc["name"].lower(), results_wanted=n,
-                             hours_old=back, description_format="markdown", verbose=0)
-        return df.to_dict("records") if df is not None else []
+    def to_job(d, site, loc):
+        title, url = txt(d.get("title")), txt(d.get("job_url"))
+        if not title or not url:
+            return None
+        lo, hi, cur = num(d.get("min_amount")), num(d.get("max_amount")), txt(d.get("currency"))
+        pay = _salary(lo, hi, cur) if (lo or hi) else ""
+        if pay and txt(d.get("interval")):
+            pay += f" / {txt(d['interval']).replace('yearly', 'year').replace('monthly', 'month')}"
+        emails = d.get("emails")
+        emails = [e.strip() for e in emails.split(",") if e.strip()] if isinstance(emails, str) \
+            else [str(e) for e in emails] if isinstance(emails, list) else []
+        exp_text = txt(d.get("experience_range"))
+        years = _min_years(exp_text) if exp_text else None
+        desc = txt(d.get("description"))
+        if exp_text and exp_text not in desc:
+            desc = f"Experience: {exp_text}\n{desc}".strip()
+        return Job(title=title, company=txt(d.get("company")), location=txt(d.get("location")) or loc["name"],
+                   country=loc.get("label") or loc["name"], url=url, source=JOBSPY_LABEL[site], origin="jobspy", description=desc,
+                   posted=txt(d.get("date_posted"))[:10], salary=pay, emails=emails[:3], exp_months=years * 12 if years is not None else None)
 
-    def run_search(item):
-        term, loc, sites, wide, back = item
-        found, counts = [], {}
-        with ThreadPoolExecutor(max_workers=len(sites)) as pool:
-            futures = {site: pool.submit(one, site, term, loc, int(wide.get(site) or want), int(back or hours)) for site in sites}
-            for site, fut in futures.items():
-                key = "naukri_free" if site == "naukri" else site
-                attempts[site] += 1
-                try:
-                    rows = fut.result(timeout=420)
-                except Exception as ex:  # one board failing must not stop the others
-                    fails[site] += 1
-                    usage.hit(key, error=True)
-                    log.warning("JobSpy  %-9s %-40s failed: %s", site, f"{term} / {loc['name']}"[:40], str(ex)[:120])
-                    continue
-                counts[site] = len(rows)
-                usage.hit(key, len(rows))
-                for d in rows:
-                    title, url = txt(d.get("title")), txt(d.get("job_url"))
-                    if not title or not url:
-                        continue
-                    lo, hi, cur = num(d.get("min_amount")), num(d.get("max_amount")), txt(d.get("currency"))
-                    pay = _salary(lo, hi, cur) if (lo or hi) else ""
-                    if pay and txt(d.get("interval")):
-                        pay += f" / {txt(d['interval']).replace('yearly', 'year').replace('monthly', 'month')}"
-                    emails = d.get("emails")
-                    emails = [e.strip() for e in emails.split(",") if e.strip()] if isinstance(emails, str) \
-                        else [str(e) for e in emails] if isinstance(emails, list) else []
-                    exp_text = txt(d.get("experience_range"))
-                    years = _min_years(exp_text) if exp_text else None
-                    desc = txt(d.get("description"))
-                    if exp_text and exp_text not in desc:
-                        desc = f"Experience: {exp_text}\n{desc}".strip()
-                    found.append(Job(
-                        title=title,
-                        company=txt(d.get("company")),
-                        location=txt(d.get("location")) or loc["name"],
-                        country=loc.get("label") or loc["name"],
-                        url=url,
-                        source=JOBSPY_LABEL[site],
-                        origin="jobspy",
-                        description=desc,
-                        posted=txt(d.get("date_posted"))[:10],
-                        salary=pay,
-                        emails=emails[:3],
-                        exp_months=years * 12 if years is not None else None,
-                    ))
-        log.info("JobSpy  %-45s %s", f"{term} / {loc['name']}"[:45], " ".join(f"{JOBSPY_LABEL[s]} {n}" for s, n in counts.items()))
-        return found
+    def ask(site: _Site, i: int) -> None:
+        term, loc, _, wide, back = searches[i]
+        name, key = site.name, "naukri_free" if site.name == "naukri" else site.name
+        site.wait()
+        if site.closed or (until is not None and time.monotonic() > until):
+            with lock:
+                skipped[name] += 1
+            return
+        with lock:
+            attempts[name] += 1
+        try:
+            df = scrape_jobs(site_name=[name], search_term=term, location=loc["name"], country_indeed=loc.get("country") or loc["name"].lower(),
+                             results_wanted=int((wide or {}).get(name) or want), hours_old=int(back or hours), description_format="markdown", verbose=0)
+            rows = df.to_dict("records") if df is not None else []
+            why = str((getattr(df, "attrs", None) or {}).get("errors", {}).get(name) or "")
+        except Exception as ex:  # one search failing must not stop the others
+            rows, why = [], str(ex)
+            log.warning("JobSpy  %-9s %-40s failed: %s", name, f"{term} / {loc['name']}"[:40], why[:120])
+        if _REFUSAL.search(why):
+            site.refuse(why)
+        found = [j for j in (to_job(d, name, loc) for d in rows) if j]
+        usage.hit(key, len(rows), error=bool(why) and not rows)
+        with lock:
+            fails[name] += bool(why) and not rows
+            counts[i][name] = len(rows)
+            total[0] += len(found)
+            if not emit:
+                jobs.extend(found)
+        if emit and found:
+            emit(found)
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for found in pool.map(run_search, searches):
-            jobs += found
+    lists = {}
+    for i, s in enumerate(searches):
+        for name in s[2]:
+            lists.setdefault(name, []).append(i)
+    pools = []
+    for name, todo in lists.items():
+        site, pool = _sites.setdefault(name, _Site(name)), ThreadPoolExecutor(max_workers=_Site.AT_ONCE.get(name, 1))
+        pools.append((pool, [pool.submit(ask, site, i) for i in todo]))
+    for pool, running in pools:
+        for f in running:
+            f.result()
+        pool.shutdown()
+    for (term, loc, *_), n in zip(searches, counts):
+        log.info("JobSpy  %-45s %s", f"{term} / {loc['name']}"[:45], " ".join(f"{JOBSPY_LABEL[k]} {v}" for k, v in n.items()))
     for site, k in fails.items():
         if k == attempts[site] and k >= 2:  # every search failed: worth telling you; a single miss is just noise
             _err(JOBSPY_LABEL[site], f"all {k} searches failed this run (the site may be blocking automated searches)")
-    log.info("JobSpy  %d searches, %d postings", len(searches), len(jobs))
+    log.info("JobSpy  %d searches, %d postings%s", len(searches), total[0],
+             "; not asked: " + ", ".join(f"{JOBSPY_LABEL[k]} {v}" for k, v in skipped.items()) if skipped else "")
     return jobs
 
 

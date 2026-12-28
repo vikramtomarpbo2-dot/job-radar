@@ -48,8 +48,31 @@ class Plan(unittest.TestCase):
         jp = plan.build(CFG, 5, 5, scale=True)["jobspy"]
         term, loc, sites, want, back = next(s for s in sources._jobspy_searches(jp) if not s[0].startswith('"'))
         self.assertEqual((loc["name"], sites, want["indeed"], back), ("India", ["indeed", "linkedin", "naukri"], 1000, None))
-        near = {s[1]["name"]: s[2] for s in sources._jobspy_searches(jp) if not s[3]}
-        self.assertEqual(near, {"Pune, India": ["indeed", "linkedin", "naukri"], "Surat, India": ["indeed", "naukri"], "United Arab Emirates": ["indeed", "linkedin", "bayt"]})
+        near = {}
+        for day in range(4):  # LinkedIn takes turns
+            for s in sources._jobspy_searches(plan.build(CFG, day, 5, scale=True)["jobspy"]):
+                if not s[3]:
+                    near.setdefault(s[1]["name"], set()).update(s[2])
+        self.assertEqual(near, {"Pune, India": {"indeed", "linkedin", "naukri"}, "Surat, India": {"indeed", "naukri"}, "United Arab Emirates": {"indeed", "linkedin", "bayt"}})
+
+    def test_no_search_twice_in_an_hour(self):
+        for day in range(5):
+            found = plan.build(dict(CFG, jobspy=dict(CFG["jobspy"], daily=240)), day, 5, scale=True)["jobspy"]["searches"]
+            for h in range(24):
+                mine = [(s["term"], s["location"]["name"], bool(s.get("want"))) for s in found[h::24]]
+                self.assertEqual(len(mine), len(set(mine)))
+
+    def test_more_searches_ask_linkedin_no_more(self):
+        def asked(searches):
+            return [i for i, s in enumerate(searches) if "linkedin" in s["sites"] and not s.get("want")]
+        now = plan.build(CFG, 5, 5, scale=True)["jobspy"]["searches"]
+        before = plan.build(dict(CFG, jobspy=dict(CFG["jobspy"], daily=plan.LINKEDIN)), 5, 5, scale=True)["jobspy"]["searches"]
+        self.assertGreater(len(now), len(before))
+        self.assertLess(abs(len(asked(now)) - len(asked(before))), 0.1 * len(asked(before)))
+        hours = [sum(1 for i in asked(now) if i % 24 == h) for h in range(24)]
+        self.assertLessEqual(max(hours) - min(hours), 1)  # the same every hour
+        few = plan.build(dict(CFG, jobspy=dict(CFG["jobspy"], daily=100)), 5, 5, scale=True)["jobspy"]["searches"]
+        self.assertTrue(all("linkedin" in s["sites"] for s in few if s["location"]["name"] == "Pune, India"))
 
     def test_naukri_credit_is_spread_over_the_days_left(self):
         self.assertEqual(sources._naukri_share(1.79, 5, 9, 0.9, 12), 31)
