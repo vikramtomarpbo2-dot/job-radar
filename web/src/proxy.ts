@@ -6,6 +6,10 @@ const PUBLIC = ["/login", "/reset-password", "/s/"];
 /** Called from other sites on purpose, each with a key of its own instead of the login cookie. */
 const KEYED = /^\/api\/(?:autofill\/(?:data|cv|answer|applied)|telegram)$/;
 
+/** Google sends the browser back to "/" with one of these (the library's rule); the login page finishes the sign-in with it. */
+const ANSWER = ["amplifygen3_resume", "amplifygen3_code"];
+const WITH_ANSWER = [...ANSWER, "amplifygen3_mode", "amplifygen3_challenge", "amplifygen3_return", "error"];
+
 /** What a page of this app may load and run: its own files, scripts carrying this request's one-time nonce, and the
  *  Amplify backend. So a script that slips into a page (say through a job description) doesn't run and can't send anything out. */
 function contentPolicy(nonce: string) {
@@ -41,10 +45,13 @@ export function proxy(request: NextRequest) {
     return NextResponse.json({ error: "This request came from another website." }, { status: 403 });
   }
   if (path.startsWith("/api/")) return NextResponse.next();
-  if (!PUBLIC.some((p) => path.startsWith(p)) && !getSessionCookie(request, { baseUrl: `${process.env.AMPLIFY_BACKEND_URL}/auth` })) {
+  const query = request.nextUrl.searchParams;
+  const answered = path === "/" && ANSWER.some((k) => query.has(k)); // also when an old session cookie is still there
+  if (answered || (!PUBLIC.some((p) => path.startsWith(p)) && !getSessionCookie(request, { baseUrl: `${process.env.AMPLIFY_BACKEND_URL}/auth` }))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
+    if (path === "/") for (const k of WITH_ANSWER) if (query.has(k)) url.searchParams.set(k, query.get(k)!);
     return NextResponse.redirect(url);
   }
   const policy = contentPolicy(btoa(crypto.randomUUID()));

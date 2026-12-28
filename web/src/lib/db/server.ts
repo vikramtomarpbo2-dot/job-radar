@@ -29,18 +29,20 @@ export const currentUser = cache(async (): Promise<SessionUser | null> => {
   return u ? { id: u.id, email: u.email ?? null, name: u.name ?? null } : null;
 });
 
-/** Seeker's Rest has one owner: an email listed in allowed_users. */
-export const isOwner = cache(async (email: string | null | undefined): Promise<boolean> => {
+/** Seeker's Rest has one owner: an email listed in allowed_users, however they signed in (password or Google).
+ *  null = the list can't be read right now: no way in, but no reason to sign the owner out either. */
+export const isOwner = cache(async (email: string | null | undefined): Promise<boolean | null> => {
   if (!email) return false;
-  const { data } = await adminClient().from("allowed_users").select("email").eq("email", email.toLowerCase()).maybeSingle();
-  return Boolean(data);
+  const { data, error } = await adminClient().from("allowed_users").select("email").eq("email", email.toLowerCase()).maybeSingle();
+  return error ? null : Boolean(data);
 });
 
 /** For pages: the signed-in owner, or a redirect to the login page. Data calls run as service_role. */
 export async function requireOwnerPage() {
   const user = await currentUser();
   if (!user) redirect("/login");
-  if (!(await isOwner(user.email))) redirect("/login?error=not-owner");
+  const owner = await isOwner(user.email);
+  if (!owner) redirect(`/login?error=${owner === null ? "busy" : "not-owner"}`);
   return { supabase: adminClient(), user };
 }
 
@@ -48,7 +50,9 @@ export async function requireOwnerPage() {
 export async function requireOwnerApi() {
   const user = await currentUser();
   if (!user) return { error: NextResponse.json({ error: "Sign in again." }, { status: 401 }) } as const;
-  if (!(await isOwner(user.email))) return { error: NextResponse.json({ error: "This account has no access." }, { status: 403 }) } as const;
+  const owner = await isOwner(user.email);
+  if (owner === null) return { error: NextResponse.json({ error: "The database didn't answer. Try again in a minute." }, { status: 503 }) } as const;
+  if (!owner) return { error: NextResponse.json({ error: "This account has no access." }, { status: 403 }) } as const;
   return { supabase: adminClient(), user } as const;
 }
 

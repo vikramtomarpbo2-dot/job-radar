@@ -14,12 +14,14 @@ const FEATURES = [
   { icon: SquareKanban, label: "Track", hint: "Pipeline and follow-ups" },
 ];
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const q = await searchParams;
+  const error = typeof q.error === "string" ? q.error : undefined;
+  const fromGoogle = Boolean(q.amplifygen3_resume || q.amplifygen3_code); // src/proxy.ts sends Google's answer here
   // eslint-disable-next-line react-hooks/purity -- a fresh greeting on every visit
   const w = welcome(Math.floor(Math.random() * 1000));
   return (
-    <main className="relative flex min-h-dvh flex-col overflow-hidden px-5 lg:h-dvh">
+    <main className="relative flex min-h-dvh flex-col overflow-hidden px-5">
       <header className="flex items-center gap-2.5 py-5 md:px-4">
         <LogoMark className="rounded-[9px] shadow-[0_8px_24px_-10px_rgba(124,58,237,0.8)]" />
         <span className="font-display text-[17px] leading-none">{APP_NAME}</span>
@@ -52,7 +54,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <span className="absolute inset-[22%] rounded-full bg-[radial-gradient(circle,rgba(124,58,237,0.35),transparent_65%)] blur-2xl" />
           </div>
           <div className="reveal relative mx-auto w-full max-w-[440px]" style={{ "--d": 3 } as React.CSSProperties}>
-            <LoginForm initialError={error} />
+            <LoginForm initialError={error} fromGoogle={fromGoogle} />
           </div>
         </div>
       </div>

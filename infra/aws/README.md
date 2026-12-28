@@ -28,6 +28,22 @@ it can side by side, and it skips more scans when the month's share runs out too
 With the Pro plan (Amplify console → the app → Manage plan; $20 a month, AWS credits can pay it) there are 300: then choose "Pro" in
 Settings → Free max. The clean-up every morning (`cleanup_jobs`) keeps the database far below 1 GB.
 
+## Who can sign in
+
+One account: the address in the database table `allowed_users`. It gets in with its password or with "Continue with Google"; every page, every
+API route and the database's own rules check the address again. Any other Google account is told that it has no access and signed out (the
+backend still keeps an empty account for it; it can't read or change anything).
+
+Google sign-in belongs to the live site only (`env.production` in `web/amplify.jsonc`; that block replaces the general one whole):
+
+1. Google Cloud console → Google Auth Platform → Clients → Create client → Web application, with the redirect address
+   `https://job-radar.backend.amplify.app/auth/callback/google`.
+2. Its client secret goes into the GitHub secret `GOOGLE_CLIENT_SECRET`, nowhere else. `aws-setup.yml` copies it to the site's backend. A
+   deployment fails (and the old version stays live) while the settings name a secret that isn't there, so this comes before step 3.
+3. The client ID, which is no secret, goes into `web/amplify.jsonc` as `socialProviders.google.clientId`.
+
+A new secret: add one to the same client at Google, change the GitHub secret, run `aws-setup.yml` again, deploy again, then switch off the old one.
+
 ## How many applications a day
 
 Settings → Auto-apply sets the most a day (up to 300). The scanner starts lower and grows from the best of the last days (`allowance()` in

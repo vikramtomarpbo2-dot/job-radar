@@ -7,6 +7,7 @@ import http from "node:http";
 import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { CODES, JOB, OWNER, STRANGER, start } from "./backend.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), web = path.join(here, "..");
@@ -81,6 +82,48 @@ describe("who gets in", () => {
     const r = await call(`/jobs/${JOB}`, { headers: owner });
     assert.equal(r.status, 200);
     assert.match(await r.text(), /Engineer/);
+  });
+
+  test("Google's answer comes in at / and reaches the login page, and nothing else rides along", async () => {
+    const at = async (p, headers = {}) => { const r = await call(p, { headers }), u = new URL(r.headers.get("location"), APP); assert.equal(r.status, 307, p); assert.equal(u.origin.replace("localhost", "127.0.0.1"), APP, p); return u.pathname + u.search; };
+    const answer = "amplifygen3_mode=token&amplifygen3_return=L2pvYnM&amplifygen3_resume=one-time";
+    for (const headers of [{}, session("an-old-one"), owner]) { // an old session cookie may still be there
+      const u = new URL(await at(`/?next=https://evil.example&${answer}&x=1`, headers), APP);
+      assert.equal(u.pathname, "/login");
+      assert.deepEqual(Object.fromEntries(u.searchParams), { amplifygen3_mode: "token", amplifygen3_return: "L2pvYnM", amplifygen3_resume: "one-time" });
+    }
+    assert.equal(await at("/?error=access_denied&next=//evil.example"), "/login?error=access_denied");
+    assert.equal(await at(`/jobs?${answer}`), "/login"); // only the first page is Google's way in
+    const page = async (q) => (await (await call(`/login${q}`)).text()).replace(/<script[\s\S]*?<\/script>/g, "");
+    assert.match(await page(""), /Continue with Google/);
+    assert.match(await page(`?${answer}`), /Signing you in/);
+    assert.match(await page("?error=access_denied"), /was cancelled/);
+    for (const odd of ["constructor", "__proto__", "<b>hi</b>"]) assert.match(await page(`?error=${encodeURIComponent(odd)}`), /Sign-in failed\. Try again\./, odd);
+  });
+
+  test("while the list of who may come in can't be read, nobody gets in and nobody is called a stranger", async () => {
+    backend.state.asleep = true;
+    assert.deepEqual(await (await call("/api/auth/check", { headers: owner })).json(), { signedIn: true, owner: null });
+    assert.equal((await call("/api/scan", { headers: owner })).status, 503);
+    const r = await call("/", { headers: owner }), text = (r.headers.get("location") ?? "") + await r.text();
+    assert.match(text, /\/login\?error=busy/);
+    assert.doesNotMatch(text, /not-owner|Asha|9000000000/);
+  });
+
+  test("the sign-in settings hold no secret and keep sign-up closed", () => {
+    const { config, error } = ts.parseConfigFileTextToJson("amplify.jsonc", readFileSync(path.join(web, "amplify.jsonc"), "utf8"));
+    assert.equal(error, undefined);
+    const all = [config.backend?.auth, ...Object.values(config.env ?? {}).map((e) => e.backend?.auth)].filter(Boolean); // a block for one environment replaces the general one whole
+    assert.ok(all.length);
+    for (const auth of all) {
+      assert.deepEqual(auth.emailAndPassword, { enabled: true, disableSignUp: true, minPasswordLength: 12 });
+      for (const [name, p] of Object.entries(auth.socialProviders ?? {})) {
+        assert.match(p.clientSecret, /^\$\{env:[A-Z_]+\}$/, `${name}: only the name of the secret, never the secret`);
+        if (name === "google") assert.match(p.clientId, /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/);
+        assert.equal(auth.account?.accountLinking?.enabled, true, "otherwise the owner's own address is refused");
+        assert.equal(auth.account.accountLinking.trustedProviders, undefined, "link only an address that Google says is verified");
+      }
+    }
   });
 });
 

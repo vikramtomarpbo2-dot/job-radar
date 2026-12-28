@@ -23,7 +23,7 @@ export function rows() {
 }
 
 export async function start() {
-  const state = { db: rows(), log: [], files: [] };
+  const state = { db: rows(), log: [], files: [], asleep: false };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x"), chunks = [];
     for await (const c of req) chunks.push(c);
@@ -48,6 +48,7 @@ export async function start() {
     const signed = /AWS4-HMAC/.test(req.headers.authorization || "");
     state.log.push({ kind: "db", method: req.method, path: url.pathname, query: url.search, body, signed });
     if (!signed) return send(401, { message: "not signed" });
+    if (state.asleep) return send(503, { code: "57P03", message: "the database system is starting up" });
     if (path.includes("rpc")) {
       const a = JSON.parse(body || "{}"), t = state.db.autofill_tokens.find((x) => x.hash === sha(a.p_token || "")), p = state.db.profile[0];
       if (table === "autofill_data") return t ? send(200, { ...p, cv_name: p.cv_file_name, cv_url: null }) : send(400, { message: "invalid autofill key" });
@@ -74,5 +75,5 @@ export async function start() {
     return answer(added, 201);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  return { state, url: `http://127.0.0.1:${server.address().port}`, reset: () => { state.db = rows(); state.log.length = 0; state.files.length = 0; }, close: () => server.close() };
+  return { state, url: `http://127.0.0.1:${server.address().port}`, reset: () => { state.db = rows(); state.log.length = 0; state.files.length = 0; state.asleep = false; }, close: () => server.close() };
 }
