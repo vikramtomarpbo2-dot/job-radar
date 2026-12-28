@@ -5,7 +5,7 @@ tried in order until one answers (what each one gives a day, as read on 28 Decem
               the account (or the scanner's role may not call it), its first refusal skips it for the rest of the run.
               BEDROCK_MODEL and BEDROCK_REGION pick another model or region.
   gemini      Google's free tier (GEMINI_API_KEY): 500 answers on each Flash-Lite, 20 on each full Flash model.
-  gemma       Google's open models with the same key: 14,400 answers on each of two models, 16,000 tokens a minute each.
+  gemma       Google's open models with the same key: 14,400 answers on each, but 16,000 tokens a minute, and it is often overloaded.
   groq        gpt-oss-120b, gpt-oss-20b and Qwen (GROQ_API_KEY): 100 answers and 200,000 tokens on each.
   cloudflare  Gemma 4 and gpt-oss-120b (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN): 10,000 "neurons", about 85 batches of
               scores. It doesn't train on what it reads.
@@ -13,7 +13,7 @@ tried in order until one answers (what each one gives a day, as read on 28 Decem
 
 A service without its key is skipped. Scoring takes many answers, so Gemini and Gemma share it and Groq comes last; writing takes few
 that matter, so it starts at Groq and Gemini's full Flash. AI_OFF="gemma,openrouter" leaves services out.
-Your email address, phone number and links are taken out of the CV before any of them reads it.
+Your email address, phone number and LinkedIn address are taken out of the CV before any of them reads it.
 """
 import json
 import logging
@@ -36,8 +36,8 @@ API = BASE + "/models/{model}:generateContent"
 _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|computer")
 _GEMMA = re.compile(r"^gemma-\d+-\d\db")  # the big ones, 26B and 31B
 BATCH = 10   # jobs per scoring call
-# Where each scoring call at a time starts asking, the first ones for a few jobs. Two on Flash-Lite take about two thirds of the jobs and
-# three on Gemma, which needs half a minute for an answer, the rest: so Flash-Lite's daily quota lasts for 12,000 jobs instead of 8,500.
+# Where each scoring call at a time starts asking, the first ones for a few jobs: two on Flash-Lite, and three on Gemma, which needs half a
+# minute for an answer. What Gemma takes in every scan makes Flash-Lite's daily quota last longer.
 LANES = ("gemini", "gemma", "gemini", "gemma", "gemma")
 FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash"]
 GEMMA_USUAL = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
@@ -245,13 +245,8 @@ def _turn(model: str, prompt: str) -> float | None:
         start = max(now, _free_at.get(model, 0))
         if start - now > 25:
             return None
-        _free_at[model] = start + _share(prompt)
+        _free_at[model] = start + 60 * len(prompt) / 4.4 / GEMMA_MINUTE
         return start - now
-
-
-def _share(prompt: str) -> float:
-    """The seconds of a Gemma model's minute that a question takes."""
-    return 60 * len(prompt) / 4.4 / GEMMA_MINUTE
 
 
 def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) -> str:
@@ -328,11 +323,8 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
             if r.status_code in (500, 503):
                 attempt += 1  # "high demand": a moment later it often answers
                 busy = busy or attempt == tries
-                if name == "gemma":
-                    with _gate:
-                        _free_at[model] -= _share(prompt)  # it read nothing
-                if attempt < tries:
-                    time.sleep(min(6 if name == "gemma" else 8 * attempt, max(0.0, left - 5)))
+                if attempt < tries and name != "gemma":  # Gemma's next turn is some seconds away anyhow: a refused question counts too
+                    time.sleep(min(8 * attempt, max(0.0, left - 5)))
                 continue
             if r.status_code in (401, 403) or (r.status_code == 400 and "api key" in r.text.lower()):
                 DOWN.update(("gemini", "gemma"))
