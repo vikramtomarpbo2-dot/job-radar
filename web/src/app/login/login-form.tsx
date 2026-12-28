@@ -14,6 +14,7 @@ const ERRORS: Record<string, string> = {
   "not-owner": "That account doesn't have access to Seeker’s Rest.",
   "busy": "Couldn't check your access just now. Try again in a minute.",
   "link-expired": "That link expired. Tap “Forgot password?” to get a new one.",
+  "client_user_mismatch": "That account doesn't have access to Seeker’s Rest.", // Google's own refusal: the client is for one account
   "access_denied": "Google sign-in was cancelled.",
   "account_not_linked": "That Google account can't be used here. Sign in with your password.",
   "invalid_code": "Google refused the sign-in. Try again, or use your password.",

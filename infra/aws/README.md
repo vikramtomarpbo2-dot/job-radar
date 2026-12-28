@@ -31,12 +31,13 @@ Settings → Free max. The clean-up every morning (`cleanup_jobs`) keeps the dat
 ## Who can sign in
 
 One account: the address in the database table `allowed_users`. It gets in with its password or with "Continue with Google"; every page, every
-API route and the database's own rules check the address again. Any other Google account is told that it has no access and signed out (the
-backend still keeps an empty account for it; it can't read or change anything).
+API route and the database's own rules check the address again. Google refuses other accounts by itself, because the client below is a personal
+one; if one came through all the same, it would be told that it has no access and signed out.
 
 Google sign-in belongs to the live site only (`env.production` in `web/amplify.jsonc`; that block replaces the general one whole):
 
-1. Google Cloud console → Google Auth Platform → Clients → Create client → Web application, with the redirect address
+1. Signed in to Google with exactly that address: https://console.cloud.google.com/auth/overview/personal (Personal mode: only the account that
+   made the client can use it, no review by Google) → Web application, with the redirect address
    `https://job-radar.backend.amplify.app/auth/callback/google`.
 2. Its client secret goes into the GitHub secret `GOOGLE_CLIENT_SECRET`, nowhere else. `aws-setup.yml` copies it to the site's backend. A
    deployment fails (and the old version stays live) while the settings name a secret that isn't there, so this comes before step 3.
