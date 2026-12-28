@@ -2,6 +2,7 @@ name: AWS setup
 
 # Copies settings and keys from GitHub secrets into AWS (no secret passes through anyone's chat or laptop):
 #  - the website's variables on the Amplify app (job-radar), for production only: previews of a branch get no real key
+#  - the secret of "Continue with Google", for the site's backend alone
 #  - the scanner's keys into SSM Parameter Store (/seekers-rest/scanner, encrypted), for the Lambda scanner
 # Amplify builds the site itself on every push (main → production, other branches → preview), picking these up.
 # Runs when this file changes, or by hand.
@@ -116,3 +117,16 @@ jobs:
             --value "file://$f" --description "Seeker's Rest scanner keys (copied from GitHub secrets)" > /dev/null
           rm -f "$f"
           echo "Saved /seekers-rest/scanner"
+
+      - name: Google sign-in (only the site's backend gets the secret)
+        working-directory: web
+        env:
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          secret="$(printf %s "$GOOGLE_CLIENT_SECRET" | tr -d '[:space:]')"
+          case "$secret" in
+            "") echo "::warning::GOOGLE_CLIENT_SECRET is not set in GitHub secrets" ;;
+            GOCSPX-*) printf %s "$secret" | aws amplifygen3 var set GOOGLE_CLIENT_SECRET --secret --scope BACKEND --app "$APP" -e production ;;
+            *) echo "::error::GOOGLE_CLIENT_SECRET doesn't look like a Google client secret (it starts with GOCSPX-)"; exit 1 ;;
+          esac
