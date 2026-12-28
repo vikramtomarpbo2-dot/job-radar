@@ -7,6 +7,7 @@ python main.py --mode debug-gmail   # list links found in your alert emails (not
 python main.py --mode test-replies  # read recruiter replies and print the answers it would send; sends and saves nothing
 python main.py --mode test-apply    # write 3 applications with their CVs and print them; sends and saves nothing
 python main.py --mode test-contacts # read 12 company websites for a hiring address and print them; saves nothing
+python main.py --mode test-ai       # ask every AI service and model about an invented candidate and compare them; saves nothing
 python main.py --only adzuna        # run one source
 
 SCAN picks how much to fetch (set by the workflow schedule):
@@ -39,7 +40,7 @@ from types import SimpleNamespace
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, boards, bounces, careers, contacts, cv_versions, db, fields, hr_book, hr_numbers, mailer, notify, pace, plan, privacy, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
+from radar import ai, ai_check, boards, bounces, careers, contacts, cv_versions, db, fields, hr_book, hr_numbers, mailer, notify, pace, plan, privacy, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -229,7 +230,7 @@ def daily_notifications(now: dt.datetime, min_alert: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", default="run", choices=["run", "dry-run", "test-telegram", "test-wati", "debug-gmail", "test-replies", "test-apply", "test-contacts"])
+    ap.add_argument("--mode", default="run", choices=["run", "dry-run", "test-telegram", "test-wati", "debug-gmail", "test-replies", "test-apply", "test-contacts", "test-ai"])
     ap.add_argument("--only", choices=list(SOURCES) + ["watchlist", "posts"])
     args = ap.parse_args()
 
@@ -304,6 +305,9 @@ def main():
     if args.mode == "test-apply":
         mailer.preview(cfg, profile, now)
         return
+    if args.mode == "test-ai":
+        ai_check.run(now)
+        return
     if args.mode == "test-contacts":
         contacts.preview(cfg, now)
         return
@@ -370,7 +374,7 @@ def main():
     if new and ai.enabled() and args.mode != "dry-run":
         kinds = {j.uid: fields.verdict(j)[0] for j in new}  # your fields first, so the free AI quota goes to them
         new.sort(key=lambda j: (kinds[j.uid] == "own", fields.focus(j.title), kinds[j.uid] == "open", j.score), reverse=True)
-        scored = ai.score(new, profile, limit=500 if scale else 160, budget_s=600 if scale else 360)
+        scored = ai.score(new, profile, limit=1200 if scale else 160, budget_s=600 if scale else 360)
         if scored:  # the AI sometimes finds a job for you behind an odd title; one it had no time for is only kept when it is your field
             new = [j for j in new if j.ai_score is not None or kinds[j.uid]]
     found, new = new, [j for j in new if not j.weak]  # weak ones are saved out of sight, so they aren't read again
