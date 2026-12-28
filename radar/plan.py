@@ -36,6 +36,7 @@ DEFAULT_BUDGET = {"jsearch": 6, "naukri": 12, "jobspy": 48, "adzuna": 6}  # sear
 SCALE_BUDGET = {"jobspy": 1280, "adzuna": 10}  # besides the searches across India
 LINKEDIN = 640  # LinkedIn gets no more of the searches by place than when there were this many a day: at that number it began to refuse
 WIDE = {"indeed": 1000, "naukri": 400, "linkedin": 100}  # results asked for in a search across India
+NEAR = {"naukri": 100}  # and by place, where it isn't the number in the settings (50): half of Naukri's searches had more
 CONTACT = ["interested candidates can share", "interested candidates can send", "interested candidates", "interested candidate can",
            "updated resume", "updated cv", "share your updated cv", "share your resume", "share cv", "send resume", "send your cv", "your resume to",
            "resume at", "cv at", "resume on", "email id", "mail id", "contact number", "contact person", "hr contact", "call or whatsapp",
@@ -157,20 +158,22 @@ def allocate(ts, locs, budget, index, repeat=False):
 def _once_an_hour(searches: list[dict], slots: int) -> list[dict]:
     """A role you go for first is searched twice a day in the same place: not both in the same hour, as far as that can be avoided."""
     out, asked = list(searches), [set() for _ in range(slots)]
+    near = [i for i, s in enumerate(out) if not s.get("want")]  # the searches across India stay where they are
 
-    def what(s):
-        return s["term"], s["location"]["name"], bool(s.get("want"))
-    for i, s in enumerate(out):
-        had, me = asked[i % slots], what(s)
+    def what(i):
+        return out[i]["term"], out[i]["location"]["name"]
+    for n, i in enumerate(near):
+        had, me = asked[i % slots], what(i)
         if me in had:  # changes places with a later search, or with an earlier one that may move here
-            j = next((j for j in range(i + 1, len(out)) if what(out[j]) not in had), None)
+            j = next((j for j in near[n + 1:] if what(j) not in had), None)
             if j is None:
-                j = next((j for j in range(i) if what(out[j]) not in had and me not in asked[j % slots]), None)
+                j = next((j for j in near[:n] if what(j) not in had and me not in asked[j % slots]), None)
                 if j is not None:
-                    asked[j % slots] ^= {what(out[j]), me}
+                    asked[j % slots] -= {what(j)}
+                    asked[j % slots].add(me)
             if j is not None:
                 out[i], out[j] = out[j], out[i]
-        had.add(what(out[i]))
+        had.add(what(i))
     return out
 
 
@@ -246,7 +249,7 @@ def build(cfg, day_index: int, run_index: int = 0, scale: bool = False) -> dict:
     def since(l):  # a place whose turn for a term comes every few days looks back that far, a week at most
         return min(168, max(fresh, round(24 * len(turn) / max(1, turns[l["country"], l["city"]])) + 24))
     asks = [dict(search(f'"{p}"', l, want=WIDE), sites=["indeed"]) for l in wide[:1] if "indeed" in sites for p in CONTACT + CONTACT[12:] + CONTACT[:12]]
-    jp["searches"] = asks + [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l)) for t, l in pairs]
+    jp["searches"] = asks + [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l), **({"near": NEAR} if scale else {})) for t, l in pairs]
     jp["slots"] = 24 if scale else 8
     if scale:
         jp["searches"] = _once_an_hour(jp["searches"], jp["slots"])

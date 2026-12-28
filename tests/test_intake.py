@@ -138,6 +138,16 @@ class Sites(unittest.TestCase):
         self.run_it(lambda **_: self.frame([{"title": "A", "job_url": "https://x"}]), [("A", ("indeed",))], emit=got.append)
         self.assertEqual([j.title for part in got for j in part], ["A"])
 
+    def test_a_big_board_that_shows_nothing_is_asked_once_more(self):
+        answers = iter([[], [], [post("Data Analyst")], [], [], []])
+        with mock.patch.dict(boards.BOARDS, {"shine": ("Shine", lambda *a: (next(answers), False), 15, 0, 2, False)}, clear=True), mock.patch.object(usage, "hit"), \
+                mock.patch.object(boards, "AGAIN", 0):
+            cfg = {"searches": {"shine": ["Data Analyst", "MIS Executive"]}, "slots": 1}
+            self.assertEqual(len(boards.fetch(cfg, 0)), 1)
+            answers = iter([[]] * 4)
+            self.assertEqual(boards.fetch(cfg, 0), [])  # twice, not for ever
+            self.assertEqual(list(answers), [])
+
     def test_boards_hand_over_early_and_read_what_matters_most(self):
         def search(term, page, days, years):
             return [post(f"{term} {i}") for i in range(3)], False

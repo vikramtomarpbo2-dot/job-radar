@@ -51,7 +51,7 @@ class Plan(unittest.TestCase):
         near = {}
         for day in range(4):  # LinkedIn takes turns
             for s in sources._jobspy_searches(plan.build(CFG, day, 5, scale=True)["jobspy"]):
-                if not s[3]:
+                if "indeed" not in s[3]:  # not one across India
                     near.setdefault(s[1]["name"], set()).update(s[2])
         self.assertEqual(near, {"Pune, India": {"indeed", "linkedin", "naukri"}, "Surat, India": {"indeed", "naukri"}, "United Arab Emirates": {"indeed", "linkedin", "bayt"}})
 

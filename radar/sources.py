@@ -190,7 +190,7 @@ def _jobspy_searches(cfg):
     when there is one."""
     default_sites = [s for s in cfg.get("sites", ["indeed", "linkedin"]) if s in JOBSPY_LABEL]
     if cfg.get("searches") is not None:
-        return [(s["term"], s["location"], [x for x in (s.get("sites") or default_sites) if x in JOBSPY_LABEL], s.get("want") or {}, s.get("hours"))
+        return [(s["term"], s["location"], [x for x in (s.get("sites") or default_sites) if x in JOBSPY_LABEL], s.get("want") or s.get("near") or {}, s.get("hours"))
                 for s in cfg["searches"] if s.get("term") and (s.get("location") or {}).get("name")]
     kws = [k.strip() for k in cfg.get("keywords", []) if str(k).strip()]
     locs = [l for l in cfg.get("locations", []) if l.get("name")]
