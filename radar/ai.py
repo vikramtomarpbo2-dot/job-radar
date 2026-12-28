@@ -36,10 +36,9 @@ API = BASE + "/models/{model}:generateContent"
 _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|computer")
 _GEMMA = re.compile(r"^gemma-\d+-\d\db")  # the big ones, 26B and 31B
 BATCH = 10  # jobs per scoring call: 20 made answers so long that they were cut off and lost
-# Where each scoring call at a time starts asking. Three on Flash-Lite, with the pause after each, are about 14 calls a minute, inside
-# the free plan's 15. Three on Gemma, which needs half a minute for an answer, take a share of every scan, so that Flash-Lite's daily
-# quota lasts all day.
-LANES = ("gemini", "gemini", "gemini", "gemma", "gemma", "gemma")
+# Where each scoring call at a time starts asking, the first ones for a few jobs. Two on Flash-Lite take about two thirds of the jobs and
+# three on Gemma, which needs half a minute for an answer, the rest: so Flash-Lite's daily quota lasts for 12,000 jobs instead of 8,500.
+LANES = ("gemini", "gemma", "gemini", "gemma", "gemma")
 FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash"]
 GEMMA_USUAL = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
 ORDER = {"score": ("bedrock", "gemini", "gemma", "cloudflare", "openrouter", "groq"),
