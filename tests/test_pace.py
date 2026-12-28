@@ -77,7 +77,7 @@ class SideBySide(unittest.TestCase):
             self.assertEqual(ai.score(jobs, PROFILE), 0)
         self.assertLessEqual(ask.call_count, 1 + 3 * 2 + 2)  # three turns each, and once more for both together
 
-    def test_gemini_is_asked_about_twice_as_many_at_once(self):
+    def test_gemini_scores_what_is_outside_your_fields_twenty_at_a_time(self):
         jobs, asked = [job(f"Job {i}", score=None) for i in range(40)], []
 
         def answer(batch, _, first, only=False):
@@ -89,6 +89,12 @@ class SideBySide(unittest.TestCase):
             self.assertEqual(ai.score(jobs, PROFILE), 40)
         self.assertEqual([j.ai_score for j in jobs], list(range(40)))
         self.assertEqual(asked, [("gemini", 20, True), ("gemini", 10, False), ("gemini", 10, False), ("gemini", 20, True)])
+        asked.clear()
+        jobs = [job(f"Business Analyst {i}", score=None) for i in range(20)] + [job(f"Dentist {i}", score=None) for i in range(20)]
+        with mock.patch.object(ai, "_score_batch", side_effect=lambda b, _, f, only=False: asked.append(len(b)) or [{"i": 0, "score": 1}]), \
+                mock.patch.object(ai.time, "sleep"), mock.patch.object(ai, "LANES", ("gemini",)):
+            ai.score(jobs, PROFILE)
+        self.assertEqual(asked, [10, 10, 20])
 
     def test_stops_when_no_ai_answers(self):
         jobs = [job(f"Job {i}", score=None) for i in range(200)]

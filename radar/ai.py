@@ -36,7 +36,6 @@ API = BASE + "/models/{model}:generateContent"
 _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|computer")
 _GEMMA = re.compile(r"^gemma-\d+-\d\db")  # the big ones, 26B and 31B
 BATCH = 10   # jobs per scoring call
-DOUBLE = 2   # batches in one call to Gemini, whose answers a day are few. The others would need too long for so many, or don't take them
 # Where each scoring call at a time starts asking, the first ones for a few jobs. Two on Flash-Lite take about two thirds of the jobs and
 # three on Gemma, which needs half a minute for an answer, the rest: so Flash-Lite's daily quota lasts for 12,000 jobs instead of 8,500.
 LANES = ("gemini", "gemma", "gemini", "gemma", "gemma")
@@ -613,6 +612,9 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
     ptext = _profile_text(profile)
     start, stop, failed = time.monotonic(), threading.Event(), []
     batches = [todo[b:b + BATCH] for b in range(0, len(todo), BATCH)]
+    # Gemini has few answers a day. Outside your fields it scores two batches in one: its scores then move by 8 points, against 4 when the
+    # same question is asked twice, so the jobs that matter most are still asked about by ten
+    mine = [any(fields.verdict(j)[0] == "own" for j in b) for b in batches]
 
     def one(batch, first):
         """The AI's answers for one batch, or None when none came."""
@@ -651,12 +653,14 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
     def lane(first):
         while not stop.is_set() and (budget_s is None or time.monotonic() - start <= budget_s):
             with lock:
-                mine = [turn.popleft() for _ in range(min(len(turn), DOUBLE if first == "gemini" else 1))]
-            if not mine:
+                ks = [turn.popleft()] if turn else []
+                if first == "gemini" and turn and not mine[ks[0]] and not mine[turn[0]]:
+                    ks.append(turn.popleft())
+            if not ks:
                 return
-            if len(mine) > 1 and together(mine, first):
-                mine = []
-            for k in mine:
+            if len(ks) > 1 and together(ks, first):
+                ks = []
+            for k in ks:
                 answer = one(batches[k], first)
                 if answer != "later":
                     answers[k] = answer
