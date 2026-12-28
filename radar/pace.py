@@ -22,13 +22,18 @@ BIG = {1, 4, 7, 10, 13, 16, 19, 22}  # UTC: the bigger scans, which always run (
 PLAN_HOURS = {"free": 100, "pro": 300}
 AWAKE = 0.5     # BCU-hours per hour that the database is awake
 TAIL = 4        # minutes it stays awake after a scan, less the ones before the scan's first question
-VISITS = 0.25   # BCU-hours a day for you opening the app
+VISITS = 0.7    # BCU-hours a day for you opening the app (AWS's own request counts of 25 and 26 December 2026, less the scans)
 
 
-def hours_of(hour: int) -> list[int]:
-    """The hours whose searches this scan runs: its own, and those left out right before it."""
+def runs(hour: int, every: int = 1) -> bool:
+    """A scan runs at this hour: the big ones always, the small ones not at night, and only every second or third when hours are short."""
+    return hour in BIG or (hour not in NIGHT_OFF and hour % every == 0)
+
+
+def hours_of(hour: int, every: int = 1) -> list[int]:
+    """The hours whose searches this scan runs: its own, and those left out right before it. So fewer scans don't mean fewer searches."""
     out = [hour]
-    while (out[0] - 1) % 24 in NIGHT_OFF and len(out) < 24:
+    while not runs((out[0] - 1) % 24, every) and len(out) < 24:
         out.insert(0, (out[0] - 1) % 24)
     return out
 
@@ -40,7 +45,7 @@ def resting(scan: str, hour: int) -> bool:
 
 def next_in(hour: int, every: int = 1) -> int:
     """Hours until the next scan, when the small ones run every hour, or only every second or third (thin_out)."""
-    return next(n for n in range(1, 25) if (h := (hour + n) % 24) in BIG or (h not in NIGHT_OFF and h % every == 0))
+    return next(n for n in range(1, 25) if runs((hour + n) % 24, every))
 
 
 def limit(cfg: dict) -> int:

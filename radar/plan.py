@@ -13,7 +13,8 @@ the Indian locations; Bayt only the Gulf ones.
 Scale mode ("Free max") spreads LinkedIn / Indeed / Naukri searches over 24 hourly runs instead of 8, allows repeat
 searches through the day (new postings keep arriving), and raises the per-run Adzuna budget. It also searches every term
 once a day across the whole of India, several hundred results deep (WIDE): one such search on Indeed brought 20 new jobs,
-one in a single city 1 to 5. LinkedIn, which allows few requests, is asked for India and the places that matter most.
+one in a single city 1 to 5. LinkedIn, which allows few requests, is asked for India and the places that matter most, and gets
+no share of the searches added since (LINKEDIN).
 The roles to go for first (fields.focus) get twice as many of the searches by place. CONTACT asks Indeed for the postings
 that tell you where to write: half of them show an email address, against one in ten otherwise. More boards (boards.py)
 get every term once a day, and employers' own career sites (careers.py) are read once a day.
@@ -32,8 +33,9 @@ COUNTRIES = {  # label → JSearch country code, JobSpy/Indeed country, name wri
     "India": ("in", "india", "India"),
 }
 DEFAULT_BUDGET = {"jsearch": 6, "naukri": 12, "jobspy": 48, "adzuna": 6}  # searches a day (Adzuna: per run)
-SCALE_BUDGET = {"jobspy": 640, "adzuna": 10}  # besides the searches across India
-WIDE = {"indeed": 1000, "naukri": 200, "linkedin": 100}  # results asked for in a search across India
+SCALE_BUDGET = {"jobspy": 1280, "adzuna": 10}  # besides the searches across India
+LINKEDIN = 640  # LinkedIn gets no more of the searches by place than when there were this many a day: at that number it began to refuse
+WIDE = {"indeed": 1000, "naukri": 400, "linkedin": 100}  # results asked for in a search across India
 CONTACT = ["interested candidates can share", "interested candidates can send", "interested candidates", "interested candidate can",
            "updated resume", "updated cv", "share your updated cv", "share your resume", "share cv", "send resume", "send your cv", "your resume to",
            "resume at", "cv at", "resume on", "email id", "mail id", "contact number", "contact person", "hr contact", "call or whatsapp",
@@ -152,6 +154,21 @@ def allocate(ts, locs, budget, index, repeat=False):
     return out
 
 
+def _spare_linkedin(searches: list[dict], slots: int, budget: int, day_index: int) -> None:
+    """Takes LinkedIn off so many searches by place that it gets as many a day as with a budget of LINKEDIN, the same number every
+    hour. The others get it on another day."""
+    hours = [[s for s in searches[h::slots] if "linkedin" in s["sites"] and not s.get("want")] for h in range(slots)]
+    total = sum(map(len, hours))
+    if budget <= LINKEDIN:
+        return
+    keep = round(total * LINKEDIN / budget)
+    for h, mine in enumerate(hours):
+        n = keep // slots + (h < keep % slots)
+        for i, s in enumerate(mine):
+            if (i - day_index * n - h) % len(mine) >= n:
+                s["sites"] = [x for x in s["sites"] if x != "linkedin"]
+
+
 def build(cfg, day_index: int, run_index: int = 0, scale: bool = False) -> dict:
     """Returns a copy of cfg whose per-source query lists come from the universal search."""
     s = cfg.get("search") or {}
@@ -212,6 +229,7 @@ def build(cfg, day_index: int, run_index: int = 0, scale: bool = False) -> dict:
     jp["searches"] = asks + [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l)) for t, l in pairs]
     jp["slots"] = 24 if scale else 8
     if scale:
+        _spare_linkedin(jp["searches"], jp["slots"], budget("jobspy"), day_index)
         jp["workers"] = max(5, int(jp.get("workers") or 0))
         jp.setdefault("results_per_search", 50)
     out["jobspy"] = jp
