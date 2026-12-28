@@ -49,8 +49,8 @@ function routes(dir = path.join(web, "src/app/api"), at = "/api") {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? routes(path.join(dir, e.name), `${at}/${e.name}`)
     : e.name === "route.ts" ? [...readFileSync(path.join(dir, e.name), "utf8").matchAll(/export (?:async function|const) (GET|POST|PUT|PATCH|DELETE)\b/g)].map((m) => [m[1], at]) : []);
 }
-// answered without a login on purpose: each has its own key (tested below) or says only who is signed in
-const OPEN = new Set(["GET /api/auth/check", "POST /api/telegram", "GET /api/autofill/data", "GET /api/autofill/cv", "POST /api/autofill/answer", "POST /api/autofill/applied"]);
+// answered without a login on purpose: each has its own key (tested below)
+const OPEN = new Set(["POST /api/telegram", "GET /api/autofill/data", "GET /api/autofill/cv", "POST /api/autofill/answer", "POST /api/autofill/applied"]);
 
 describe("who gets in", () => {
   test("every API route refuses visitors and other accounts, new routes included", async () => {
@@ -77,8 +77,6 @@ describe("who gets in", () => {
   });
 
   test("the owner gets in", async () => {
-    assert.deepEqual(await (await call("/api/auth/check", { headers: owner })).json(), { signedIn: true, owner: true });
-    assert.deepEqual(await (await call("/api/auth/check", { headers: session(STRANGER) })).json(), { signedIn: true, owner: false });
     const r = await call(`/jobs/${JOB}`, { headers: owner });
     assert.equal(r.status, 200);
     assert.match(await r.text(), /Engineer/);
@@ -96,6 +94,8 @@ describe("who gets in", () => {
     assert.equal(await at(`/jobs?${answer}`), "/login"); // only the first page is Google's way in
     const page = async (q) => (await (await call(`/login${q}`)).text()).replace(/<script[\s\S]*?<\/script>/g, "");
     assert.match(await page(""), /Continue with Google/);
+    assert.doesNotMatch(await page(""), /<input|type="password"|Forgot/); // Google is the only way in
+    assert.equal(await at("/reset-password?token=x"), "/login");
     assert.match(await page(`?${answer}`), /Signing you in/);
     assert.match(await page("?error=access_denied"), /was cancelled/);
     for (const odd of ["constructor", "__proto__", "<b>hi</b>"]) assert.match(await page(`?error=${encodeURIComponent(odd)}`), /Sign-in failed\. Try again\./, odd);
@@ -103,7 +103,6 @@ describe("who gets in", () => {
 
   test("while the list of who may come in can't be read, nobody gets in and nobody is called a stranger", async () => {
     backend.state.asleep = true;
-    assert.deepEqual(await (await call("/api/auth/check", { headers: owner })).json(), { signedIn: true, owner: null });
     assert.equal((await call("/api/scan", { headers: owner })).status, 503);
     const r = await call("/", { headers: owner }), text = (r.headers.get("location") ?? "") + await r.text();
     assert.match(text, /\/login\?error=busy/);
@@ -115,8 +114,9 @@ describe("who gets in", () => {
     assert.equal(error, undefined);
     const all = [config.backend?.auth, ...Object.values(config.env ?? {}).map((e) => e.backend?.auth)].filter(Boolean); // a block for one environment replaces the general one whole
     assert.ok(all.length);
+    assert.deepEqual(config.env.production.backend.auth.emailAndPassword, { enabled: false }, "the live site has no password");
     for (const auth of all) {
-      assert.deepEqual(auth.emailAndPassword, { enabled: true, disableSignUp: true, minPasswordLength: 12 });
+      if (auth.emailAndPassword.enabled) assert.equal(auth.emailAndPassword.disableSignUp, true);
       for (const [name, p] of Object.entries(auth.socialProviders ?? {})) {
         assert.match(p.clientSecret, /^\$\{env:[A-Z_]+\}$/, `${name}: only the name of the secret, never the secret`);
         if (name === "google") assert.match(p.clientId, /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/);
@@ -139,7 +139,7 @@ describe("other websites", () => {
   });
 
   test("can't frame it, guess at its files or read its answers", async () => {
-    for (const p of ["/login", `/jobs/${JOB}`, "/api/scan", "/api/auth/check"]) {
+    for (const p of ["/login", `/jobs/${JOB}`, "/api/scan"]) {
       const h = (await call(p, { headers: owner })).headers;
       assert.equal(h.get("x-frame-options"), "DENY", p);
       assert.match(h.get("content-security-policy") ?? "", /frame-ancestors 'none'/, p);
@@ -154,7 +154,7 @@ describe("other websites", () => {
 
   test("a script that slips into a page has no way to run", async () => {
     const seen = new Set();
-    for (const p of ["/login", "/reset-password?token=x", `/jobs/${JOB}`, "/", "/settings", "/profile"]) {
+    for (const p of ["/login", `/jobs/${JOB}`, "/", "/settings", "/profile"]) {
       const r = await call(p, { headers: owner }), html = await r.text(), csp = r.headers.get("content-security-policy");
       const nonce = csp.match(/script-src 'self' 'nonce-([A-Za-z0-9+/=]{20,})' 'strict-dynamic'/)?.[1];
       assert.ok(nonce, `${p}: ${csp}`);

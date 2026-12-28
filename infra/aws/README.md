@@ -30,9 +30,13 @@ Settings → Free max. The clean-up every morning (`cleanup_jobs`) keeps the dat
 
 ## Who can sign in
 
-One account: the address in the database table `allowed_users`. It gets in with its password or with "Continue with Google"; every page, every
-API route and the database's own rules check the address again. Google refuses other accounts by itself, because the client below is a personal
-one; if one came through all the same, it would be told that it has no access and signed out.
+One account: the address in the database table `allowed_users`, and only with "Continue with Google"; there is no password. Every page, every API
+route and the database's own rules check the address again. Google refuses other accounts by itself, because the client below is a personal
+one; if one came through all the same, it would be told that it has no access and signed out. Settings → Sign-in signs out all other devices.
+
+If Google sign-in ever stops working: set `emailAndPassword` for production back to `{ "enabled": true, "disableSignUp": true,
+"minPasswordLength": 12 }` and bring back the form of commit `bb99868` (`web/src/app/login`, `web/src/app/reset-password`). The account and its
+old password are still there.
 
 Google sign-in belongs to the live site only (`env.production` in `web/amplify.jsonc`; that block replaces the general one whole):
 

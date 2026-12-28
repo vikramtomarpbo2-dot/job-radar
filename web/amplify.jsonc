@@ -11,7 +11,7 @@
   "backend": {
     "auth": {
       "appName": "Seekers Rest",
-      // one owner: no public sign-up; the owner account is created by the data copy, its password set by reset email
+      // previews of a branch: nobody can sign up, and Google doesn't know their addresses. The live site's settings are below
       "emailAndPassword": { "enabled": true, "disableSignUp": true, "minPasswordLength": 12 }
     }
   },
@@ -19,10 +19,10 @@
     "preview": {},
     "production": {
       "backend": {
-        // the live site's sign-in; this block replaces the one above whole, so the password rules stand here again
+        // the live site's sign-in; this block replaces the one above whole: Google only, no password
         "auth": {
           "appName": "Seekers Rest",
-          "emailAndPassword": { "enabled": true, "disableSignUp": true, "minPasswordLength": 12 },
+          "emailAndPassword": { "enabled": false },
           "socialProviders": {
             // a client in Google's Personal mode: only the owner's own Google account can use it. The ID is public, the secret
             // is stored with AWS (infra/aws/README.md, "Who can sign in")

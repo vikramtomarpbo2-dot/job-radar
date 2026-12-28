@@ -29,7 +29,7 @@ export const currentUser = cache(async (): Promise<SessionUser | null> => {
   return u ? { id: u.id, email: u.email ?? null, name: u.name ?? null } : null;
 });
 
-/** Seeker's Rest has one owner: an email listed in allowed_users, however they signed in (password or Google).
+/** Seeker's Rest has one owner: an email listed in allowed_users.
  *  null = the list can't be read right now: no way in, but no reason to sign the owner out either. */
 export const isOwner = cache(async (email: string | null | undefined): Promise<boolean | null> => {
   if (!email) return false;

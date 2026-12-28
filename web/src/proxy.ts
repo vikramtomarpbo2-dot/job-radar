@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "@aws-amplifygen3/auth-js/server";
 import { crossSite } from "@/lib/safe";
 
-const PUBLIC = ["/login", "/reset-password", "/s/"];
+const PUBLIC = ["/login", "/s/"];
 /** Called from other sites on purpose, each with a key of its own instead of the login cookie. */
 const KEYED = /^\/api\/(?:autofill\/(?:data|cv|answer|applied)|telegram)$/;
 
