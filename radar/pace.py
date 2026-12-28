@@ -6,7 +6,8 @@ app and the scans. A scan every hour, day and night, would get there around the 
 
   - five scans in the middle of the night are left out, and the next one runs their searches too (hours_of)
   - scans do as much as they can side by side, to be done sooner (main.py, ai.py, mailer.py)
-  - used() keeps count, the Usage page shows it, and thin_out() leaves out more scans when the month's share runs out too fast
+  - used() keeps count, the Usage page shows it, and thin_out() leaves out more scans when the month's share runs out too fast;
+    the next one runs their searches too
 
 Settings → Free max tells it when you are on Amplify's Pro plan (300 hours).
 """

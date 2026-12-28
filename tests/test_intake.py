@@ -89,7 +89,8 @@ class Sites(unittest.TestCase):
     def run_it(self, answer, searches, **kw):
         import jobspy
         cfg = {"slots": 1, "searches": [{"term": t, "sites": list(sites), "location": {"name": "Pune, India", "country": "india", "label": "India"}} for t, sites in searches]}
-        with mock.patch.object(jobspy, "scrape_jobs", answer), mock.patch.object(usage, "hit"), mock.patch.object(sources._Site, "BREAK", 0):
+        with mock.patch.object(jobspy, "scrape_jobs", answer), mock.patch.object(usage, "hit"), mock.patch.object(sources._Site, "BREAK", 0), \
+                mock.patch.dict(sources._sites, clear=True):
             return sources.fetch_jobspy(cfg, 0, **kw)
 
     @staticmethod

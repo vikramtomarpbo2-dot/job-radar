@@ -210,8 +210,8 @@ def _min_years(text: str):
 
 class _Site:
     """How one site is asked in a scan: only so many searches at a time, and when it refuses it gets a break, then it is left alone."""
-    AT_ONCE = {"indeed": 4, "naukri": 4, "linkedin": 2, "bayt": 1, "glassdoor": 1}
-    BREAK, ENOUGH = 40, {"bayt": 1}  # seconds without a question after a refusal; refusals after which it is left alone (3 otherwise)
+    AT_ONCE = {"indeed": 4, "naukri": 4, "linkedin": 1, "bayt": 1, "glassdoor": 1}
+    BREAK, ENOUGH = 60, {"bayt": 1}  # seconds without a question after a refusal; refusals after which it is left alone (3 otherwise)
 
     def __init__(self, name: str):
         self.name, self.refused, self.until, self.lock = name, 0, 0.0, threading.Lock()
@@ -232,6 +232,7 @@ class _Site:
             time.sleep(left)
 
 
+_sites: dict = {}  # name -> _Site, for the whole scan: one that said no stays closed when the scan runs a second hour's searches
 _REFUSAL = re.compile(r"\b(?:401|403|406|429)\b|blocked", re.I)
 
 
@@ -319,7 +320,7 @@ def fetch_jobspy(cfg, slot=None, until: float | None = None, emit=None) -> list[
             lists.setdefault(name, []).append(i)
     pools = []
     for name, todo in lists.items():
-        site, pool = _Site(name), ThreadPoolExecutor(max_workers=_Site.AT_ONCE.get(name, 1))
+        site, pool = _sites.setdefault(name, _Site(name)), ThreadPoolExecutor(max_workers=_Site.AT_ONCE.get(name, 1))
         pools.append((pool, [pool.submit(ask, site, i) for i in todo]))
     for pool, running in pools:
         for f in running:
