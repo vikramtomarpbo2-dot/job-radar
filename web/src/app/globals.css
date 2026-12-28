@@ -4,7 +4,8 @@
 
 /* ---------------------------------------------------------------- tokens
    "Seeker's Rest", dark premium: near-black canvas, frosted glass surfaces with hairline borders,
-   one violet → indigo → cyan accent, soft glows and slow ambient motion. Dark only. */
+   one violet → indigo → cyan accent, soft glows and slow ambient motion. These values are the Black background;
+   White and Transparent change them further down (lib/background.ts, components/background-picker.tsx). */
 :root {
   /* accent hues (old names kept so every page picks the palette up) */
   --c-violet: #a78bfa;
@@ -54,7 +55,176 @@
   --dock-active-bg: rgba(139, 92, 246, 0.18);
   --dock-active-fg: #ffffff;
   --frost: rgba(16, 18, 27, 0.82);
+  --wash: 255 255 255;       /* what lightens (or, on white, shades) a surface: rgb(var(--wash) / 0.05) */
+  --spot: rgba(255, 255, 255, 0.09);
+  --deep: rgba(0, 0, 0, 0.95); /* shadow under what floats */
+  --sheet: #11131c;
+  --panel: var(--surface);   /* tiles and tracker columns */
+  --fade: var(--bg);         /* page fading out behind the phone's header and tab bar */
+  --switch-off: var(--glass-strong);
+  --score-chip: rgba(0, 0, 0, 0.4);
+  --tint: #d8ceff;           /* text and icons on a violet wash */
+  --tint-2: #e4dcff;
+  --tint-icon: #c4b5fd;
+  --tint-indigo: #c7d2fe;
+  --tint-pink: #fbcfe8;
+  --tint-mint: #a7f3d0;
+  --tint-sky: #bae6fd;
+  --hint: color-mix(in oklab, currentcolor 50%, transparent); /* placeholder text outside .field */
+  --c-cyan: #22d3ee;
+  --bar: linear-gradient(to top, rgba(99, 102, 241, 0.55), rgba(167, 139, 250, 0.9));
+  --meter: var(--grad);      /* filled part of a progress bar */
+  --bar-today: linear-gradient(to top, #22d3ee, #a78bfa);
+  --sky-base: radial-gradient(1200px 700px at 50% -20%, #120d24 0%, transparent 60%), var(--bg);
+  --blob-a: rgba(124, 58, 237, 0.55);
+  --blob-b: rgba(79, 70, 229, 0.45);
+  --blob-c: rgba(34, 211, 238, 0.22);
+  --grid: rgba(167, 139, 250, 0.14);
   color-scheme: dark;
+}
+
+/* White: the same design in daylight. Accents are darker, so words and charts stay easy to read. */
+:root[data-bg="white"] {
+  --c-violet: #7c3aed;
+  --c-pink: #db2777;
+  --c-orange: #4f46e5;
+  --c-sky: #0284c7;
+  --c-mint: #059669;
+  --c-yellow: #1c1a30;
+  --c-ink: #ffffff;
+  --c-cyan: #0891b2;
+
+  --bg: #ffffff;
+  --bg-2: #f8f7fc;
+  --surface: #ffffff;
+  --surface-2: #f4f2fc;
+  --card: rgba(255, 255, 255, 0.8);
+  --text: #14121f;
+  --muted: #4a485c;
+  --faint: #62607a;
+  --hero-text: #0b0a14;
+  --glass: rgba(38, 28, 92, 0.045);
+  --glass-strong: rgba(38, 28, 92, 0.095);
+  --glass-hover: rgba(38, 28, 92, 0.075);
+  --stroke: rgba(38, 28, 92, 0.13);
+  --stroke-strong: rgba(38, 28, 92, 0.22);
+  --edge: rgba(38, 28, 92, 0.13);
+  --highlight: rgba(255, 255, 255, 0.9);
+  --shadow: 0 20px 46px -30px rgba(46, 32, 110, 0.4);
+  --glow-shadow: 0 10px 28px -12px rgba(109, 40, 217, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  --lagoon: #7c3aed;
+  --lagoon-2: #4f46e5;
+  --accent-text: #6d28d9;
+  --grad: linear-gradient(135deg, #7c3aed 0%, #6d28d9 42%, #4338ca 100%);
+  --grad-text: linear-gradient(100deg, #4c1d95 0%, #6d28d9 35%, #4338ca 65%, #0e7490 100%);
+  --pink: #be185d;
+  --amber: #934404;
+  --glow: #7c3aed;
+  --violet: #6d28d9;
+  --rose: #b0103a;
+  --good: #046c4e;
+  --sky: #0369a1;
+  --track: rgba(38, 28, 92, 0.1);
+  --btn2-bg: rgba(38, 28, 92, 0.06);
+  --btn2-fg: #14121f;
+  --dock-bg: #ffffff;
+  --dock-fg: #575569;
+  --dock-active-bg: rgba(124, 58, 237, 0.12);
+  --dock-active-fg: #4c1d95;
+  --frost: rgba(255, 255, 255, 0.86);
+  --wash: 38 28 92;
+  --spot: rgba(124, 58, 237, 0.08);
+  --deep: rgba(46, 32, 110, 0.38);
+  --sheet: #ffffff;
+  --panel: rgba(38, 28, 92, 0.03);
+  --switch-off: rgba(38, 28, 92, 0.42);
+  --score-chip: rgba(255, 255, 255, 0.75);
+  --hint: var(--faint);
+  --tint: #5b21b6;
+  --tint-2: #5b21b6;
+  --tint-icon: #6d28d9;
+  --tint-indigo: #3730a3;
+  --tint-pink: #9d174d;
+  --tint-mint: #065f46;
+  --tint-sky: #075985;
+  --bar: linear-gradient(to top, rgba(79, 70, 229, 0.7), rgba(124, 58, 237, 0.95));
+  --bar-today: linear-gradient(to top, #0891b2, #7c3aed);
+  --sky-base: radial-gradient(1200px 700px at 50% -20%, #f3efff 0%, transparent 60%), var(--bg);
+  --blob-a: rgba(139, 92, 246, 0.2);
+  --blob-b: rgba(99, 102, 241, 0.16);
+  --blob-c: rgba(34, 211, 238, 0.16);
+  --grid: rgba(109, 40, 217, 0.1);
+  color-scheme: light;
+}
+
+/* Transparent: cards of clear glass, with colour moving behind them. Nothing sharp lies under the glass, so it reads well
+   without a backdrop blur too; what floats over other content (sheets, tab bar) stays solid. */
+:root[data-bg="clear"] {
+  --c-violet: #c4b5fd;
+  --c-pink: #f9a8d4;
+  --c-orange: #a5b4fc;
+  --c-sky: #7dd3fc;
+  --c-mint: #6ee7b7;
+  --c-yellow: #ffffff;
+  --c-ink: #1b1347;
+  --c-cyan: #67e8f9;
+
+  --bg: #1b1347;
+  --bg-2: #221a55;
+  --surface: #261d5c;
+  --surface-2: #30266d;
+  --card: rgba(255, 255, 255, 0.05);
+  --text: #ffffff;
+  --muted: #e3e1f6;
+  --faint: #d6d4f0;
+  --glass: rgba(255, 255, 255, 0.07);
+  --glass-strong: rgba(255, 255, 255, 0.13);
+  --glass-hover: rgba(255, 255, 255, 0.11);
+  --stroke: rgba(255, 255, 255, 0.2);
+  --stroke-strong: rgba(255, 255, 255, 0.32);
+  --edge: rgba(255, 255, 255, 0.2);
+  --highlight: rgba(255, 255, 255, 0.28);
+  --shadow: 0 24px 50px -34px rgba(8, 4, 40, 0.8);
+  --lagoon: #7c4df0;
+  --accent-text: #ddd3ff;
+  --grad: linear-gradient(135deg, #8250f2 0%, #7c3aed 42%, #4f46e5 100%);
+  --grad-text: linear-gradient(100deg, #ffffff 0%, #ddd3ff 35%, #c7d2fe 65%, #a5f3fc 100%);
+  --pink: #fbcfe8;
+  --amber: #fcd34d;
+  --glow: #c4b5fd;
+  --violet: #ddd3ff;
+  --rose: #ffccd4;
+  --good: #86efc5;
+  --sky: #bae6fd;
+  --track: rgba(255, 255, 255, 0.16);
+  --btn2-bg: rgba(255, 255, 255, 0.14);
+  --btn2-fg: #ffffff;
+  --dock-bg: #241b58;
+  --dock-fg: #d6d4f0;
+  --dock-active-bg: rgba(167, 139, 250, 0.3);
+  --frost: rgba(255, 255, 255, 0.09);
+  --deep: rgba(8, 4, 40, 0.75);
+  --sheet: #241b58;
+  --panel: rgba(255, 255, 255, 0.06);
+  --fade: #201554;
+  --switch-off: rgba(255, 255, 255, 0.26);
+  --score-chip: rgba(16, 10, 50, 0.55);
+  --hint: var(--faint);
+  --tint: #efeaff;
+  --tint-2: #f3efff;
+  --tint-icon: #ddd3ff;
+  --tint-indigo: #e0e7ff;
+  --tint-pink: #fce7f3;
+  --tint-mint: #d1fae5;
+  --tint-sky: #e0f2fe;
+  --bar: linear-gradient(to top, rgba(165, 180, 252, 0.6), rgba(216, 206, 255, 0.95));
+  --meter: linear-gradient(90deg, #a5b4fc, #ddd3ff);
+  --bar-today: linear-gradient(to top, #67e8f9, #ddd3ff);
+  --sky-base: linear-gradient(140deg, #2c1160 0%, #182462 48%, #073342 100%);
+  --blob-a: rgba(192, 38, 211, 0.42);
+  --blob-b: rgba(37, 99, 235, 0.34);
+  --blob-c: rgba(13, 148, 136, 0.3);
+  --grid: transparent;
 }
 
 @theme inline {
@@ -98,7 +268,7 @@ body {
   inset: 0;
   z-index: -1;
   overflow: hidden;
-  background: radial-gradient(1200px 700px at 50% -20%, #120d24 0%, transparent 60%), var(--bg);
+  background: var(--sky-base);
 }
 .aurora span {
   position: absolute;
@@ -107,17 +277,17 @@ body {
   opacity: 0.55;
   will-change: transform;
 }
-.aurora .a { width: 52vmax; height: 52vmax; left: -14vmax; top: -18vmax; background: radial-gradient(circle, rgba(124, 58, 237, 0.55), transparent 65%); animation: drift-a 26s ease-in-out infinite alternate; }
-.aurora .b { width: 44vmax; height: 44vmax; right: -16vmax; top: 8vmax; background: radial-gradient(circle, rgba(79, 70, 229, 0.45), transparent 65%); animation: drift-b 32s ease-in-out infinite alternate; }
-.aurora .c { width: 40vmax; height: 40vmax; left: 30vmax; bottom: -22vmax; background: radial-gradient(circle, rgba(34, 211, 238, 0.22), transparent 65%); animation: drift-c 38s ease-in-out infinite alternate; }
+.aurora .a { width: 52vmax; height: 52vmax; left: -14vmax; top: -18vmax; background: radial-gradient(circle, var(--blob-a), transparent 65%); animation: drift-a 26s ease-in-out infinite alternate; }
+.aurora .b { width: 44vmax; height: 44vmax; right: -16vmax; top: 8vmax; background: radial-gradient(circle, var(--blob-b), transparent 65%); animation: drift-b 32s ease-in-out infinite alternate; }
+.aurora .c { width: 40vmax; height: 40vmax; left: 30vmax; bottom: -22vmax; background: radial-gradient(circle, var(--blob-c), transparent 65%); animation: drift-c 38s ease-in-out infinite alternate; }
 .aurora::before {
   /* 3D grid floor */
   content: "";
   position: absolute;
   left: -50%; right: -50%; bottom: -10vh; height: 70vh;
   background-image:
-    linear-gradient(rgba(167, 139, 250, 0.14) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(167, 139, 250, 0.14) 1px, transparent 1px);
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 64px 64px;
   transform: perspective(600px) rotateX(68deg);
   transform-origin: 50% 100%;
@@ -140,23 +310,23 @@ body {
 /* ---------------------------------------------------------------- surfaces */
 .glass {
   position: relative;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015)), var(--card);
+  background: linear-gradient(180deg, rgb(var(--wash) / 0.045), rgb(var(--wash) / 0.015)), var(--card);
   border: 1px solid var(--stroke);
   box-shadow: inset 0 1px 0 var(--highlight), var(--shadow);
 }
 .glass-strong {
   background: var(--frost);
   border: 1px solid var(--stroke-strong);
-  box-shadow: inset 0 1px 0 var(--highlight), 0 30px 80px -30px rgba(0, 0, 0, 0.95);
+  box-shadow: inset 0 1px 0 var(--highlight), 0 30px 80px -30px var(--deep);
   backdrop-filter: blur(22px) saturate(150%);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
 }
 /* panels that open over the page (notifications, Sky, menus): solid, because many phones draw no backdrop blur
    and the page would show through the text */
 .sheet {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 140px), #11131c;
+  background: linear-gradient(180deg, rgb(var(--wash) / 0.035), transparent 140px), var(--sheet);
   border: 1px solid var(--stroke-strong);
-  box-shadow: inset 0 1px 0 var(--highlight), 0 30px 80px -20px rgba(0, 0, 0, 0.95);
+  box-shadow: inset 0 1px 0 var(--highlight), 0 30px 80px -20px var(--deep);
 }
 .glass-flat {
   background: var(--glass);
@@ -199,7 +369,7 @@ body {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: radial-gradient(420px circle at var(--mx) var(--my), rgba(255, 255, 255, 0.09), transparent 45%);
+  background: radial-gradient(420px circle at var(--mx) var(--my), var(--spot), transparent 45%);
   opacity: 0;
   transition: opacity 300ms ease;
 }
@@ -214,16 +384,16 @@ body {
 .mark { background: rgba(167, 139, 250, 0.22); color: var(--text); padding: 0 0.25em; border-radius: 6px; }
 .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
 .kbd { display: inline-grid; place-items: center; min-width: 1.5rem; height: 1.4rem; padding: 0 0.35rem; border-radius: 6px; font-size: 11px; font-family: var(--font-mono);
-  color: var(--muted); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--stroke); box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.05); }
+  color: var(--muted); background: rgb(var(--wash) / 0.06); border: 1px solid var(--stroke); box-shadow: inset 0 -1px 0 rgb(var(--wash) / 0.05); }
 
 /* tinted tiles: a dark surface washed with one accent */
 .tile { position: relative; color: var(--text); border: 1px solid var(--stroke); box-shadow: inset 0 1px 0 var(--highlight); }
-.tile-violet { background: linear-gradient(155deg, rgba(139, 92, 246, 0.26), rgba(139, 92, 246, 0.05) 70%), var(--surface); border-color: rgba(167, 139, 250, 0.22); }
-.tile-yellow { background: linear-gradient(155deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015)), var(--surface); }
-.tile-pink { background: linear-gradient(155deg, rgba(244, 114, 182, 0.22), rgba(244, 114, 182, 0.04) 70%), var(--surface); border-color: rgba(244, 114, 182, 0.2); }
-.tile-orange { background: linear-gradient(155deg, rgba(99, 102, 241, 0.26), rgba(99, 102, 241, 0.05) 70%), var(--surface); border-color: rgba(129, 140, 248, 0.22); }
-.tile-sky { background: linear-gradient(155deg, rgba(56, 189, 248, 0.2), rgba(56, 189, 248, 0.04) 70%), var(--surface); border-color: rgba(56, 189, 248, 0.2); }
-.tile-mint { background: linear-gradient(155deg, rgba(52, 211, 153, 0.2), rgba(52, 211, 153, 0.04) 70%), var(--surface); border-color: rgba(52, 211, 153, 0.2); }
+.tile-violet { background: linear-gradient(155deg, rgba(139, 92, 246, 0.26), rgba(139, 92, 246, 0.05) 70%), var(--panel); border-color: rgba(167, 139, 250, 0.22); }
+.tile-yellow { background: linear-gradient(155deg, rgb(var(--wash) / 0.07), rgb(var(--wash) / 0.015)), var(--panel); }
+.tile-pink { background: linear-gradient(155deg, rgba(244, 114, 182, 0.22), rgba(244, 114, 182, 0.04) 70%), var(--panel); border-color: rgba(244, 114, 182, 0.2); }
+.tile-orange { background: linear-gradient(155deg, rgba(99, 102, 241, 0.26), rgba(99, 102, 241, 0.05) 70%), var(--panel); border-color: rgba(129, 140, 248, 0.22); }
+.tile-sky { background: linear-gradient(155deg, rgba(56, 189, 248, 0.2), rgba(56, 189, 248, 0.04) 70%), var(--panel); border-color: rgba(56, 189, 248, 0.2); }
+.tile-mint { background: linear-gradient(155deg, rgba(52, 211, 153, 0.2), rgba(52, 211, 153, 0.04) 70%), var(--panel); border-color: rgba(52, 211, 153, 0.2); }
 .tile-dark { background: var(--glass); }
 .tile-hero { background: linear-gradient(160deg, var(--surface-2), var(--surface)); }
 .tile .muted-ink { color: var(--muted); }
@@ -256,6 +426,16 @@ body {
 .orb > * { position: relative; }
 .orb-lg { box-shadow: 0 0 0 8px var(--glass), 0 0 40px -8px color-mix(in srgb, var(--tone) 60%, transparent); }
 
+/* the picture on each background choice (its own colours, whatever is chosen now) */
+.bg-sample { position: relative; overflow: hidden; border: 1px solid rgba(128, 128, 150, 0.35); }
+.bg-sample > span { position: absolute; inset: 14px 12px -8px; border-radius: 9px 9px 0 0; border: 1px solid; border-bottom: 0; }
+.bg-sample[data-look="black"] { background: radial-gradient(circle at 20% 0%, #2a1660, transparent 60%), #05060a; }
+.bg-sample[data-look="black"] > span { background: #151823; border-color: rgba(255, 255, 255, 0.16); }
+.bg-sample[data-look="white"] { background: radial-gradient(circle at 20% 0%, #efe9ff, transparent 60%), #ffffff; }
+.bg-sample[data-look="white"] > span { background: #ffffff; border-color: rgba(38, 28, 92, 0.22); }
+.bg-sample[data-look="clear"] { background: linear-gradient(140deg, #a02fc4, #3557c9 50%, #12a08f); }
+.bg-sample[data-look="clear"] > span { background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.5); }
+
 /* loading shimmer */
 .skeleton { background: linear-gradient(90deg, var(--glass) 25%, var(--glass-strong) 37%, var(--glass) 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; border-radius: 14px; }
 .no-scrollbar { scrollbar-width: none; }
@@ -270,15 +450,15 @@ body {
   width: 100%;
   border-radius: 14px;
   padding: 0.72rem 0.95rem;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--wash) / 0.04);
   border: 1px solid var(--stroke);
   color: var(--text);
   outline: none;
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
 .field::placeholder { color: var(--faint); }
-.field:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--stroke-strong); }
-.field:focus { border-color: rgba(167, 139, 250, 0.6); box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.16); background: rgba(255, 255, 255, 0.05); }
+.field:hover { background: rgb(var(--wash) / 0.06); border-color: var(--stroke-strong); }
+.field:focus { border-color: rgba(167, 139, 250, 0.6); box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.16); background: rgb(var(--wash) / 0.05); }
 .field:disabled { opacity: 0.6; }
 select.field {
   appearance: none;
@@ -288,14 +468,19 @@ select.field {
   background-position: right 0.85rem center;
 }
 select.field option { background: var(--surface); color: var(--text); }
+:root[data-bg="clear"] select.field {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23dfddf4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
 .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
 .scroll-thin::-webkit-scrollbar-thumb { background: var(--stroke-strong); border-radius: 9999px; }
 }
 
 :focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; border-radius: 10px; }
-::selection { background: rgba(139, 92, 246, 0.45); color: #fff; }
+/* while the background changes, everything takes its new colours at the same moment */
+:root[data-switching] *, :root[data-switching] *::before, :root[data-switching] *::after { transition: none !important; }
+::selection { background: rgba(139, 92, 246, 0.45); color: var(--hero-text); }
 input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--lagoon); }
-html { scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
+html { scrollbar-color: var(--stroke-strong) transparent; }
 
 /* ---------------------------------------------------------------- motion */
 @keyframes orb-fill { from { --p: 0; } }
@@ -422,6 +607,7 @@ html { scrollbar-color: rgba(255, 255, 255, 0.14) transparent; }
 @layer base {
   html { overflow-x: clip; }
   body { overflow-wrap: break-word; }
+  ::placeholder { color: var(--hint); }
   .grid > *, .flex-col > * { min-width: 0; }
 }
 /* iPhone zooms in on any field under 16px when tapped; keep fields at 16px on touch screens. */

@@ -18,6 +18,10 @@ class Pace(unittest.TestCase):
         self.assertEqual(pace.hours_of(22), [20, 21, 22])
         self.assertEqual(pace.hours_of(1), [23, 0, 1])  # over midnight
         self.assertEqual(pace.hours_of(10), [10])
+        for every in (2, 3):  # fewer scans when hours are short: the same searches
+            ran = [h for h in range(24) if pace.runs(h, every)]
+            self.assertLess(len(ran), 19)
+            self.assertEqual(sorted(x for h in ran for x in pace.hours_of(h, every)), list(range(24)))
 
     def test_the_big_scans_never_rest(self):
         for hour in (1, 4, 7, 10, 13, 16, 19, 22):  # "regular" and "morning" on AWS (infra/aws/scan_trigger/handler.py)
@@ -29,7 +33,7 @@ class Pace(unittest.TestCase):
         rows = [{"calls": 19, "amount": 200}, {"calls": 19, "amount": 219}]
         with mock.patch.object(db, "rows", return_value=rows):
             spent = pace.used(dt.datetime(2027, 1, 3, 6))
-        self.assertAlmostEqual(spent, (419 + 4 * 38) / 60 * .5 + .5, places=1)
+        self.assertAlmostEqual(spent, (419 + 4 * 38) / 60 * .5 + 2 * pace.VISITS, places=1)
         with mock.patch.object(db, "rows", side_effect=RuntimeError("down")):
             self.assertIsNone(pace.used(dt.datetime(2027, 1, 3, 6)))
 

@@ -34,13 +34,13 @@ import math
 import sys
 import time
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from types import SimpleNamespace
 
 import yaml
 from dotenv import load_dotenv
 
-from radar import ai, ai_check, boards, bounces, careers, contacts, cv_versions, db, fields, hr_book, hr_numbers, mailer, notify, pace, plan, privacy, process, push, replies, sources, telegram, usage, wati, web_search, whatsapp
+from radar import ai, ai_check, boards, bounces, careers, contacts, cv_versions, db, hr_book, hr_numbers, intake, mailer, notify, pace, plan, privacy, push, replies, sources, telegram, usage, wati, web_search, whatsapp
 
 ROOT = pathlib.Path(__file__).parent
 SEEN = ROOT / "seen.json"
@@ -54,6 +54,7 @@ STALE_DAYS, FOLLOW_UP_DAYS = 30, 7
 TIER_SOURCES = {"morning": {"jsearch", "adzuna", "naukri", "jobspy", "boards", "careers", "gmail"},
                 "full": {"jsearch", "adzuna", "naukri", "jobspy", "boards", "careers", "gmail"},
                 "regular": {"adzuna", "naukri", "jobspy", "boards", "careers", "gmail"}, "quick": {"gmail"}}
+FETCH_MINUTES = 7  # an hour's searches start no later than this: the rest of the scan has to be done before the next one
 QUIET_HOURS = (23, 7)  # Oman time: notifications arrive silently
 
 
@@ -280,7 +281,7 @@ def main():
     if scale and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and not (cfg.get("scale") or {}).get("github_ok"):
         scale, scale_blocked = False, True
         log.warning("Free max is on, but this run is on GitHub's machines: using normal limits (see docs/RUNNER.md)")
-    hours, day_index = pace.hours_of(now.hour), oman.date().toordinal()
+    hours, day_index = pace.hours_of(now.hour, every), oman.date().toordinal()
     if plan.enabled(cfg):  # one universal search (roles/skills/companies x locations) drives every source
         asked = cfg
         cfg = plan.build(cfg, day_index, day_index * 24 + now.hour if scale else day_index * 8 + now.hour // 3, scale=scale)
@@ -322,61 +323,45 @@ def main():
         sources.debug_gmail(cfg.get("gmail", {}))
         return
 
-    jobs, asks = [], {}
+    # every source at the same time; what has come in is filtered and scored while the slower ones are still being read (radar/intake.py)
+    asks, stop = {}, time.monotonic() + FETCH_MINUTES * 60 * (min(3, len(hours)) if scale else 1)
+    lookup = db.existing_keys if use_db else None
     for name, fetch in SOURCES.items():
         sc = cfg.get(name) or {}
-        if (args.only and args.only != name) or not sc.get("enabled", True):
+        if (args.only and args.only != name) or not sc.get("enabled", True) or name not in tiers[scan]:
             continue
-        if name not in tiers[scan]:
-            continue
-        if name == "jobspy" and scale:  # 24 hourly slots (a manual full scan also runs just this hour's share)
-            asks[name] = [(fetch, sc, h) for h in hours]
-        elif name in ("boards", "careers"):  # their share of this hour, or of this 3-hour slot
-            asks[name] = [(fetch, sc, h, db.existing_keys if use_db else None) for h in (hours if scale else [now.hour // 3])]
-        elif name in ("naukri", "jobspy"):  # spread over the eight 3-hour slots: each search runs once a day
-            asks[name] = [(fetch, sc, None if scan == "full" else now.hour // 3)]
+        if name == "jobspy":  # 24 hourly slots (a manual full scan also runs just this hour's share); otherwise eight 3-hour slots, each once a day
+            asks[name] = [partial(fetch, sc, h, stop) for h in (hours if scale else [None if scan == "full" else now.hour // 3])]
+        elif name == "boards":  # their share of this hour, or of this 3-hour slot
+            asks[name] = [partial(fetch, sc, h, lookup, stop) for h in (hours if scale else [now.hour // 3])]
+        elif name == "careers":
+            asks[name] = [lambda emit, f=fetch, sc=sc, h=h: f(sc, h, lookup) for h in (hours if scale else [now.hour // 3])]
+        elif name == "naukri":
+            asks[name] = [lambda emit, f=fetch, sc=sc: f(sc, None if scan == "full" else now.hour // 3)]
         else:
-            asks[name] = [(fetch, sc)]
-    with ThreadPoolExecutor(max(1, len(asks))) as pool:  # all sources side by side
-        running = {name: pool.submit(lambda calls: [j for f, *a in calls for j in f(*a)], calls) for name, calls in asks.items()}
-        for name, answer in running.items():
-            try:
-                jobs += answer.result()
-            except Exception as ex:  # noqa: BLE001 - one source must never cost the whole scan
-                sources.ERRORS.append(f"{LABEL.get(name, name)}: {type(ex).__name__}")
-                log.exception("%s failed", name)
+            asks[name] = [lambda emit, f=fetch, sc=sc: f(sc)]
     if use_db and (not args.only or args.only == "watchlist"):
-        try:
-            entries = db.get_watchlist()
-            jobs += sources.fetch_watchlist(entries, on_result=lambda wid, n, err: db.update_watchlist(
-                wid, {"last_checked": db.iso(now), "last_count": n, "last_error": err}))
-        except RuntimeError as ex:
-            log.warning("Watchlist unavailable: %s", ex)
-
+        asks["watchlist"] = [lambda emit: sources.fetch_watchlist(db.get_watchlist(), on_result=lambda wid, n, err: db.update_watchlist(
+            wid, {"last_checked": db.iso(now), "last_count": n, "last_error": err}))]
     ist_hour = (now + dt.timedelta(hours=5, minutes=30)).hour
     if web_search.enabled() and (not args.only or args.only == "posts") and 8 <= ist_hour <= 22:
-        jobs += web_search.hiring_posts(cfg, day_index * 24 + now.hour)  # HR posts with an email: ~1 search a scan
+        asks["serper"] = [lambda emit: web_search.hiring_posts(cfg, day_index * 24 + now.hour)]  # HR posts with an email: ~1 search a scan
 
-    matched = process.run(jobs, cfg.get("filters", {}))
-    if use_db:
+    def saved(keys) -> set:
+        if not use_db:
+            return set(load_seen())
         try:
-            known = db.existing_keys(j.key for j in matched)
+            return db.existing_keys(keys)
         except RuntimeError as ex:  # not known which are new: none this time, the next scan finds them again
             sources.ERRORS.append(f"Database: {ex}")
             log.error("Can't look up which jobs are new: %s", ex)
-            known = {j.key for j in matched}
-    else:
-        known = set(load_seen())
-    new = [j for j in matched if j.key not in known]
-    log.info("Fetched %d → matched %d → new %d", len(jobs), len(matched), len(new))
+            return set(keys)
 
-    scored = 0
-    if new and ai.enabled() and args.mode != "dry-run":
-        kinds = {j.uid: fields.verdict(j)[0] for j in new}  # your fields first, so the free AI quota goes to them
-        new.sort(key=lambda j: (kinds[j.uid] == "own", fields.focus(j.title), kinds[j.uid] == "open", j.score), reverse=True)
-        scored = ai.score(new, profile, limit=500 if scale else 160, budget_s=600 if scale else 360)
-        if scored:  # the AI sometimes finds a job for you behind an odd title; one it had no time for is only kept when it is your field
-            new = [j for j in new if j.ai_score is not None or kinds[j.uid]]
+    sieve = intake.Sieve(cfg.get("filters", {}), saved, partial(ai.score, profile=profile) if ai.enabled() and args.mode != "dry-run" else None,
+                         limit=1200 if scale else 160, budget_s=600 if scale else 360)
+    for part in intake.read(asks, lambda name, ex: sources.ERRORS.append(f"{LABEL.get(name, name)}: {type(ex).__name__}")):
+        sieve.add(part)
+    new, scored = sieve.finish(), sieve.scored
     found, new = new, [j for j in new if not j.weak]  # weak ones are saved out of sight, so they aren't read again
     new.sort(key=lambda j: j.rank, reverse=True)
 
@@ -630,11 +615,11 @@ def main():
                                "<code>bash ~/seekers-rest-bot/run.sh</code>\nQueued WhatsApp alerts go out as soon as it's back."], silent=silent)
         usage.save(db, now)
         notify.save(db)
-        db.log_run({"fetched": len(jobs), "matched": len(matched), "new_jobs": len(new), "scored": scored,
+        db.log_run({"fetched": sieve.fetched, "matched": len(sieve.by_key), "new_jobs": len(new), "scored": scored,
                     "by_source": dict(stats), "errors": sources.ERRORS})
 
     # Only the big scans mark the run as failed; hourly scans log problems (shown in the app) without red Xs.
-    if big and not jobs and sources.ERRORS:
+    if big and not sieve.fetched and sources.ERRORS:
         sys.exit("All sources failed: " + "; ".join(sources.ERRORS))
 
 

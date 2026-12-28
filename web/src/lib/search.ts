@@ -27,7 +27,10 @@ export const SKILL_SUGGESTIONS = ["Lean Six Sigma", "Six Sigma Green Belt", "Con
   "5S", "TPM", "Value Stream Mapping", "Root Cause Analysis", "Minitab", "Power BI", "SAP", "Data Analysis", "Project Management"];
 
 export const DEFAULT_BUDGET = { jsearch: 6, naukri: 12, jobspy: 48, adzuna: 6 } as const;
-export const SCALE_BUDGET = { jobspy: 640, adzuna: 10 } as const; // besides one search a day across India for every term
+export const SCALE_BUDGET = { jobspy: 1280, adzuna: 10 } as const; // besides one search a day across India for every term
+const LINKEDIN = 640; // LinkedIn gets no share of the searches beyond this many (radar/plan.py)
+/** Postings a search on each board brought on 28 December 2026, as deep as radar/boards.py reads now. */
+const BOARD_YIELD: Record<string, number> = { shine: 290, apna: 240, foundit: 105, internshala: 38, iimjobs: 6, hirist: 5, himalayas: 3, amazon: 2 };
 export const SOURCES = [
   { k: "jsearch", l: "Google Jobs", d: "LinkedIn, Indeed, Bayt and company sites via Google" },
   { k: "linkedin", l: "LinkedIn", d: "Public job search" },
@@ -99,7 +102,8 @@ export function coverage(s: UniversalSearch, cfg: SearchConfig, scale = false) {
   const jobspy = row(all, b("jobspy"), 1, scale);
   jobspy.perDay += wide + asks;
   const boardsOn = cfg.boards?.enabled !== false && india.length ? BOARDS.filter((k) => !(cfg.boards?.off ?? []).includes(k)) : [];
-  const onBoards = boardsOn.reduce((a, k) => a + (k === "amazon" ? Math.min(n, 12) : k === "hirist" ? Math.min(n, 25) : n), 0);
+  const boardTerms = (k: string) => (k === "amazon" ? Math.min(n, 12) : k === "hirist" ? Math.min(n, 25) : n);
+  const onBoards = boardsOn.reduce((a, k) => a + boardTerms(k), 0);
   const res = {
     jsearch: row(all, b("jsearch")),
     jobspy,
@@ -115,9 +119,11 @@ export function coverage(s: UniversalSearch, cfg: SearchConfig, scale = false) {
   const indiaSites = sites.filter((x) => x !== "bayt").length;
   const gulfSites = sites.filter((x) => x !== "naukri").length;
   const jobspyOn = cfg.jobspy?.enabled !== false;
+  const near = jobspy.perDay - wide - asks;
+  const extra = scale && sites.includes("linkedin") ? Math.max(0, near - LINKEDIN) : 0; // those go to the other sites only
   const est = Math.round(
-    (jobspyOn ? (jobspy.perDay - wide - asks) * (indiaShare * indiaSites + (1 - indiaShare) * gulfSites) * per + wide * 280 + asks * 200 : 0)
-    + onBoards * 30 + (cfg.careers?.enabled !== false && india.length ? 9000 : 0)
+    (jobspyOn ? ((near - extra) * (indiaShare * indiaSites + (1 - indiaShare) * gulfSites) + extra * Math.max(0, indiaSites - 1)) * per + wide * 330 + asks * 200 : 0)
+    + boardsOn.reduce((a, k) => a + boardTerms(k) * (BOARD_YIELD[k] ?? 0), 0) + (cfg.careers?.enabled !== false && india.length ? 9000 : 0)
     + (cfg.adzuna?.enabled !== false ? res.adzuna.perDay * 6 : 0)
     + (cfg.naukri?.enabled !== false ? res.naukri.perDay * (cfg.naukri?.max_jobs ?? 25) : 0)
     + (cfg.jsearch?.enabled !== false ? res.jsearch.perDay * 10 : 0) + 200);

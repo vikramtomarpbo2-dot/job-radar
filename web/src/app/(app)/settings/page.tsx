@@ -3,7 +3,8 @@ import { createClient, currentUser } from "@/lib/db/server";
 import type { Settings, Watch } from "@/lib/types";
 import { aiConfigured } from "@/lib/gemini";
 import Link from "next/link";
-import { PageHeader, btn } from "@/components/ui";
+import { PageHeader, Panel, PanelTitle, btn } from "@/components/ui";
+import { BackgroundChoices } from "@/components/background-picker";
 import { cn } from "@/lib/format";
 import { SettingsForm } from "./settings-form";
 import { SignInPanel } from "./sign-in";
@@ -15,7 +16,7 @@ import { prefsOf } from "@/lib/notifications";
 import { byFields, eligibleJobs, usedToday, type ApplyCfg } from "@/lib/autoapply";
 
 export const metadata = { title: "Settings" };
-const SECTIONS = [["roles", "Roles"], ["where", "Where"], ["sources", "Sources"], ["sending", "Applications"], ["replies", "Replies"], ["hourly", "Scans"],
+const SECTIONS = [["background", "Background"], ["roles", "Roles"], ["where", "Where"], ["sources", "Sources"], ["sending", "Applications"], ["replies", "Replies"], ["hourly", "Scans"],
   ["auto-apply", "Queue"], ["notifications", "Alerts"], ["watchlist", "Watchlist"], ["connections", "Connections"]] as const;
 
 export default async function SettingsPage() {
@@ -60,6 +61,10 @@ export default async function SettingsPage() {
       <nav aria-label="Sections" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:px-0">
         {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`} className="shrink-0 rounded-full border border-[var(--stroke)] bg-[var(--glass)] px-3.5 py-2 text-[13px] font-medium text-muted transition-colors hover:text-ink">{label}</a>)}
       </nav>
+      <Panel id="background" className="p-5 md:p-6">
+        <PanelTitle aside={<span className="text-xs text-faint">Kept on this device</span>}>Background</PanelTitle>
+        <BackgroundChoices className="max-w-xl" />
+      </Panel>
       <SettingsForm initial={data as Settings} status={status} suggest={suggest} />
       <ScanTrigger />
       <AutoApply mode={(data as Settings).apply_mode} eligible={eligible.length} used={used} cap={cfg.daily_cap ?? 5}

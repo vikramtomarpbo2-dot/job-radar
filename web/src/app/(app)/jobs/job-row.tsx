@@ -67,7 +67,7 @@ function IconBtn({ children, label, onClick, active, className }: {
   return (
     <button onClick={onClick} aria-label={label} title={label}
       className={cn(className ?? "inline-flex", "h-9 w-9 items-center justify-center rounded-full border transition-colors duration-150",
-        active ? "border-transparent bg-[rgba(139,92,246,0.25)] text-[#e4dcff]" : "border-[var(--stroke)] bg-[var(--glass)] text-muted hover:border-[var(--stroke-strong)] hover:text-ink")}>
+        active ? "border-transparent bg-[rgba(139,92,246,0.25)] text-[var(--tint-2)]" : "border-[var(--stroke)] bg-[var(--glass)] text-muted hover:border-[var(--stroke-strong)] hover:text-ink")}>
       {children}
     </button>
   );

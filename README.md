@@ -11,8 +11,10 @@ Personal job search platform: an hourly scan of about 20 job sites and 690 emplo
   Internshala, iimjobs, hirist, Himalayas, Amazon, hiring posts found through Google, and the employers in `careers.json`. Only
   pages and feeds that anyone may read: a site that refuses is left alone.
 - **How much** (`radar/plan.py`): Settings → Search gives roles, places and companies; every combination gets its turn, spread over the day.
-  About 75,000 to 100,000 postings are read a day, of which some thousands are new and in your line. Each source's own limit is
-  kept count of and shown on the Usage page (`radar/usage.py`).
+  About 150,000 postings are read on a weekday (worked out from test scans on 28 December 2026; it was about 110,000 before), of which
+  some thousands are new and in your line. Each source's own limit is kept count of and shown on the Usage page (`radar/usage.py`).
+- **Side by side** (`radar/intake.py`): the sites are read at the same time, and what has come in is filtered and scored meanwhile. A site
+  that refuses gets a break, and after a few refusals no more searches in that scan.
 - **When** (`radar/pace.py`): every hour, except five hours at night, whose searches the next scan runs too. The free database has only
   so many hours a month ([infra/aws/README.md](infra/aws/README.md)).
 

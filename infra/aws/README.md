@@ -24,7 +24,8 @@ Amplify's free plan gives the backend 100 BCU-hours a month (the database uses 0
 minutes after the last question) and 1 GB. When either is used up AWS **pauses the whole backend, the website's data and the scans**, until the
 month ends or the plan is changed; then `aws amplifygen3 backend resume --app job-radar` wakes it up. A scan every hour of day and
 night would need about 150 hours, so `radar/pace.py` leaves out five hours at night (the next scan runs their searches), the scan does as much as
-it can side by side, and it skips more scans when the month's share runs out too fast. The Usage page shows the hours left.
+it can side by side (postings are scored while the slower sites are still being read, `radar/intake.py`), and it skips more scans when the
+month's share runs out too fast; their searches move to the next one. The Usage page shows the hours left.
 
 With the Pro plan (Amplify console → the app → Manage plan; $20 a month, AWS credits can pay it) there are 300: then choose "Pro" in
 Settings → Free max. The clean-up every morning (`cleanup_jobs`) keeps the database far below 1 GB.

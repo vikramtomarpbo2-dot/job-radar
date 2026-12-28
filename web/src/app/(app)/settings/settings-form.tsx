@@ -101,7 +101,7 @@ export function SettingsForm({ initial, status, suggest }: {
               className="flex items-center gap-3 rounded-[20px] bg-[var(--glass)] px-4 py-3 text-left">
               <span className="min-w-0 flex-1"><span className="block text-sm font-bold">Open to any entry-level job</span>
                 <span className="block text-xs text-muted">Also keep fresher / trainee / 0-1 year roles outside the list above. Your roles still rank first.</span></span>
-              <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", search.any_fresher ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
+              <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", search.any_fresher ? "bg-[var(--lagoon)]" : "bg-[var(--switch-off)]")}>
                 <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", search.any_fresher ? "left-[22px]" : "left-0.5")} />
               </span>
             </button>
@@ -185,7 +185,7 @@ export function SettingsForm({ initial, status, suggest }: {
       <div className="flex min-w-0 flex-col gap-6">
         <Panel strong className="p-5 md:p-6">
           <PanelTitle aside={<button type="button" role="switch" aria-checked={scale} onClick={() => setScale({ enabled: !scale })}
-            className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", scale ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
+            className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", scale ? "bg-[var(--lagoon)]" : "bg-[var(--switch-off)]")}>
             <span className={cn("absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all", scale ? "left-[22px]" : "left-0.5")} /></button>}>
             Free max
           </PanelTitle>
@@ -305,7 +305,7 @@ export function SettingsForm({ initial, status, suggest }: {
 
         <Panel id="replies" className="p-5 md:p-6">
           <PanelTitle aside={<button type="button" role="switch" aria-checked={rep.auto} aria-label="Answer recruiters automatically" onClick={() => setRep({ auto: !rep.auto })}
-            className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", rep.auto ? "bg-[var(--lagoon)]" : "bg-[var(--glass-strong)]")}>
+            className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", rep.auto ? "bg-[var(--lagoon)]" : "bg-[var(--switch-off)]")}>
             <span className={cn("absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all", rep.auto ? "left-[22px]" : "left-0.5")} /></button>}>
             Automatic replies
           </PanelTitle>
@@ -429,7 +429,7 @@ function Picker({ icon, label, values, suggestions, onChange, placeholder, hint 
         {values.map((t) => (
           <span key={t} className="inline-flex items-center gap-1 rounded-full bg-[var(--c-yellow)] py-1.5 pl-3.5 pr-1.5 text-sm font-medium text-[var(--c-ink)]">
             {t}
-            <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(values.filter((x) => x !== t))} className="rounded-full p-0.5 hover:bg-black/10"><X size={14} /></button>
+            <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(values.filter((x) => x !== t))} className="rounded-full p-0.5 hover:bg-current/10"><X size={14} /></button>
           </span>
         ))}
       </div>
