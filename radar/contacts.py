@@ -171,9 +171,10 @@ def find(cfg: dict, now: dt.datetime) -> list:
 
     found, recheck_before = [], db.iso(now - dt.timedelta(days=RECHECK_DAYS))
     # companies we already have an address for: fill it into their new postings (costs nothing)
-    for key, c in known.items():
-        if c.get("email") and not usable(c["email"]):
-            c["email"] = None  # it bounced: see if the website shows another one
+    for key, c in list(known.items()):
+        if c.get("email") and not usable(c["email"]):  # it bounced: see now if the website shows another one
+            del known[key]
+            continue
         if c.get("email") and key in groups:
             _fill(groups[key]["ids"], c["email"])
         if c.get("phone") and key in groups:

@@ -253,6 +253,23 @@ class Contacts(unittest.TestCase):
         self.assertEqual(saved[0]["phone"], "917000012345")
         self.assertIn("careers@ownparts.co", lines[0])
 
+    def test_a_bounced_address_is_looked_up_again(self):
+        rows = [{"id": "a", "title": "Mechanical Engineer", "company": "Own Parts", "ai_score": 80, "flags": [], "nationality_restricted": False}]
+        contact = [{"company_key": contacts.norm("Own Parts"), "email": "careers@ownparts.co", "phone": None, "checked_at": "2026-12-27T00:00:00+00:00"}]
+        read, saved = [], []
+
+        def get(path):
+            return [] if not path.endswith("offset=0") else rows if path.startswith("jobs") else contact if path.startswith("contacts?select=company_key,email") else []
+
+        def find_many(names, search=None):
+            read.extend(names)
+            return {n: ("ownparts.co", {"email": "info@ownparts.co", "confidence": 60}, None) for n in names}
+        with mock.patch.object(db, "rows", get), mock.patch.object(db, "post", lambda p, r, prefer=None: saved.append(r)), mock.patch.object(db, "patch"), \
+                mock.patch.object(contacts, "enabled", lambda: False), mock.patch.object(contacts.web_search, "enabled", lambda: False), mock.patch.object(notify, "add"), \
+                mock.patch.object(mailer, "_BLOCKED", {"careers@ownparts.co"}), mock.patch.object(contacts.company_site, "find_many", find_many):
+            contacts.find(CFG, NOW)
+        self.assertEqual((read, [r["email"] for r in saved]), (["Own Parts"], ["info@ownparts.co"]))
+
     def test_older_finds_are_checked_once_more(self):
         old = [{"company_key": k, "company": n, "domain": d, "email": e} for k, n, d, e in (
             ("a", "Fabrikam Works", "fabrikamworks.com", "careers@fabrikamworks.com"), ("b", "Contoso Tools", "contosotools.com", "hr@contosotools.com"),
