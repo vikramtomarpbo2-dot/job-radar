@@ -56,6 +56,10 @@ Settings → Auto-apply sets the most a day (up to 300). The scanner starts lowe
 mails in 24 hours; a free Gmail account stops at 500. What usually limits the number is how many postings have a usable
 address, so every scan reads 80 more company websites for one.
 
+When more than 6% of three days' mails bounce the number stops growing. Addresses read off a company's website bounce more than
+those in postings, so only what the site shows its visitors counts (`addresses()` in `radar/company_site.py`), and careers@ and free
+mailboxes that only a website shows get at most a tenth of a day's mails (`UNPROVEN_SHARE` in `radar/mailer.py`).
+
 ## AI on Amazon Bedrock
 
 The scanner asks `openai.gpt-oss-120b-1:0` in its own region first (`BEDROCK_MODEL` and `BEDROCK_REGION` change that, `AWS_AI=off`

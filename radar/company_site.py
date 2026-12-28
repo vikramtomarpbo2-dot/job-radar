@@ -43,7 +43,7 @@ _SHARED = _COMMON | set("""academy agro all auto automation automobile automobil
 _BOARD = re.compile(r"jobs|careers|naukri|vacanc|placement|recruit", re.I)
 _LINK = re.compile(r"""href\s*=\s*["']([^"'#]+)["'][^>]*>(.*?)</a>""", re.I | re.S)
 _PAGE = re.compile(r"career|job|vacanc|join|work.?with|contact|reach|get.?in.?touch|connect|about|recruit|hiring", re.I)
-_MAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}", re.I)
+_MAIL = re.compile(r"[a-z0-9._%+-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}", re.I)
 
 
 def words(company: str) -> list[str]:
@@ -133,11 +133,11 @@ def _uncloak(page: str) -> str:
         except ValueError:
             return ""
     page = re.sub(r'<[^<>]*data-cfemail="([0-9a-f]{6,})"[^<>]*>', lambda m: f" {one(m)} ", page, flags=re.I)
-    return re.sub(r"[^\"'\s<>]*/cdn-cgi/l/email-protection#([0-9a-f]{6,})", lambda m: "mailto:" + one(m), page, flags=re.I)
+    return re.sub(r"(?:https?://[\w.-]{1,100})?/cdn-cgi/l/email-protection#([0-9a-f]{6,})", lambda m: "mailto:" + one(m), page, flags=re.I)
 
 
 # what a visitor doesn't see: the page's code, comments, and elements that are switched off (often a trap for robots)
-_UNSEEN = re.compile(r"<!--.*?-->|<(script|style|template|noscript)\b.*?</\1\s*>|<(\w+)\b[^<>]*\bdisplay\s*:\s*none[^<>]*>[^<]*</\2\s*>", re.I | re.S)
+_UNSEEN = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template|noscript)\b.*?(?:</\1\s*>|\Z)|<(\w+)\b[^<>]*\bdisplay\s*:\s*none[^<>]*>[^<]*</\2\s*>", re.I | re.S)
 _MAILTO = re.compile(r"""href\s*=\s*["']?\s*mailto:([^"'<>?\s]+)""", re.I)
 _WARNING = re.compile(r"fraud|\bfake|scam|impersonat|phishing|look-?\s?alike|beware|not (?:affiliated|associated) with|unauthori[sz]ed", re.I)
 
@@ -147,7 +147,7 @@ def addresses(page: str) -> list[str]:
     mailbox next to words like "fraud" is one the company warns about."""
     from .process import _AT, _DOT, FREE_MAIL
     page = _UNSEEN.sub(" ", _uncloak(page))
-    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)).replace("%40", "@")).lower()
+    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^<>]+>", " ", page)).replace("%40", "@")).lower()
     links = " ".join(unquote(m) for m in _MAILTO.findall(html.unescape(page)))
     found = [m.strip(".") for m in _MAIL.findall(f"{links} {text} {_DOT.sub('.', _AT.sub('@', text))}".lower())]
 
