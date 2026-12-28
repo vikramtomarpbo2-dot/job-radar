@@ -158,6 +158,7 @@ class Hosts(Base):
                 self.assertEqual(ai._host("cloudflare", "x", 60, "score"), "ok")
             self.assertIn("/accounts/ab12x/ai/v1/chat/completions", post.call_args.args[0])
             self.assertEqual(post.call_args.kwargs["headers"], {"Authorization": "Bearer key"})
+            self.assertEqual(post.call_args.kwargs["json"]["chat_template_kwargs"], {"enable_thinking": False})
             full = reply(429, text="you have used up your daily free allocation of 10,000 neurons")
             with mock.patch.object(ai.requests, "post", return_value=full), self.assertRaises(ai.TryNext):
                 ai._host("cloudflare", "x", 60, "score")

@@ -322,15 +322,18 @@ class Host(NamedTuple):
     tokens: int = 6000         # longest answer
     shared: bool = False       # one daily quota for all its models
     extra: dict = {}
+    quiet: dict = {}           # how to ask Gemma for the answer alone, without its thinking
 
 
 HOSTS = {
     # the free plan allows 8,000 tokens a minute, question and answer together
     "groq": Host("https://api.groq.com/openai/v1", ("GROQ_API_KEY",), tokens=3800),
     "cloudflare": Host("https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"),
-                       ("@cf/google/gemma-4-26b-a4b-it",), ("@cf/openai/gpt-oss-120b",), shared=True),
-    "openrouter": Host("https://openrouter.ai/api/v1", ("OPENROUTER_API_KEY",), ("google/gemma-4-31b-it:free", "openai/gpt-oss-120b:free"),
-                       ("openai/gpt-oss-120b:free", "google/gemma-4-31b-it:free"), shared=True, extra={"provider": {"data_collection": "deny"}}),
+                       ("@cf/google/gemma-4-26b-a4b-it",), ("@cf/openai/gpt-oss-120b",), shared=True,
+                       quiet={"chat_template_kwargs": {"enable_thinking": False}}),
+    "openrouter": Host("https://openrouter.ai/api/v1", ("OPENROUTER_API_KEY",), ("google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"),
+                       ("google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"), shared=True, extra={"provider": {"data_collection": "deny"}},
+                       quiet={"reasoning": {"enabled": False}}),
 }
 _GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed|orpheus|allam", re.I)
 _groq_model: dict = {}
@@ -378,6 +381,8 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | N
                 body["response_format"] = {"type": "json_object"}
             if "gpt-oss" in model:
                 body["reasoning_effort"] = "low"
+            elif "gemma" in model:
+                body.update(host.quiet)
             sent = time.monotonic()
             try:
                 r = requests.post(url + "/chat/completions", timeout=min(PATIENCE.get(name, 50), max(10, left)), json=body, headers=_headers(name))
