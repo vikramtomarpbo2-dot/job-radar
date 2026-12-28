@@ -211,7 +211,9 @@ def _min_years(text: str):
 class _Site:
     """How one site is asked in a scan: only so many searches at a time, and when it refuses it gets a break, then it is left alone."""
     AT_ONCE = {"indeed": 4, "naukri": 4, "linkedin": 1, "bayt": 1, "glassdoor": 1}
-    BREAK, ENOUGH = 60, {"bayt": 1}  # seconds without a question after a refusal; refusals after which it is left alone (3 otherwise)
+    BREAK = 25  # seconds without a question after a refusal
+    ENOUGH = {"bayt": 1, "linkedin": 8}  # refusals after which it is left alone (3 otherwise). LinkedIn refuses after about ten pages
+    # whatever the pause, and gives the first pages of the next search again: 14 refusals a scan were usual before there was a pause
 
     def __init__(self, name: str):
         self.name, self.refused, self.until, self.lock = name, 0, 0.0, threading.Lock()

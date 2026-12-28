@@ -107,7 +107,7 @@ class Sites(unittest.TestCase):
             if site_name[0] == "linkedin":  # gives a page, then says no
                 return self.frame([{"title": f"{search_term} L", "job_url": "https://l.example/" + search_term}], linkedin="response status code 429 (blocked: use a proxy)")
             return self.frame([{"title": search_term, "job_url": "https://i.example/" + search_term, "company": float("nan"), "min_amount": float("nan")}])
-        with mock.patch.dict(sources._Site.AT_ONCE, {"linkedin": 1}), self.assertLogs("radar", "INFO") as said:
+        with mock.patch.dict(sources._Site.ENOUGH, {"linkedin": 3}), self.assertLogs("radar", "INFO") as said:
             jobs = self.run_it(answer, [(f"Analyst {i}", ("indeed", "linkedin")) for i in range(9)])
         self.assertEqual((asked.count("indeed"), asked.count("linkedin")), (9, 3))
         self.assertEqual(len(jobs), 12)  # what LinkedIn gave before it refused counts

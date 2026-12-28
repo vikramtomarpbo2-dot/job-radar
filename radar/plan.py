@@ -154,6 +154,26 @@ def allocate(ts, locs, budget, index, repeat=False):
     return out
 
 
+def _once_an_hour(searches: list[dict], slots: int) -> list[dict]:
+    """A role you go for first is searched twice a day in the same place: not both in the same hour, as far as that can be avoided."""
+    out, asked = list(searches), [set() for _ in range(slots)]
+
+    def what(s):
+        return s["term"], s["location"]["name"], bool(s.get("want"))
+    for i, s in enumerate(out):
+        had, me = asked[i % slots], what(s)
+        if me in had:  # changes places with a later search, or with an earlier one that may move here
+            j = next((j for j in range(i + 1, len(out)) if what(out[j]) not in had), None)
+            if j is None:
+                j = next((j for j in range(i) if what(out[j]) not in had and me not in asked[j % slots]), None)
+                if j is not None:
+                    asked[j % slots] ^= {what(out[j]), me}
+            if j is not None:
+                out[i], out[j] = out[j], out[i]
+        had.add(what(out[i]))
+    return out
+
+
 def _spare_linkedin(searches: list[dict], slots: int, budget: int, day_index: int) -> None:
     """Takes LinkedIn off so many searches by place that it gets as many a day as with a budget of LINKEDIN, the same number every
     hour. The others get it on another day."""
@@ -229,6 +249,7 @@ def build(cfg, day_index: int, run_index: int = 0, scale: bool = False) -> dict:
     jp["searches"] = asks + [search(t, l, want=WIDE) for l in wide for t in rotate(ts, len(ts), day_index)] + [search(t, l, hours=since(l)) for t, l in pairs]
     jp["slots"] = 24 if scale else 8
     if scale:
+        jp["searches"] = _once_an_hour(jp["searches"], jp["slots"])
         _spare_linkedin(jp["searches"], jp["slots"], budget("jobspy"), day_index)
         jp["workers"] = max(5, int(jp.get("workers") or 0))
         jp.setdefault("results_per_search", 50)

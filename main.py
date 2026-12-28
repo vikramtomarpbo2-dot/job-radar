@@ -354,7 +354,7 @@ def main():
             return set(keys)
 
     sieve = intake.Sieve(cfg.get("filters", {}), saved, partial(ai.score, profile=profile) if ai.enabled() and args.mode != "dry-run" else None,
-                         limit=700 if scale else 160, budget_s=600 if scale else 360)
+                         limit=1200 if scale else 160, budget_s=600 if scale else 360)
     for part in intake.read(asks, lambda name, ex: sources.ERRORS.append(f"{LABEL.get(name, name)}: {type(ex).__name__}")):
         sieve.add(part)
     new, scored = sieve.finish(), sieve.scored

@@ -55,6 +55,13 @@ class Plan(unittest.TestCase):
                     near.setdefault(s[1]["name"], set()).update(s[2])
         self.assertEqual(near, {"Pune, India": {"indeed", "linkedin", "naukri"}, "Surat, India": {"indeed", "naukri"}, "United Arab Emirates": {"indeed", "linkedin", "bayt"}})
 
+    def test_no_search_twice_in_an_hour(self):
+        for day in range(5):
+            found = plan.build(dict(CFG, jobspy=dict(CFG["jobspy"], daily=240)), day, 5, scale=True)["jobspy"]["searches"]
+            for h in range(24):
+                mine = [(s["term"], s["location"]["name"], bool(s.get("want"))) for s in found[h::24]]
+                self.assertEqual(len(mine), len(set(mine)))
+
     def test_more_searches_ask_linkedin_no_more(self):
         def asked(searches):
             return [i for i, s in enumerate(searches) if "linkedin" in s["sites"] and not s.get("want")]
