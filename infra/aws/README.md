@@ -13,7 +13,8 @@ Account `080201949367`. Everything is tagged `app=seekers-rest`.
 | Artifacts | S3 `seekers-rest-artifacts-080201949367` (private) | Lambda code. |
 
 Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with `{"scan": "quick", "mode": "dry-run"}`
-(prints, sends nothing) or `{"scan": "full"}`. Three more modes print to the log and send and save nothing: `test-replies`
+(prints, sends nothing) or `{"scan": "full"}`. To see how every AI service does (an invented candidate, 30 real postings), run the task
+with `MODE` set to `test-ai`. Three more modes print to the log and send and save nothing: `test-replies`
 (recruiter messages and the answers they would get), `test-apply` (fresh scores for 20 jobs and three applications with their CVs) and `test-contacts`
 (hiring addresses on company websites). To try a branch, run the task with `CODE_REF` set to its name.
 
@@ -62,6 +63,27 @@ The scanner asks `openai.gpt-oss-120b-1:0` in its own region first (`BEDROCK_MOD
 turns it off). It needs two things: the role `seekers-rest-scanner-task` must allow `bedrock:InvokeModel`, and AWS must have
 opened Bedrock for the account (a new account's calls fail with "Operation not allowed" until support lifts it). Until then
 the first refusal skips it for the rest of the scan, and Groq and Gemini do the work.
+
+## Free AI
+
+What each service gives a day, read on their own pages on 28 December 2026 (Google shows its numbers only in AI Studio, so those come from
+two sites that copied them there). They change often: `radar/ai.py` finds out by itself when one is used up and asks the next.
+
+| Service | Free | What it does with what it reads | Turn it on |
+|---|---|---|---|
+| Gemini Flash-Lite | 500 answers on each of two models | Google may use it to improve its products, and people may read it | `GEMINI_API_KEY` |
+| Gemma 4 (Google) | 14,400 answers on each of two models, 16,000 tokens a minute | the same | the same key |
+| Groq | 100 answers and 200,000 tokens on each of three models | not used for training | `GROQ_API_KEY` |
+| OVHcloud | 2 answers a minute on each model | kept nowhere, not used for training | nothing: no key, no account |
+| Cloudflare Workers AI | 10,000 neurons: about 85 batches of 10 scores | not kept, not used for training | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` |
+| OpenRouter | 50 answers | only hosts that keep nothing are asked | `OPENROUTER_API_KEY` |
+
+The email address, the phone number and the LinkedIn address are taken out of the CV before any of them reads it.
+
+To add a key: GitHub → the repo's Settings → Secrets and variables → Actions → New repository secret, then Actions → AWS setup → Run
+workflow. The next scan uses it. `AI_OFF=ovh,gemma` in the scanner's environment leaves services out.
+
+Left out: Cerebras and SambaNova want a card, Mistral no longer answers without paying, and Cohere's and NVIDIA's free keys are for trying out only.
 
 The move from Supabase finished on 24 December 2026. `copy_data.py`, `check_db.py` and `create_owner.mjs` did it; the workflow that ran
 them is gone (it could have written old data over new).

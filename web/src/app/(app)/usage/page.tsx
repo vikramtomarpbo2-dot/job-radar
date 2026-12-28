@@ -48,8 +48,16 @@ const DEFS: Def[] = [
     note: "First choice for scoring and writing, paid from your AWS credit. Starts by itself once AWS opens Bedrock for the account." },
   { key: "gemini", name: "AI scoring", via: "Google Gemini · free tier", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
     note: "Scores jobs, and backs up Groq. Google doesn't report the free quota left; if it runs out, errors show here." },
+  { key: "gemma", name: "AI scoring, more of it", via: "Gemma 4 · Google free tier", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
+    note: "Google's open models on the same key: up to 14,400 answers a day on each of two. Shares every scan with Gemini." },
   { key: "groq", name: "AI writing", via: "gpt-oss-120b · Groq free tier", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
     note: "Writes CVs, emails and replies, and backs up Gemini. About 100 answers a day for each model." },
+  { key: "ovh", name: "Backup AI in Europe", via: "OVHcloud · free, no account", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
+    note: "Two answers a minute on each model. Keeps nothing it reads." },
+  { key: "cloudflare", name: "Backup AI", via: "Cloudflare Workers AI · free tier", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
+    note: "About 85 batches of scores a day. Doesn't train on what it reads." },
+  { key: "openrouter", name: "Backup AI", via: "OpenRouter · free models", icon: <Sparkles size={18} />, kind: "free", unit: "calls", group: "work", count: "calls", gives: "answers",
+    note: "50 answers a day." },
   { key: "company_site", name: "Recruiter emails", via: "Company websites · free", icon: <AtSign size={18} />, kind: "free", unit: "websites", group: "work", gives: "found",
     note: "Reads companies' own contact and careers pages for a hiring address." },
   { key: "hunter", name: "Email finder", via: "Hunter.io", icon: <AtSign size={18} />, kind: "quota", unit: "searches", gives: "emails" },
@@ -66,7 +74,7 @@ const DEFS: Def[] = [
 
 const omanDay = (offset = 0) => new Date(Date.now() + 4 * 3600e3 - offset * 86400e3).toISOString().slice(0, 10);
 /** Not a source of jobs, or not a call to anyone. */
-const NOT_JOBS = ["bedrock", "gemini", "groq", "company_site", "serper", "hunter", "gmail_send", "github_actions", "scan_time", "database", "database_hours", "gmail_alerts", "whatsapp", "wati"];
+const NOT_JOBS = ["bedrock", "gemini", "gemma", "groq", "ovh", "cloudflare", "openrouter", "company_site", "serper", "hunter", "gmail_send", "github_actions", "scan_time", "database", "database_hours", "gmail_alerts", "whatsapp", "wati"];
 const fmt = (n: number, d = 0) => n.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d });
 
 export default async function UsagePage() {
@@ -233,7 +241,7 @@ export default async function UsagePage() {
           <li>Hunter.io: 25 searches a month on the free plan.</li>
           <li>Gmail: about 500 emails a day. The app stops at 400.</li>
           <li>LinkedIn, Indeed, Foundit, Shine and the other job sites: free, read gently with pauses. A site that says no is left alone.</li>
-          <li>Gemini and Groq: a fixed number of free AI answers a day per model.</li>
+          <li>Gemini, Gemma and Groq: a fixed number of free AI answers a day per model.</li>
           <li>Database on AWS Amplify&apos;s free plan: 100 hours of work a month and 1 GB.</li>
         </ul>
       </Panel>

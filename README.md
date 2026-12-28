@@ -34,7 +34,7 @@ Personal job search platform: an hourly scan of about 20 job sites and 690 emplo
   the next working day; asked for details, it answers from Profile → Autofill. Offers, documents and anything about money are
   never answered for you. Settings → Automatic replies turns it off or changes the hours.
 - **Recruiter emails** (`radar/contacts.py`): for good matches that list none, a few company websites are read in each scan.
-- **AI** (`radar/ai.py`): Amazon Bedrock first, then Groq and Gemini as backups.
+- **AI** (`radar/ai.py`): free services only. Gemini and Gemma score the jobs, Groq writes, OVHcloud, Cloudflare and OpenRouter back them up, and Amazon Bedrock goes first once AWS opens it.
 
 Tests, with invented data only: `python -m unittest discover -s tests -t .`
 
@@ -43,7 +43,7 @@ database rules and a look for known holes in packages. The website's own tests: 
 variables named in that workflow).
 
 ## GitHub secrets (Settings → Secrets and variables → Actions)
-`TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `RAPIDAPI_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `APIFY_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY`,
+`TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `RAPIDAPI_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `APIFY_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `OPENROUTER_API_KEY`,
 `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `SERPER_API_KEY` (Google search), `HUNTER_API_KEY` (recruiter emails). After changing one, run
 Actions → AWS setup: it copies them to AWS. A secret that isn't on this list or in that workflow can be deleted.
 

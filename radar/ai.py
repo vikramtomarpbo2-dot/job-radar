@@ -297,7 +297,9 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
             if r.status_code in (401, 403) or (r.status_code == 400 and "api key" in r.text.lower()):
                 DOWN.update(("gemini", "gemma"))
                 raise TryNext(last)
-            break  # 404 retired model, other 400s: try the next model
+            if r.status_code == 404:  # listed, but retired
+                EXHAUSTED.add(model)
+            break
     if busy:
         raise Busy(last)
     raise TryNext(last or "free daily quota used up on every model (resets at midnight Pacific)")

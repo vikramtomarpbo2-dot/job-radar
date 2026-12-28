@@ -46,7 +46,7 @@ class SideBySide(unittest.TestCase):
         jobs = [job(f"Job {i}", score=None) for i in range(47)]
         lock, now, most = threading.Lock(), [0], [0]
 
-        def answer(batch, _):
+        def answer(batch, *_):
             with lock:
                 now[0] += 1
                 most[0] = max(most[0], now[0])
@@ -57,14 +57,14 @@ class SideBySide(unittest.TestCase):
         with mock.patch.object(ai, "_score_batch", side_effect=answer), mock.patch.object(ai.time, "sleep"):
             self.assertEqual(ai.score(jobs, PROFILE, limit=45), 45)
         self.assertEqual([j.ai_score for j in jobs], list(range(45)) + [None, None])
-        self.assertLessEqual(most[0], ai.SCORERS)
+        self.assertLessEqual(most[0], len(ai.LANES))
 
     def test_stops_when_no_ai_answers(self):
         jobs = [job(f"Job {i}", score=None) for i in range(200)]
         with mock.patch.object(ai, "_score_batch", side_effect=RuntimeError("limit")) as ask, mock.patch.object(ai, "enabled", return_value=True), \
                 self.assertLogs("radar", "ERROR"):
             self.assertEqual(ai.score(jobs, PROFILE), 0)
-        self.assertLessEqual(ask.call_count, ai.SCORERS + 1)
+        self.assertLessEqual(ask.call_count, len(ai.LANES) + 1)
 
     def test_applications_in_order(self):
         picks = [(job(f"J{i}"), f"hr{i}@fabrikam.example") for i in range(6)]
