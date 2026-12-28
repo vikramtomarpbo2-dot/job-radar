@@ -1,0 +1,33 @@
+name: Google key check
+
+# One-off, on this branch only: does Google accept the stored secret for the live site's client? Prints Google's answer, never the secret.
+on:
+  push:
+    branches: [check/google-key]
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ask Google
+        env:
+          ID: 219908290425-5h2nqp97u86f61rof3fkahso82h309j8.apps.googleusercontent.com
+          BACK: https://job-radar.backend.amplify.app/auth/callback/google
+          SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ask() { # with a made-up code: Google refuses the code when client and secret belong together, and the client when they don't
+            curl -sS https://oauth2.googleapis.com/token -d grant_type=authorization_code -d code=made-up \
+              --data-urlencode "client_id=$ID" --data-urlencode "client_secret@$1" --data-urlencode "redirect_uri=$BACK" | jq -r '.error'
+          }
+          printf %s "$SECRET" | tr -d '[:space:]' > "$RUNNER_TEMP/stored"
+          printf %s "GOCSPX-this-one-is-wrong" > "$RUNNER_TEMP/wrong"
+          echo "a wrong secret:    $(ask "$RUNNER_TEMP/wrong")"
+          a="$(ask "$RUNNER_TEMP/stored")"
+          echo "the stored secret: $a"
+          rm -f "$RUNNER_TEMP/stored"
+          [ "$a" = invalid_grant ]
