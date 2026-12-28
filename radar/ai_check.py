@@ -49,7 +49,7 @@ def _models() -> list:
         elif name == "bedrock":
             out.append((name, ""))
         elif name in ("gemini", "gemma"):
-            out += [(name, m) for m in (ai._pool("score") if name == "gemini" else ai._gemma_pool("write"))]
+            out += [(name, m) for m in (ai._pool("score") if name == "gemini" else ai._gemma_pool())]
         else:
             out += [(name, m) for m in dict.fromkeys(ai.HOSTS[name].score + ai.HOSTS[name].write or ai._groq_models())]
     return out
@@ -87,6 +87,7 @@ def _try(name: str, model: str, batches: list, profile: str) -> dict:
         got["mail"] = f"in {time.monotonic() - t0:.0f} s, CV {'made' if made['cv'] else 'not made'}: {made['subject']}\n{made['body']}"
     except (RuntimeError, ValueError) as ex:
         got["mail"] = f"not written ({time.monotonic() - t0:.0f} s): {str(ex)[:300]}"
+    log.info("AI-CHECK %s %s is done: %d postings scored in %s s, application %s", name, model, len(got["scores"]), "/".join(map(str, got["took"])), got["mail"][:60])
     return got
 
 

@@ -1,5 +1,4 @@
 import functools
-import itertools
 import json
 import unittest
 from unittest import mock
@@ -105,13 +104,13 @@ class FailOver(Base):
 
 
 class Google(Base):
-    MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-31b-it", "gemma-4-26b-a4b-it", "gemma-3n-e4b-it"]
+    MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemma-3n-e4b-it"]
 
     def setUp(self):
         super().setUp()
-        for p in (mock.patch.object(ai, "_ALL", self.MODELS), mock.patch.object(ai, "_turn", itertools.count())):
-            p.start()
-            self.addCleanup(p.stop)
+        p = mock.patch.object(ai, "_ALL", self.MODELS)
+        p.start()
+        self.addCleanup(p.stop)
 
     def post(self, answers):
         def post(url, json=None, **kw):
@@ -122,8 +121,7 @@ class Google(Base):
     def test_each_kind_has_its_own_models(self):
         self.assertEqual(ai._pool("score"), self.MODELS[1:3])
         self.assertEqual(ai._pool("write"), self.MODELS[:1])
-        self.assertEqual([ai._gemma_pool()[0], ai._gemma_pool()[0]], self.MODELS[3:5])  # taking turns
-        self.assertEqual(ai._gemma_pool("write"), self.MODELS[3:5])
+        self.assertEqual(ai._gemma_pool(), self.MODELS[3:5])  # the quick one first
         with mock.patch.object(ai, "_ALL", self.MODELS[:3]):  # a key without Gemma: everything Gemini has
             self.assertEqual(ai._pool("score"), self.MODELS[1:3] + self.MODELS[:1])
 
@@ -138,10 +136,19 @@ class Google(Base):
         minute, day = full("GenerateContentInputTokensPerModelPerMinute-FreeTier"), full("GenerateRequestsPerDayPerProjectPerModel-FreeTier")
         with self.post({self.MODELS[3]: minute, self.MODELS[4]: google("ok")}):
             self.assertEqual(ai._gemma("x", 60, "score"), "ok")
-        with self.post({self.MODELS[3]: minute, self.MODELS[4]: day}), self.assertRaises(ai.Busy):
+        with self.post({self.MODELS[4]: day}), self.assertRaises(ai.Busy):  # the first one still has some seconds to wait
             ai._gemma("x", 60, "score")
         self.assertEqual(ai.EXHAUSTED, {self.MODELS[4]})
         self.assertFalse(ai.time.sleep.called)
+
+    def test_a_model_that_hangs_or_is_overloaded_rests_for_a_minute(self):
+        with self.post({self.MODELS[1]: reply(503), self.MODELS[2]: google("ok")}):
+            self.assertEqual([ai._gemini("x", 60, "score") for _ in range(2)], ["ok", "ok"])
+        self.assertEqual(self.asked, [self.MODELS[1]] * 3 + [self.MODELS[2]] * 2)
+        with mock.patch.object(ai.requests, "post", side_effect=ai.requests.ReadTimeout), self.assertRaises(ai.TryNext):
+            ai._gemma("x", 60, "score")
+        with self.post({}), self.assertRaises(ai.Busy):
+            ai._gemma("x", 60, "score")
 
 
 class Hosts(Base):

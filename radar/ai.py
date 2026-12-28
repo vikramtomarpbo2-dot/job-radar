@@ -16,7 +16,6 @@ A service without its key is skipped. Scoring takes many answers, so Gemini and 
 that matter, so it starts at Groq and Gemini's full Flash. AI_OFF="ovh,openrouter" leaves services out.
 Your email address, phone number and links are taken out of the CV before any of them reads it.
 """
-import itertools
 import json
 import logging
 import os
@@ -38,15 +37,16 @@ _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|com
 _GEMMA = re.compile(r"^gemma-\d+-\d\db")  # the big ones, 26B and 31B
 BATCH = 10  # jobs per scoring call: 20 made answers so long that they were cut off and lost
 # Where each scoring call at a time starts asking. Three on Flash-Lite, with the pause after each, are about 14 calls a minute, inside
-# the free plan's 15. Two on Gemma take a share of every scan, so that Flash-Lite's daily quota lasts all day.
-LANES = ("gemini", "gemini", "gemini", "gemma", "gemma")
+# the free plan's 15. Three on Gemma, which needs half a minute for an answer, take a share of every scan, so that Flash-Lite's daily
+# quota lasts all day.
+LANES = ("gemini", "gemini", "gemini", "gemma", "gemma", "gemma")
 FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash"]
-GEMMA_USUAL = ["gemma-4-31b-it", "gemma-4-26b-a4b-it"]
-ORDER = {"score": ("bedrock", "gemini", "gemma", "ovh", "cloudflare", "openrouter", "groq"),
-         "write": ("bedrock", "groq", "gemini", "gemma", "ovh", "cloudflare", "openrouter")}
-PATIENCE = {"gemma": 110, "ovh": 60}  # seconds the slower ones get at least; the others 25
+GEMMA_USUAL = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
+ORDER = {"score": ("bedrock", "gemini", "gemma", "cloudflare", "openrouter", "ovh", "groq"),
+         "write": ("bedrock", "groq", "gemini", "gemma", "cloudflare", "ovh", "openrouter")}
+PATIENCE = {"gemma": 75, "ovh": 60}  # seconds the slower ones get at least; the others 25
 _ALL: list | None = None      # Google models this key can call (listed once per run)
-_turn = itertools.count()     # which Gemma model is asked first
+_free_at: dict = {}           # model -> when it may be asked again
 EXHAUSTED: set = set()        # models whose free daily quota is used up (this run)
 DOWN: set = set()             # services that refused us in a way that won't change this run
 WORKING: dict = {}            # which service and model answered (this run)
@@ -189,12 +189,11 @@ def _pool(kind: str = "score") -> list:
     return [m for m in dict.fromkeys(order) if m and m not in EXHAUSTED]
 
 
-def _gemma_pool(kind: str = "score") -> list:
-    """The two big Gemma models. For scores they take turns at being asked first: each has its own limit for the tokens of a minute."""
-    found = sorted((n for n in _models() if _GEMMA.search(n)), key=lambda n: [int(x) for x in re.findall(r"\d+", n)[:2]], reverse=True)[:2]
-    names = found or GEMMA_USUAL
-    k = next(_turn) % len(names) if kind == "score" else 0
-    return [m for m in names[k:] + names[:k] if m not in EXHAUSTED]
+def _gemma_pool() -> list:
+    """The two big Gemma models, the quick one first (26B is a mixture of experts: half a minute for ten scores, where 31B often had
+    no answer in two). Each has its own limits, so the other one steps in when one is busy."""
+    found = sorted((n for n in _models() if _GEMMA.search(n)), key=lambda n: (-int(n.split("-")[1]), int(n.split("-")[2][:2])))[:2]
+    return [m for m in found or GEMMA_USUAL if m not in EXHAUSTED]
 
 
 def _models() -> list:
@@ -236,12 +235,15 @@ def _gemini(prompt: str, deadline_s: float, kind: str) -> str:
 
 
 def _gemma(prompt: str, deadline_s: float, kind: str) -> str:
-    return _google("gemma", _gemma_pool(kind), prompt, deadline_s, kind)
+    return _google("gemma", _gemma_pool(), prompt, deadline_s, kind)
 
 
 def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) -> str:
     last, busy, t0 = "", False, time.monotonic()
     for model in models:
+        if time.monotonic() < _free_at.get(model, 0):
+            last, busy = last or f"{model} is resting", True
+            continue
         options = [_think_choice[model]] if model in _think_choice else list(_THINKING)
         attempt = 0
         while options and attempt < 3:
@@ -259,8 +261,9 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
                                   headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
             except requests.RequestException as ex:
                 usage.hit(name, error=True)
-                last = f"network error ({type(ex).__name__})"
-                break  # it hung once: another model is more likely to answer than the same one again
+                last = f"{model}: network error ({type(ex).__name__})"
+                _free_at[model] = time.monotonic() + 60  # it hung: another model is more likely to answer than the same one again
+                break
             usage.hit(name, error=r.status_code != 200)
             if r.status_code == 200:
                 if model not in _think_choice:
@@ -291,14 +294,16 @@ def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) 
                     log.info("Google %s: free daily quota used up, switching model", model)
                     break
                 if name == "gemma":  # this minute's tokens are used up: the other model has its own
-                    busy = True
+                    _free_at[model], busy = time.monotonic() + min(wait, 60), True
                     break
                 attempt += 1
                 time.sleep(min(max(wait, 5), 40, max(0.0, left - 5)))
                 continue
             if r.status_code in (500, 503):
                 attempt += 1
-                time.sleep(min(8 * attempt, max(0.0, left - 5)))
+                if attempt == 3:  # "high demand": leave it alone for a minute
+                    _free_at[model] = time.monotonic() + 60
+                time.sleep(min(8 * attempt, max(0.0, left - 5)) if attempt < 3 else 0)
                 continue
             if r.status_code in (401, 403) or (r.status_code == 400 and "api key" in r.text.lower()):
                 DOWN.update(("gemini", "gemma"))
@@ -326,16 +331,16 @@ class Host(NamedTuple):
 HOSTS = {
     # the free plan allows 8,000 tokens a minute, question and answer together
     "groq": Host("https://api.groq.com/openai/v1", ("GROQ_API_KEY",), tokens=3800),
-    "ovh": Host("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", (), ("gemma-4-26b-a4b", "gpt-oss-120b"), ("gpt-oss-120b", "gemma-4-26b-a4b"), pause=31),
+    "ovh": Host("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", (), ("gpt-oss-120b", "Mistral-Small-3.2-24B-Instruct-2506"),
+                ("gpt-oss-120b", "Mistral-Small-3.2-24B-Instruct-2506"), pause=31),
     "cloudflare": Host("https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"),
                        ("@cf/google/gemma-4-26b-a4b-it",), ("@cf/openai/gpt-oss-120b",), shared=True),
     "openrouter": Host("https://openrouter.ai/api/v1", ("OPENROUTER_API_KEY",), ("google/gemma-4-31b-it:free", "openai/gpt-oss-120b:free"),
                        ("openai/gpt-oss-120b:free", "google/gemma-4-31b-it:free"), pause=3, shared=True,
                        extra={"provider": {"data_collection": "deny"}}),
 }
-_GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed|orpheus", re.I)
+_GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed|orpheus|allam", re.I)
 _groq_model: dict = {}
-_free_at: dict = {}            # model -> when it may be asked again
 _no_json: set = set()          # models that don't take response_format
 _gate = threading.Lock()
 
@@ -407,6 +412,7 @@ def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | N
                 LAST.update(model=model, finish=choice.get("finish_reason", ""), blocked="")
                 return (choice.get("message") or {}).get("content") or ""
             last = f"{model} HTTP {r.status_code}: {r.text[:140]}"
+            log.debug("%s %s (retry-after: %s)", name, last, r.headers.get("retry-after"))
             if r.status_code in (401, 402) or (r.status_code == 403 and name != "groq"):  # a wrong key, or it wants money
                 DOWN.add(name)
                 log.warning("AI service %s refused: %s", name, last)
@@ -509,7 +515,7 @@ def _item_by_item(raw: str) -> list:
 
 
 def _profile_text(p: dict, cv_chars: int = 3500) -> str:
-    parts = []
+    parts = [f"Name: {p['full_name']}"] if p.get("full_name") else []
     a = p.get("autofill") or {}
     degree = ", ".join(str(a[k]) for k in ("degree", "branch", "college", "grad_year") if a.get(k))
     if degree:

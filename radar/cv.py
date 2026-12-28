@@ -365,6 +365,7 @@ def email_text(body: str, job, profile: dict, s: dict) -> str:
 def subject_line(subject: str, name: str) -> str:
     """'Application for Quality Engineer Asha Example' gets its dash back."""
     s = _clean(subject, 200)
+    s = re.sub(r"\[[^\]]*\bname\]", lambda m: name, s, flags=re.I)  # "[Candidate Name]", from a model that wasn't sure
     return re.sub(r"[\s,:|–-]*\s" + re.escape(name) + r"\W*$", f" - {name}", s) if name and s.lower().rstrip(" .").endswith(name.lower()) else s
 
 
@@ -442,6 +443,8 @@ def write(job, profile: dict, cfg: dict | None = None, with_cv: bool = True) -> 
     subject = subject_line(d.get("subject"), profile.get("full_name") or "") if isinstance(d, dict) else ""
     if not subject:
         raise ValueError("empty draft")
+    if re.search(r"\[[A-Za-z][^\]\n]{2,40}\]", f"{subject} {d.get('body')}"):
+        raise ValueError("a placeholder was left in the draft")
     posting = f"{job.title}\n{(job.description or '')[:6000]}"
     cv = for_posting(check(d["cv"] if isinstance(d.get("cv"), dict) else {}, profile, posting[:4000]), profile, keywords.wanted(posting)) if with_cv else None
     if with_cv and not cv:

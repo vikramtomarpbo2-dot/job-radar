@@ -119,6 +119,7 @@ class Cv(unittest.TestCase):
         self.assertEqual(cv.subject_line("Application for Quality Engineer (QA) Asha Example", "Asha Example"), "Application for Quality Engineer (QA) - Asha Example")
         self.assertEqual(cv.subject_line("Application for Quality Engineer – Asha Example.", "Asha Example"), "Application for Quality Engineer - Asha Example")
         self.assertEqual(cv.subject_line("QE-2026 application", "Asha Example"), "QE-2026 application")
+        self.assertEqual(cv.subject_line("Application for Quality Engineer - [Candidate Name]", "Asha Example"), "Application for Quality Engineer - Asha Example")
 
     def test_the_email_says_each_thing_once(self):
         s = availability.settings({})
