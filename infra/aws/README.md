@@ -58,7 +58,7 @@ address, so every scan reads 80 more company websites for one.
 
 When more than 6% of three days' mails bounce the number stops growing. Addresses read off a company's website bounce more than
 those in postings, so only what the site shows its visitors counts (`addresses()` in `radar/company_site.py`), and careers@ and free
-mailboxes that only a website shows get at most a tenth of a day's mails (`UNPROVEN_SHARE` in `radar/mailer.py`).
+mailboxes that only a website shows get at most a twentieth of a day's mails (`UNPROVEN_SHARE` in `radar/mailer.py`).
 
 ## AI on Amazon Bedrock
 

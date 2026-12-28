@@ -52,7 +52,7 @@ FOLLOW_UPS_A_DAY = 100  # a quarter of what the mailbox sends: new applications 
 DRAFTS_PER_SCAN = 20  # the free AI plans answer a few a minute; the next scan writes the rest of the day's
 WRITERS = 3  # applications written at a time
 OPEN_SHARE = 0.2  # at most this part of the daily cap goes to jobs outside your fields that take any graduate
-UNPROVEN_SHARE = 0.1  # and this part to careers@ and free mailboxes that only a company's website shows (company_site.unproven): many bounce
+UNPROVEN_SHARE = 0.05  # and this part to careers@ and free mailboxes that only a company's website shows (company_site.unproven): many bounce
 MY_FIELDS = ("my_fields", "fresher_pay")  # the rule's name in Settings; fresher_pay is its old name
 
 
@@ -277,13 +277,17 @@ def prepare(new_jobs, mode, cfg, profile, now, app_url="", interactive=False, fu
     kind = {uid: fields.verdict(j)[0] for uid, j in candidates.items()}
     open_room = max(1, round(cap * OPEN_SHARE)) - sum(fields.verdict(SimpleNamespace(**(r.get("jobs") or {})))[0] == "open" for r in today)
 
-    def doubtful(address, posting):  # the posting's own text doesn't have it either
-        return address in from_sites and unproven(address) and address not in (posting or "").lower()
+    def looked_up(address, posting):  # read off the company's website; the posting's own text doesn't have it
+        return address in from_sites and address not in (posting or "").lower()
+
+    def doubtful(address, posting):
+        return unproven(address) and looked_up(address, posting)
     doubtful_room, held = max(1, round(cap * UNPROVEN_SHARE)), 0
     doubtful_room -= sum(doubtful((r.get("to_email") or "").lower(), (r.get("jobs") or {}).get("description")) for r in today)
 
-    def rank(j):  # yours first, best first; info@ and the like answer least (0 of the first 16), so they count for less
-        return kind[j.uid] == "own", fields.priority(j) - (15 if GENERAL.search(recruiter_email(j.emails) or "") else 0)
+    def rank(j):  # yours first, best first; info@ and the like answer least (0 of the first 16), and an address in the posting beats one that was looked up
+        to = recruiter_email(j.emails) or ""
+        return kind[j.uid] == "own", fields.priority(j) - (15 if GENERAL.search(to) else 0) - (10 if looked_up(to, j.description) else 0)
     for j in sorted(candidates.values(), key=rank, reverse=True):
         to = recruiter_email(j.emails)
         if not fits(j, cfg) or not to or j.nationality_restricted or \
