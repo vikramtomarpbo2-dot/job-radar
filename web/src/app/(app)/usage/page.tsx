@@ -261,7 +261,7 @@ function Spark({ values, label, small }: { values: number[]; label: string; smal
   return (
     <div className={cn("flex shrink-0 items-end", small ? "h-7 gap-1" : "h-12 gap-2")} role="img" aria-label={`Last 7 days, ${label}: ${values.map((v) => fmt(v)).join(", ")}`}>
       {values.map((v, i) => (
-        <span key={i} className={cn("rounded-full", small ? "w-1" : "w-2", i === values.length - 1 ? "bg-[#22d3ee]" : "bg-[rgba(167,139,250,0.6)]")}
+        <span key={i} className={cn("rounded-full", small ? "w-1" : "w-2", i === values.length - 1 ? "bg-[var(--c-cyan)]" : "bg-[color-mix(in_srgb,var(--c-violet)_60%,transparent)]")}
           style={{ height: `${Math.max(12, (v / max) * 100)}%` }} title={fmt(v)} />
       ))}
     </div>

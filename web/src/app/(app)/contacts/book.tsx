@@ -56,7 +56,7 @@ export function Book({ initial, now }: { initial: ContactRow[]; now: number }) {
         {TABS.map((t) => (
           <button key={t.k} role="tab" aria-selected={tab === t.k} onClick={() => { setTab(t.k); setShown(PAGE); }}
             className={cn("shrink-0 rounded-full px-4 py-2 text-sm font-medium transition-colors", tab === t.k ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "bg-[var(--glass)] text-muted hover:text-ink")}>
-            {t.l} <span className="tabular opacity-70">{groups[t.k].length}</span>
+            {t.l} <span className="tabular opacity-80">{groups[t.k].length}</span>
           </button>
         ))}
       </div>

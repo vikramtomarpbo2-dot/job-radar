@@ -91,10 +91,10 @@ export default async function Home() {
       <WelcomeHero name={firstName} hello={w.hello} headline={w.headline} subtitle={w.subtitle} quote={MOTIVATION[(now / 86400e3 | 0) % MOTIVATION.length]}
         toReview={s.status.new ?? 0}
         stats={[
-          { label: "New today", value: s.new_today ?? 0, tone: "#a78bfa", href: "/jobs?status=new&sort=new" },
-          { label: "Strong matches", value: s.strong, tone: "#34d399", href: "/jobs?min=75" },
-          { label: "To review", value: s.status.new ?? 0, tone: "#fbbf24", href: "/jobs?view=cards&status=new" },
-          { label: "Applied", value: s.status.applied ?? 0, tone: "#38bdf8", href: "/tracker" },
+          { label: "New today", value: s.new_today ?? 0, tone: "var(--c-violet)", href: "/jobs?status=new&sort=new" },
+          { label: "Strong matches", value: s.strong, tone: "var(--c-mint)", href: "/jobs?min=75" },
+          { label: "To review", value: s.status.new ?? 0, tone: "var(--amber)", href: "/jobs?view=cards&status=new" },
+          { label: "Applied", value: s.status.applied ?? 0, tone: "var(--c-sky)", href: "/tracker" },
         ]} />
 
       {(toMessage ?? 0) > 0 && (
@@ -118,7 +118,7 @@ export default async function Home() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel className="reveal flex flex-col p-5">
-          <PanelTitle aside={<Link href="/settings#auto-apply" className="text-[13px] font-medium text-[#b9a6ff] hover:text-white">Settings →</Link>}>Auto-apply agent</PanelTitle>
+          <PanelTitle aside={<Link href="/settings#auto-apply" className="text-[13px] font-medium text-lagoon hover:text-hero">Settings →</Link>}>Auto-apply agent</PanelTitle>
           <div className="flex items-center gap-3">
             <IconDot lime className="h-11 w-11"><Bot size={20} /></IconDot>
             <div className="min-w-0">
@@ -129,7 +129,7 @@ export default async function Home() {
             </div>
           </div>
           <div className="mt-5 h-2 overflow-hidden rounded-full bg-[var(--track)]">
-            <div className="h-full rounded-full [background-image:var(--grad)] shadow-[0_0_14px_rgba(139,92,246,0.8)]" style={{ width: `${Math.min(100, ((usedToday ?? 0) / Math.max(1, cap)) * 100)}%` }} />
+            <div className="h-full rounded-full [background-image:var(--meter)] shadow-[0_0_14px_rgba(139,92,246,0.8)]" style={{ width: `${Math.min(100, ((usedToday ?? 0) / Math.max(1, cap)) * 100)}%` }} />
           </div>
           <p className="mt-1.5 text-xs text-muted">{usedToday ?? 0} of {cap} used today</p>
           <div className="mt-auto grid grid-cols-3 gap-2 pt-4 text-center">
@@ -140,7 +140,7 @@ export default async function Home() {
         </Panel>
 
         <Panel className="reveal flex flex-col p-5">
-          <PanelTitle aside={<Link href="/tracker" className="text-[13px] font-medium text-[#b9a6ff] hover:text-white">Tracker →</Link>}>Upcoming interviews</PanelTitle>
+          <PanelTitle aside={<Link href="/tracker" className="text-[13px] font-medium text-lagoon hover:text-hero">Tracker →</Link>}>Upcoming interviews</PanelTitle>
           {(upcoming ?? []).length ? (
             <ul className="space-y-2">
               {upcoming!.map((iv) => (
@@ -149,7 +149,7 @@ export default async function Home() {
                     <IconDot lime className="h-10 w-10"><CalendarClock size={17} /></IconDot>
                     <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{iv.title}{iv.company && `, ${iv.company}`}</span>
                       <span className="block text-xs text-muted">{dateTime(iv.interview_at as string)}</span></span>
-                    <span className="flex items-center gap-1 rounded-full [background-image:var(--grad)] px-2.5 py-1 text-xs font-semibold"><Mic size={12} /> Practise</span>
+                    <span className="flex items-center gap-1 rounded-full [background-image:var(--grad)] px-2.5 py-1 text-xs font-semibold text-white"><Mic size={12} /> Practise</span>
                   </Link>
                 </li>
               ))}
@@ -163,7 +163,7 @@ export default async function Home() {
         </Panel>
 
         <Panel className="reveal flex flex-col p-5">
-          <PanelTitle aside={<Link href="/profile" className="text-[13px] font-medium text-[#b9a6ff] hover:text-white">Profile →</Link>}>Resume health</PanelTitle>
+          <PanelTitle aside={<Link href="/profile" className="text-[13px] font-medium text-lagoon hover:text-hero">Profile →</Link>}>Resume health</PanelTitle>
           <div className="flex items-center gap-4">
             <div className="orb orb-lg shrink-0" style={{ "--p": health.score, "--tone": scoreTone(health.score), width: 88, height: 88 } as React.CSSProperties}>
               <span className="flex flex-col items-center"><span className="font-display text-[26px] leading-none" style={{ color: scoreTone(health.score) }}>{health.score}</span>
@@ -200,7 +200,7 @@ export default async function Home() {
         ]} />
         <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full bg-[var(--track)]" role="img" aria-label="Funnel from found to offer">
           {funnel.slice(1).map((n, i) => (
-            <div key={i} style={{ width: `${(n / Math.max(1, funnel[0])) * 100}%`, background: ["#a78bfa", "#818cf8", "#38bdf8", "#34d399"][i] }} />
+            <div key={i} style={{ width: `${(n / Math.max(1, funnel[0])) * 100}%`, background: ["var(--c-violet)", "var(--c-orange)", "var(--c-sky)", "var(--c-mint)"][i] }} />
           ))}
         </div>
         <p className="mt-1.5 px-0.5 text-xs text-muted">{num(funnel[2])} applied from {num(funnel[0])} found · {num(funnel[3])} reached interview</p>
@@ -229,7 +229,7 @@ export default async function Home() {
           </AskButton>
         </Panel>
         <Panel className="reveal p-5">
-          <PanelTitle aside={<Link href="/insights" className="text-[13px] font-medium text-[#b9a6ff] hover:text-white">Insights →</Link>}>Companies hiring for you</PanelTitle>
+          <PanelTitle aside={<Link href="/insights" className="text-[13px] font-medium text-lagoon hover:text-hero">Insights →</Link>}>Companies hiring for you</PanelTitle>
           {companies.length ? <CompanyList items={companies} /> : <p className="text-sm text-muted">Strong matches will show their companies here.</p>}
         </Panel>
       </div>
@@ -238,7 +238,7 @@ export default async function Home() {
         <Panel className="reveal p-5"><PanelTitle>Where the roles are</PanelTitle>
           <Bars items={s.by_country.map((c) => ({ ...c, name: `${flagOf(c.name)} ${c.name}` }))} /></Panel>
         <Panel className="reveal p-5"><PanelTitle>Match quality</PanelTitle><ScoreBands bands={s.score_bands} /></Panel>
-        <Panel className="reveal p-5"><PanelTitle aside={<Link href="/usage" className="text-[13px] font-medium text-[#b9a6ff] hover:text-white"><Eye size={13} className="mr-1 inline" />Usage</Link>}>Last scan</PanelTitle>
+        <Panel className="reveal p-5"><PanelTitle aside={<Link href="/usage" className="text-[13px] font-medium text-lagoon hover:text-hero"><Eye size={13} className="mr-1 inline" />Usage</Link>}>Last scan</PanelTitle>
           <LastRun run={s.last_run} /></Panel>
       </div>
 
@@ -258,7 +258,7 @@ function DayBars({ days }: { days: Stats["by_day"] }) {
           <div className="origin-bottom rounded-[6px] transition-transform duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] group-hover:scale-y-105"
             style={{
               height: `${Math.max(5, (d.n / max) * 100)}%`,
-              background: i === days.length - 1 ? "linear-gradient(to top,#22d3ee,#a78bfa)" : d.n ? "linear-gradient(to top,rgba(99,102,241,0.55),rgba(167,139,250,0.9))" : "var(--track)",
+              background: i === days.length - 1 ? "var(--bar-today)" : d.n ? "var(--bar)" : "var(--track)",
               opacity: i === days.length - 1 || !d.n ? 1 : 0.5 + 0.5 * (d.n / max),
               boxShadow: i === days.length - 1 ? "0 0 18px rgba(34,211,238,0.5)" : undefined,
             }} />
@@ -280,7 +280,7 @@ function Bars({ items }: { items: { name: string; n: number }[] }) {
         <li key={it.name}>
           <div className="mb-1 flex justify-between text-sm"><span className="truncate font-medium">{it.name}</span><span className="tabular font-semibold text-muted">{num(it.n)}</span></div>
           <div className="h-2 overflow-hidden rounded-full bg-[var(--track)]">
-            <div className="h-full rounded-full [background-image:var(--grad)]" style={{ width: `${(it.n / max) * 100}%` }} />
+            <div className="h-full rounded-full [background-image:var(--meter)]" style={{ width: `${(it.n / max) * 100}%` }} />
           </div>
         </li>
       ))}
