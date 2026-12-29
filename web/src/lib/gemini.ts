@@ -4,10 +4,12 @@ import type { Profile } from "./types";
 /** The AI behind Sky, application kits, interview practice and scores on the website. Every free model has a quota of its own,
  *  and the hourly scanner (radar/ai.py) uses the same ones. So when a model is used up or busy, the next one answers, the
  *  fastest first, because Amplify cuts off a request that hasn't answered within 25 seconds: the open-source models on Groq
- *  (GROQ_API_KEY), then Gemini's Flash-Lite (by far the largest quota), then its full Flash models. */
+ *  (GROQ_API_KEY), then Gemini's Flash-Lite, then its full Flash models. Last comes Gemma, Google's open model on the same key: it is
+ *  slower, but it has 14,400 answers a day, so the others running out no longer leaves you without one. */
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta";
 const GROQ = "https://api.groq.com/openai/v1";
 const GEMINI_USUAL = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash"];
+const GEMMA_USUAL = ["gemma-4-26b-a4b-it"];
 const GROQ_USUAL = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 const HOUR = 3600e3;
 const TIME = 23_000; // for all tries together
@@ -52,7 +54,9 @@ async function* google(parts: Part[], temperature: number): AsyncGenerator<Try> 
     const flash = names.filter((n) => /flash/.test(n) && !/tts|image|live|audio|embedding|thinking|robotics|native|computer/.test(n)).sort((a, b) => version(b) - version(a));
     const full = flash.filter((n) => !/lite/.test(n)).slice(0, 3), lite = flash.filter((n) => /lite/.test(n)).slice(0, 3);
     const best = [...lite, ...full];
-    for (const model of new Set([process.env.GEMINI_MODEL ?? "", ...(best.length ? best : GEMINI_USUAL)])) {
+    const open = names.filter((n) => /^gemma-\d+-\d\db/.test(n)).sort((a, b) => version(b) - version(a) || size(a) - size(b)).slice(0, 2);
+    const gemma = parts.every((p) => "text" in p) ? (open.length ? open : GEMMA_USUAL) : []; // it doesn't read PDFs
+    for (const model of new Set([process.env.GEMINI_MODEL ?? "", ...(best.length ? best : GEMINI_USUAL), ...gemma])) {
       if (model) yield {
         service: "Google", model,
         send: (signal) => fetch(`${GEMINI}/models/${model}:generateContent`, {

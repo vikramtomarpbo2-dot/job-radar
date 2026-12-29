@@ -1,12 +1,19 @@
-"""AI for the scanner: scores each job 0-100 against your profile/CV, and writes applications and replies.
+"""AI for the scanner: scores each job 0-100 against your profile/CV, and writes applications and replies. Free services only,
+tried in order until one answers (what each one gives a day, as read on 28 December 2026):
 
-Three services, tried in order until one answers. Each gets its own share of the time, so a slow one can't use it all:
-  bedrock  gpt-oss-120b (open source) on your own AWS account, paid from its credit. While AWS hasn't opened Bedrock for
-           the account (or the scanner's role may not call it), its first refusal skips it for the rest of the run.
-           BEDROCK_MODEL and BEDROCK_REGION pick another model or region.
-  groq     the same open-source model on Groq's free plan (GROQ_API_KEY): about 100 answers a day for each model.
-  gemini   Google's free tier (GEMINI_API_KEY): about 500 answers a day on Flash-Lite, 20 on each full Flash model.
-After AWS, scoring goes to Gemini (many small jobs) and writing to Groq (few, but they matter).
+  bedrock     gpt-oss-120b (open source) on your own AWS account, paid from its credit. While AWS hasn't opened Bedrock for
+              the account (or the scanner's role may not call it), its first refusal skips it for the rest of the run.
+              BEDROCK_MODEL and BEDROCK_REGION pick another model or region.
+  gemini      Google's free tier (GEMINI_API_KEY): 500 answers on each Flash-Lite, 20 on each full Flash model.
+  gemma       Google's open models with the same key: 14,400 answers on each, but 16,000 tokens a minute, and it is often overloaded.
+  groq        gpt-oss-120b, gpt-oss-20b and Qwen (GROQ_API_KEY): 100 answers and 200,000 tokens on each.
+  cloudflare  Gemma 4 and gpt-oss-120b (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN): 10,000 "neurons", about 85 batches of
+              scores. It doesn't train on what it reads.
+  openrouter  open models marked ":free" (OPENROUTER_API_KEY): 50 answers. Only hosts that don't keep or train on what they read.
+
+A service without its key is skipped. Scoring takes many answers, so Gemini and Gemma share it and Groq comes last; writing takes few
+that matter, so it starts at Groq and Gemini's full Flash. AI_OFF="gemma,openrouter" leaves services out.
+Your email address, phone number and LinkedIn address are taken out of the CV before any of them reads it.
 """
 import json
 import logging
@@ -14,24 +21,38 @@ import os
 import re
 import threading
 import time
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from typing import NamedTuple
 
 import requests
 
-from . import fields, usage
+from . import fields, privacy, usage
 
 log = logging.getLogger("radar")
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 API = BASE + "/models/{model}:generateContent"
 _SKIP = re.compile(r"tts|image|live|audio|embedding|thinking|robotics|native|computer")
-BATCH = 10  # jobs per scoring call: 20 made answers so long that they were cut off and lost
-SCORERS = 3  # scoring calls at a time; with the pause after each that is about 14 a minute, inside the free plan's 15
+_GEMMA = re.compile(r"^gemma-\d+-\d\db")  # the big ones, 26B and 31B
+BATCH = 10   # jobs per scoring call
+# Where each scoring call at a time starts asking, the first ones for a few jobs: two on Flash-Lite, and three on Gemma, which needs half a
+# minute for an answer. What Gemma takes in every scan makes Flash-Lite's daily quota last longer.
+LANES = ("gemini", "gemma", "gemini", "gemma", "gemma")
 FALLBACK = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash"]
-ORDER = {"score": ("bedrock", "gemini", "groq"), "write": ("bedrock", "groq", "gemini")}
-_ALL: list | None = None      # Gemini models this key can call (listed once per run)
+GEMMA_USUAL = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
+ORDER = {"score": ("bedrock", "gemini", "gemma", "cloudflare", "openrouter", "groq"),
+         "write": ("bedrock", "groq", "gemini", "gemma", "cloudflare", "openrouter")}
+PATIENCE = {"gemma": 75}  # seconds a slower one gets at least; the others 25
+_ALL: list | None = None      # Google models this key can call (listed once per run)
+_free_at: dict = {}           # model -> when it may be asked again
+_hung: dict = {}              # model -> how many times in a row it gave no answer at all
+_gate = threading.Lock()
+GEMMA_MINUTE = 13_000         # tokens to send one Gemma model in a minute; the free plan takes 16,000 in any 60 seconds
 EXHAUSTED: set = set()        # models whose free daily quota is used up (this run)
 DOWN: set = set()             # services that refused us in a way that won't change this run
-WORKING: dict = {}            # kind or service -> model that answered last
+WORKING: dict = {}            # which service and model answered (this run)
+ONLY = threading.local()      # .ask: the one model that this thread asks (ai_check.py)
 LAST: dict = {}               # finish reason of the last answer (for logs when a batch comes back empty)
 
 
@@ -39,39 +60,56 @@ class TryNext(RuntimeError):
     """This service has no answer right now: ask the next one."""
 
 
+class Busy(TryNext):
+    """Only this minute's share is used up: worth asking again when nobody else answers."""
+
+
 def enabled() -> bool:
     return any(_on(name) for name in ORDER["score"])
 
 
 def _on(name: str) -> bool:
-    if name in DOWN:
+    if name in DOWN or name in re.split(r"[,\s]+", os.getenv("AI_OFF", "").lower()):
         return False
-    return {"bedrock": bedrock_enabled, "groq": groq_enabled, "gemini": gemini_enabled}[name]()
+    if name in HOSTS:
+        return all(os.getenv(k) for k in HOSTS[name].keys)
+    return bedrock_enabled() if name == "bedrock" else gemini_enabled()
 
 
-def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", schema: dict | None = None) -> str:
-    """The answer as JSON text, from the first service that gives one. RuntimeError when none does in time."""
-    t0, why = time.monotonic(), []
-    names = [n for n in ORDER.get(kind, ORDER["score"]) if _on(n)]
-    ask = {"bedrock": _bedrock, "groq": _groq, "gemini": _gemini}
-    for i, name in enumerate(names):
-        left = deadline_s - (time.monotonic() - t0)
-        if left < 8:
-            why.append("out of time")
-            break
-        share = left if i == len(names) - 1 else max(25.0, left / (len(names) - i))
-        try:
-            text = ask[name](prompt, min(share, left), kind, schema)
-        except TryNext as ex:
-            why.append(f"{name}: {ex}")
-            continue
-        if text.strip():
-            if WORKING.get(kind) != name:
-                WORKING[kind] = name
-                log.info("AI for %s: %s (%s)", kind, name, LAST.get("model") or "?")
-            return text
-        why.append(f"{name}: empty answer ({LAST.get('finish') or '?'})")
-    raise RuntimeError("AI failed: " + ("; ".join(why) or "no AI service is set up"))
+def _generate(prompt: str, deadline_s: float = 170, kind: str = "score", first: str = "", only: bool = False) -> str:
+    """The answer as JSON text, from the first service that gives one (first: the one to begin with, after AWS; only: ask no other).
+    RuntimeError when none does in time."""
+    if getattr(ONLY, "ask", None):
+        return ONLY.ask(prompt, deadline_s, kind)
+    t0 = time.monotonic()
+    ask = {"bedrock": _bedrock, "gemini": _gemini, "gemma": _gemma, **{n: partial(_host, n) for n in HOSTS}, "groq": _groq}
+    order = sorted(ORDER.get(kind, ORDER["score"]), key=lambda n: (n != "bedrock", n != first))
+    while True:
+        why, busy = [], False
+        names = [n for n in order if _on(n) and (not only or n in ("bedrock", first))]
+        for i, name in enumerate(names):
+            left = deadline_s - (time.monotonic() - t0)
+            if left < 8:
+                why.append("out of time")
+                break
+            if name == "groq" and kind == "score" and busy:
+                continue  # its few answers are for writing, and the others only need a moment
+            share = left if i == len(names) - 1 else max(PATIENCE.get(name, 25), left / (len(names) - i))
+            try:
+                text = ask[name](prompt, min(share, left), kind)
+            except TryNext as ex:
+                busy = busy or isinstance(ex, Busy)
+                why.append(f"{name}: {ex}")
+                continue
+            if text.strip():
+                if (kind, name) not in WORKING:
+                    WORKING[kind, name] = LAST.get("model")
+                    log.info("AI for %s: %s (%s)", kind, name, LAST.get("model") or "?")
+                return text
+            why.append(f"{name}: empty answer ({LAST.get('finish') or '?'})")
+        if not busy or only or deadline_s - (time.monotonic() - t0) < 40:
+            raise (Busy if busy else RuntimeError)("AI failed: " + ("; ".join(why) or "no AI service is set up"))
+        time.sleep(20)  # all that is missing is the next minute
 
 
 # ------------------------------------------------------------------ gpt-oss on your AWS account (Amazon Bedrock)
@@ -85,7 +123,7 @@ def bedrock_enabled() -> bool:
     return bool(on_aws) and os.getenv("AWS_AI", "").lower() != "off"
 
 
-def _bedrock(prompt: str, deadline_s: float, kind: str, schema: dict | None = None) -> str:
+def _bedrock(prompt: str, deadline_s: float, kind: str) -> str:
     global _bedrock_client
     import boto3
     from botocore.config import Config
@@ -116,7 +154,7 @@ def _bedrock(prompt: str, deadline_s: float, kind: str, schema: dict | None = No
     return "".join(p.get("text", "") for p in parts)
 
 
-# ------------------------------------------------------------------ Gemini
+# ------------------------------------------------------------------ Gemini and Gemma (one key from Google)
 def gemini_enabled() -> bool:
     return bool(os.getenv("GEMINI_API_KEY"))
 
@@ -138,17 +176,31 @@ def _list_models() -> list:
 
 
 def _pool(kind: str = "score") -> list:
-    """Models to try in order. Each model has its own free daily quota, so when one runs out we move on.
-    Scoring is simple: Flash-Lite first (largest free quota). Writing (applications): full Flash first."""
-    global _ALL
-    if _ALL is None:
-        _ALL = _list_models()
-    flash = [n for n in _ALL if "flash" in n and not _SKIP.search(n)]
+    """Gemini models to try in order. Each has its own free daily quota, so when one runs out we move on. Scoring is simple:
+    Flash-Lite, the largest quota. Writing: full Flash. What is left of either stays for its own work while Gemma can step in."""
+    names = _models()
+    alone = not any(_GEMMA.search(n) for n in names)
+    flash = [n for n in names if "flash" in n and not _SKIP.search(n)]
     lite = sorted((n for n in flash if "lite" in n), key=_rank, reverse=True)[:3]
     full = sorted((n for n in flash if "lite" not in n), key=_rank, reverse=True)[:3]
     order = [os.getenv("GEMINI_MODEL") or "", WORKING.get(f"gemini-{kind}", "")]
-    order += (lite + full if kind == "score" else full + lite) if flash else FALLBACK
+    mine, other = (lite, full) if kind == "score" else (full, lite)
+    order += mine + (other if alone or not mine else []) if flash else FALLBACK
     return [m for m in dict.fromkeys(order) if m and m not in EXHAUSTED]
+
+
+def _gemma_pool() -> list:
+    """The big Gemma model to ask: 26B, a mixture of experts that scores ten jobs in half a minute. 31B only steps in when that one's day
+    is used up: on 28 December 2026 it had no answer in two minutes for any of a dozen questions."""
+    found = sorted((n for n in _models() if _GEMMA.search(n)), key=lambda n: (-int(n.split("-")[1]), int(n.split("-")[2][:2])))[:2]
+    return [m for m in found or GEMMA_USUAL if m not in EXHAUSTED][:1]
+
+
+def _models() -> list:
+    global _ALL
+    if _ALL is None:
+        _ALL = _list_models()
+    return _ALL
 
 
 def _quota_info(r) -> tuple[bool, float]:
@@ -176,56 +228,83 @@ def _quota_info(r) -> tuple[bool, float]:
 # Older and newer models spell the setting differently; the first one a model accepts is remembered.
 _THINKING = [{"thinkingLevel": "minimal"}, {"thinkingBudget": 0}, None]
 _think_choice: dict = {}
-_no_schema: set = set()
 
 
-def _gemini(prompt: str, deadline_s: float, kind: str, schema: dict | None = None) -> str:
-    last, t0 = "", time.monotonic()
-    for model in _pool(kind):
+def _gemini(prompt: str, deadline_s: float, kind: str) -> str:
+    return _google("gemini", _pool(kind), prompt, deadline_s, kind)
+
+
+def _gemma(prompt: str, deadline_s: float, kind: str) -> str:
+    return _google("gemma", _gemma_pool(), prompt, deadline_s, kind)
+
+
+def _turn(model: str, prompt: str) -> float | None:
+    """Seconds until this question fits into what a Gemma model takes in a minute, with its place kept; None when that is too long."""
+    with _gate:
+        now = time.monotonic()
+        start = max(now, _free_at.get(model, 0))
+        if start - now > 25:
+            return None
+        _free_at[model] = start + 60 * len(prompt) / 4.4 / GEMMA_MINUTE
+        return start - now
+
+
+def _google(name: str, models: list, prompt: str, deadline_s: float, kind: str) -> str:
+    last, busy, t0 = "", False, time.monotonic()
+    tries = 6 if name == "gemma" else 3  # Gemma is often overloaded, but says so within a second
+    for model in models:
+        if name != "gemma" and time.monotonic() < _free_at.get(model, 0):
+            last, busy = last or f"{model} is resting", True
+            continue
         options = [_think_choice[model]] if model in _think_choice else list(_THINKING)
         attempt = 0
-        while options and attempt < 3:
+        while options and attempt < tries:
             left = deadline_s - (time.monotonic() - t0)
             if left < 5:
                 raise TryNext(f"too slow right now ({last or 'no answer'})")
+            wait = _turn(model, prompt) if name == "gemma" else 0
+            if wait is None or wait > max(0, left - 30):
+                last, busy = last or f"{model}: this minute is full", True
+                break
+            time.sleep(wait)
             think = options[0]
-            cfg = {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 7000 if kind == "score" else 9000}  # an answer that runs away stops early
+            # no response schema: with one, Flash-Lite's answer ran on without end about twice in every scan
+            cfg = {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 7000 if kind == "score" else 9000}
             if think:
                 cfg["thinkingConfig"] = think
-            if schema and model not in _no_schema:
-                cfg["responseSchema"] = schema
-            body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}
+            body, sent = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}, time.monotonic()
             try:
-                r = requests.post(API.format(model=model), json=body, timeout=min(50, max(10, left)),
+                r = requests.post(API.format(model=model), json=body, timeout=min(PATIENCE.get(name, 50), max(10, left)),
                                   headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")})
             except requests.RequestException as ex:
-                usage.hit("gemini", error=True)
-                last = f"network error ({type(ex).__name__})"
-                break  # it hung once: another model is more likely to answer than the same one again
-            usage.hit("gemini", error=r.status_code != 200)
+                usage.hit(name, error=True)
+                last = f"{model}: network error ({type(ex).__name__})"
+                _hung[model] = _hung.get(model, 0) + 1
+                if _hung[model] > 1:
+                    _free_at[model] = time.monotonic() + 120
+                break  # it hung: another model is more likely to answer than the same one again
+            usage.hit(name, error=r.status_code != 200)
+            _hung.pop(model, None)
             if r.status_code == 200:
                 if model not in _think_choice:
                     _think_choice[model] = think
-                    log.info("Gemini model %s for %s (thinking: %s)", model, kind, think or "default")
-                WORKING[f"gemini-{kind}"] = model
+                    log.info("Google model %s for %s (thinking: %s)", model, kind, think or "default")
+                WORKING[f"{name}-{kind}"] = model
+                n = r.json().get("usageMetadata") or {}
+                log.debug("%s: %s tokens read, %s written, %s of thinking, %.0f s", model, n.get("promptTokenCount"), n.get("candidatesTokenCount"),
+                          n.get("thoughtsTokenCount") or 0, time.monotonic() - sent)
                 cand = (r.json().get("candidates") or [{}])[0]
                 parts = (cand.get("content") or {}).get("parts") or []
                 LAST.update(model=model, finish=cand.get("finishReason", ""),
                             blocked=(r.json().get("promptFeedback") or {}).get("blockReason", ""))
                 text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
                 if cand.get("finishReason") == "MAX_TOKENS" and kind == "score" and not parse_json_array(text, loose=False):
-                    last = f"{model}: the answer ran on without end"  # seen with a response schema: ask again without one
-                    log.info("Gemini %s", last)
-                    if schema and model not in _no_schema:
-                        _no_schema.add(model)
-                        attempt += 1
-                        continue
+                    last = f"{model}: the answer ran on without end"
+                    log.info("Google %s", last)
                     break
                 return text
             last = f"{model} HTTP {r.status_code}: {r.text[:160]}"
-            if r.status_code == 400 and re.search(r"schema", r.text, re.I) and schema and model not in _no_schema:
-                _no_schema.add(model)  # this model can't take a response schema: ask for plain JSON
-                continue
+            log.debug("%s HTTP %s after %.0f s", model, r.status_code, time.monotonic() - sent)
             if r.status_code == 400 and think and re.search(r"think", r.text, re.I) and model not in _think_choice:
                 options.pop(0)  # this model doesn't take that setting: try the next spelling
                 continue
@@ -233,41 +312,69 @@ def _gemini(prompt: str, deadline_s: float, kind: str, schema: dict | None = Non
                 daily, wait = _quota_info(r)
                 if daily:
                     EXHAUSTED.add(model)
-                    log.info("Gemini %s: free daily quota used up, switching model", model)
+                    log.info("Google %s: free daily quota used up, switching model", model)
+                    break
+                if name == "gemma":  # this minute's tokens are used up
+                    _free_at[model], busy = time.monotonic() + min(wait, 60), True
                     break
                 attempt += 1
                 time.sleep(min(max(wait, 5), 40, max(0.0, left - 5)))
                 continue
             if r.status_code in (500, 503):
-                attempt += 1
-                time.sleep(min(8 * attempt, max(0.0, left - 5)))
+                attempt += 1  # "high demand": a moment later it often answers
+                busy = busy or attempt == tries
+                if attempt < tries and name != "gemma":  # Gemma's next turn is some seconds away anyhow: a refused question counts too
+                    time.sleep(min(8 * attempt, max(0.0, left - 5)))
                 continue
             if r.status_code in (401, 403) or (r.status_code == 400 and "api key" in r.text.lower()):
-                DOWN.add("gemini")
+                DOWN.update(("gemini", "gemma"))
                 raise TryNext(last)
-            break  # 404 retired model, other 400s: try the next model
-    if not _pool(kind):
-        DOWN.add("gemini")
-        raise TryNext("free daily quota used up on every model (resets at midnight Pacific)")
-    raise TryNext(last or "no model available")
+            if r.status_code == 404:  # listed, but retired
+                EXHAUSTED.add(model)
+            break
+    if busy:
+        raise Busy(last)
+    raise TryNext(last or "free daily quota used up on every model (resets at midnight Pacific)")
 
 
-# ------------------------------------------------------------------ Groq (free plan, open-source models)
-GROQ = "https://api.groq.com/openai/v1"
+# ------------------------------------------------------------------ hosts of open-source models that speak OpenAI's language
+class Host(NamedTuple):
+    url: str
+    keys: tuple                # environment variables it needs; the first one is the key itself
+    score: tuple = ()          # models, best first; () asks the host what it has
+    write: tuple = ()
+    tokens: int = 6000         # longest answer
+    shared: bool = False       # one daily quota for all its models
+    extra: dict = {}
+    quiet: dict = {}           # how to ask Gemma for the answer alone, without its thinking
+
+
+HOSTS = {
+    # the free plan allows 8,000 tokens a minute, question and answer together
+    "groq": Host("https://api.groq.com/openai/v1", ("GROQ_API_KEY",), tokens=3800),
+    "cloudflare": Host("https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"),
+                       ("@cf/google/gemma-4-26b-a4b-it",), ("@cf/openai/gpt-oss-120b",), shared=True,
+                       quiet={"chat_template_kwargs": {"enable_thinking": False}}),
+    "openrouter": Host("https://openrouter.ai/api/v1", ("OPENROUTER_API_KEY",), ("google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"),
+                       ("google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"), shared=True, extra={"provider": {"data_collection": "deny"}},
+                       quiet={"reasoning": {"enabled": False}}),
+}
+_GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed|orpheus|allam", re.I)
 _groq_model: dict = {}
-_GROQ_SKIP = re.compile(r"whisper|tts|guard|vision|speech|audio|playai|compound|embed|orpheus", re.I)
+_no_json: set = set()          # models that don't take response_format
 
 
-def groq_enabled() -> bool:
-    return bool(os.getenv("GROQ_API_KEY"))
+def _headers(name: str) -> dict:
+    return {"Authorization": f"Bearer {os.getenv(HOSTS[name].keys[0], '')}"}
 
 
-def _groq_models() -> list:
-    """Groq models to try, biggest useful first (GROQ_MODEL wins)."""
+def _groq_models(kind: str = "score") -> list:
+    """Groq models to try, biggest useful first (GROQ_MODEL wins). The smallest one left every second application empty: it only
+    scores, and answers you on the website."""
     if "list" not in _groq_model:
         names = []
         try:
-            r = requests.get(GROQ + "/models", timeout=20, headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}"})
+            r = requests.get(HOSTS["groq"].url + "/models", timeout=20, headers=_headers("groq"))
             names = [m["id"] for m in (r.json().get("data") or []) if m.get("active", True) and not _GROQ_SKIP.search(m["id"])]
         except (requests.RequestException, ValueError, KeyError, AttributeError):
             pass
@@ -277,52 +384,72 @@ def _groq_models() -> list:
             return (bool(re.search(r"versatile|instruct|oss|llama|qwen|kimi|deepseek", n)), int(m.group(1)) if m else 0)
         _groq_model["list"] = [m for m in dict.fromkeys([os.getenv("GROQ_MODEL") or ""] + sorted(names, key=size, reverse=True)) if m][:4] \
             or ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
-    return [m for m in _groq_model["list"] if m not in EXHAUSTED]
+    return [m for m in _groq_model["list"] if kind == "score" or not re.search(r"\b(?:\d|1\d|2[0-4])b\b", m)]
 
 
-def _groq(prompt: str, deadline_s: float, kind: str, schema: dict | None = None) -> str:
-    t0, last = time.monotonic(), ""
+def _groq(prompt: str, deadline_s: float, kind: str) -> str:
+    return _host("groq", prompt, deadline_s, kind)
+
+
+def _host(name: str, prompt: str, deadline_s: float, kind: str, models: list | None = None) -> str:
+    host, t0, last, busy = HOSTS[name], time.monotonic(), "", False
     text = prompt + "\n\nAnswer with JSON only. If the answer is a list, return it as {\"items\": [...]}."
-    for model in _groq_models():
+    url = re.sub(r"\{(\w+)\}", lambda m: re.sub(r"\W", "", os.getenv(m.group(1), "")), host.url)
+    for model in [m for m in models or getattr(host, kind, ()) or _groq_models(kind) if m not in EXHAUSTED]:
         for attempt in range(2):
             left = deadline_s - (time.monotonic() - t0)
             if left < 5:
                 raise TryNext(f"too slow right now ({last or 'no answer'})")
-            # the free plan allows 8,000 tokens a minute, question and answer together
-            body = {"model": model, "messages": [{"role": "user", "content": text}], "temperature": 0.2, "max_tokens": 3800,
-                    "response_format": {"type": "json_object"}}
+            body = {"model": model, "messages": [{"role": "user", "content": text}], "temperature": 0.2, "max_tokens": host.tokens, **host.extra}
+            if model not in _no_json:
+                body["response_format"] = {"type": "json_object"}
             if "gpt-oss" in model:
                 body["reasoning_effort"] = "low"
+            elif "gemma" in model:
+                body.update(host.quiet)
+            sent = time.monotonic()
             try:
-                r = requests.post(GROQ + "/chat/completions", timeout=min(50, max(10, left)), json=body,
-                                  headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}"})
+                r = requests.post(url + "/chat/completions", timeout=min(PATIENCE.get(name, 50), max(10, left)), json=body, headers=_headers(name))
             except requests.RequestException as ex:
-                usage.hit("groq", error=True)
+                usage.hit(name, error=True)
                 last = f"network error ({type(ex).__name__})"
                 break
-            usage.hit("groq", error=r.status_code != 200)
+            usage.hit(name, error=r.status_code != 200)
             if r.status_code == 200:
-                choice = (r.json().get("choices") or [{}])[0]
+                choice, n = (r.json().get("choices") or [{}])[0], r.json().get("usage") or {}
+                log.debug("%s %s: %s tokens read, %s written, %.0f s", name, model, n.get("prompt_tokens"), n.get("completion_tokens"), time.monotonic() - sent)
                 LAST.update(model=model, finish=choice.get("finish_reason", ""), blocked="")
                 return (choice.get("message") or {}).get("content") or ""
             last = f"{model} HTTP {r.status_code}: {r.text[:140]}"
-            if r.status_code == 401:
-                DOWN.add("groq")
+            log.debug("%s HTTP %s (retry-after: %s): %s", model, r.status_code, r.headers.get("retry-after"), r.text[:500])
+            if r.status_code in (401, 402) or (r.status_code == 403 and name != "groq"):  # a wrong key, or it wants money
+                DOWN.add(name)
+                log.warning("AI service %s refused: %s", name, last)
                 raise TryNext(last)
+            if r.status_code == 400 and model not in _no_json and re.search(r"response_format|json", r.text, re.I):
+                _no_json.add(model)
+                continue
             if r.status_code == 429:
                 try:
                     wait = float(r.headers.get("retry-after") or 0)
                 except ValueError:
                     wait = 0
-                if re.search(r"per day|\((?:TPD|RPD)\)", r.text, re.I) or wait > 90:
+                if re.search(r"per[ -]day|daily|\((?:TPD|RPD)\)", r.text, re.I) or wait > 90:
                     EXHAUSTED.add(model)
-                    log.info("Groq %s: free daily quota used up, switching model", model)
+                    log.info("AI %s: free daily quota used up%s", name if host.shared else f"{name} {model}", "" if host.shared else ", switching model")
+                    if host.shared:
+                        DOWN.add(name)
+                        raise TryNext("free daily quota used up")
                 elif 0 < wait <= 45 and wait < left - 10 and attempt == 0:
                     time.sleep(wait + 0.5)
                     continue
-            break  # too big for the free plan (413), a retired model, a per-minute limit: try the next model
-    if not _groq_models():
-        DOWN.add("groq")
+                else:
+                    busy = True
+            if r.status_code == 404:  # retired, or no host for it that keeps your data to itself
+                EXHAUSTED.add(model)
+            break  # too big for the free plan (413), a per-minute limit: try the next model
+    if busy:
+        raise Busy(last)
     raise TryNext(last or "free daily quota used up on every model")
 
 
@@ -396,7 +523,7 @@ def _item_by_item(raw: str) -> list:
 
 
 def _profile_text(p: dict, cv_chars: int = 3500) -> str:
-    parts = []
+    parts = [f"Name: {p['full_name']}"] if p.get("full_name") else []
     a = p.get("autofill") or {}
     degree = ", ".join(str(a[k]) for k in ("degree", "branch", "college", "grad_year") if a.get(k))
     if degree:
@@ -410,7 +537,7 @@ def _profile_text(p: dict, cv_chars: int = 3500) -> str:
     if p.get("skills"):
         parts.append("Skills: " + ", ".join(p["skills"]))
     if p.get("cv_text"):
-        parts.append("CV:\n" + p["cv_text"][:cv_chars])
+        parts.append("CV:\n" + privacy.no_contacts(p["cv_text"])[:cv_chars])
     return "\n".join(parts) or "No profile yet. Score on general fit for an early-career operations/lean engineer."
 
 
@@ -448,20 +575,23 @@ JOBS
 {jobs}"""
 
 
-_STR, _INT = {"type": "STRING"}, {"type": "INTEGER"}
-SCHEMA = {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["i", "score"], "properties": {
-    "i": _INT, "score": _INT, "reason": _STR, "summary": _STR,
-    "matched": {"type": "ARRAY", "items": _STR}, "missing": {"type": "ARRAY", "items": _STR},
-    "nationality_restricted": {"type": "BOOLEAN"}, "min_experience": {"type": "INTEGER", "nullable": True}, "salary": _STR,
-    "eligible": {"type": "BOOLEAN"}, "any_graduate": {"type": "BOOLEAN"}}}}
+def _named(x: dict) -> dict:
+    """An answer under the names the prompt asked for: now and then a model writes "candidate_score", or wraps it all in another object."""
+    if "score" in x:
+        return x
+    inner = next((v for v in x.values() if isinstance(v, dict) and "score" in v), None)
+    if inner:
+        return {**x, **inner}
+    key = next((k for k, v in x.items() if isinstance(v, int) and not isinstance(v, bool) and re.search(r"score|^sc$", k)), None)
+    return dict(x, score=x[key]) if key else x
 
 
-def _score_batch(batch, ptext: str) -> list:
+def _score_batch(batch, ptext: str, first: str = "", only: bool = False) -> list:
     listing = "\n\n".join(
         f"[{i}] {j.title} | {j.company} | {j.location}\n{(j.description or '(no description; judge from title)')[:900]}"
         for i, j in enumerate(batch))
-    raw = _generate(PROMPT.format(profile=ptext, jobs=listing), schema=SCHEMA)
-    data = [x for x in parse_json_array(raw) if isinstance(x, dict) and "score" in x]
+    raw = _generate(PROMPT.format(profile=ptext, jobs=listing), first=first, only=only)
+    data = [x for x in (_named(x) for x in parse_json_array(raw) if isinstance(x, dict)) if "score" in x]
     if not data and raw:
         log.info("Unreadable AI answer (%s): %s", LAST.get("finish") or "?", raw[:160].replace("\n", " "))
     return data
@@ -474,31 +604,70 @@ def score(jobs, profile: dict, limit: int = 160, budget_s: float | None = None) 
     ptext = _profile_text(profile)
     start, stop, failed = time.monotonic(), threading.Event(), []
     batches = [todo[b:b + BATCH] for b in range(0, len(todo), BATCH)]
+    # Gemini has few answers a day. Outside your fields it scores two batches in one: its scores then move by 8 points, against 4 when the
+    # same question is asked twice, so the jobs that matter most are still asked about by ten
+    mine = [any(fields.verdict(j)[0] == "own" for j in b) for b in batches]
 
-    def one(batch):
-        """The AI's answers for one batch, or None when it wasn't asked."""
-        if stop.is_set() or (budget_s is not None and time.monotonic() - start > budget_s):
-            return None
+    def one(batch, first):
+        """The AI's answers for one batch, or None when none came."""
         try:
-            data = _score_batch(batch, ptext)
+            data = _score_batch(batch, ptext, first)
             if not data and len(batch) > 5:  # empty or unreadable answer: try again in two halves
                 half = len(batch) // 2
-                data = _score_batch(batch[:half], ptext) + [dict(x, i=int(x["i"]) + half) for x in _score_batch(batch[half:], ptext)
-                                                            if str(x.get("i", "")).lstrip("-").isdigit()]
+                data = _score_batch(batch[:half], ptext, first) + [dict(x, i=int(x["i"]) + half) for x in _score_batch(batch[half:], ptext, first)
+                                                                   if str(x.get("i", "")).lstrip("-").isdigit()]
             failed.clear()
+            return data
+        except Busy as ex:  # nobody has a minute left: this batch gets another turn
+            log.info("AI scoring: %s", str(ex)[:200])
+            return "later"
         except RuntimeError as ex:
             log.error("AI scoring batch failed: %s", ex)
             failed.append(1)
             if len(failed) >= 2 or not enabled():
                 stop.set()  # no service is answering: don't burn the run's time
             return None
-        if batch is not batches[-1]:
-            time.sleep(4)  # stay inside free-tier rate limits
-        return data
+
+    answers, turn, tries, lock = [None] * len(batches), deque(range(len(batches))), Counter(), threading.Lock()
+
+    def together(ks, first) -> bool:
+        """Several batches in one question. False when that gave no answer: then they are asked one by one."""
+        try:
+            data = _score_batch([j for k in ks for j in batches[k]], ptext, first, only=True)
+        except RuntimeError:
+            return False
+        for x in data:
+            if str(x.get("i", "")).isdigit() and int(x["i"]) < BATCH * len(ks):
+                n, i = divmod(int(x["i"]), BATCH)
+                answers[ks[n]] = (answers[ks[n]] or []) + [dict(x, i=i)]
+        return bool(data)
+
+    def lane(first):
+        while not stop.is_set() and (budget_s is None or time.monotonic() - start <= budget_s):
+            with lock:
+                ks = [turn.popleft()] if turn else []
+                if first == "gemini" and turn and not mine[ks[0]] and not mine[turn[0]]:
+                    ks.append(turn.popleft())
+            if not ks:
+                return
+            if len(ks) > 1 and together(ks, first):
+                ks = []
+            for k in ks:
+                answer = one(batches[k], first)
+                if answer != "later":
+                    answers[k] = answer
+                    continue
+                with lock:
+                    tries[k] += 1
+                    if tries[k] < 3:
+                        turn.append(k)
+            if turn:
+                time.sleep(4)  # stay inside free-tier rate limits
 
     done = left = 0
-    with ThreadPoolExecutor(SCORERS) as pool:
-        answers = list(pool.map(one, batches))
+    lanes = LANES[:max(1, len(batches))]  # a few jobs go to the quick ones
+    with ThreadPoolExecutor(len(lanes)) as pool:
+        list(pool.map(lane, lanes))
     for batch, data in zip(batches, answers):
         if data is None:
             left += len(batch)

@@ -134,7 +134,7 @@ export function Bell({ initial }: { initial: BellData }) {
                 <button key={c.k} onClick={() => setTab(c.k)} aria-pressed={tab === c.k}
                   className={cn("shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition-colors",
                     tab === c.k ? "bg-[var(--c-yellow)] text-[var(--c-ink)]" : "border border-[var(--stroke)] bg-[var(--glass)] text-muted hover:text-ink")}>
-                  {c.l}{n > 0 && <span className={cn("ml-1.5 rounded-full px-1.5", tab === c.k ? "bg-black/10" : "bg-[rgba(139,92,246,0.18)] text-[#d8ceff]")}>{n}</span>}
+                  {c.l}{n > 0 && <span className={cn("ml-1.5 rounded-full px-1.5", tab === c.k ? "bg-current/10" : "bg-[rgba(139,92,246,0.18)] text-[var(--tint)]")}>{n}</span>}
                 </button>
               );
             })}

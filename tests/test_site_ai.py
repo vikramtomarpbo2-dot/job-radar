@@ -12,7 +12,8 @@ import fs from "node:fs";
 const { status, parts, keys, options } = JSON.parse(fs.readFileSync(0, "utf8"));
 Object.assign(process.env, keys);
 const asked = [];
-const google = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-flash-preview", "gemini-3.8-flash-tts"];
+const google = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-flash-preview", "gemini-3.8-flash-tts",
+  "gemma-4-31b-it", "gemma-4-26b-a4b-it", "gemma-3n-e4b-it"];
 const groq = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "whisper-large-v3"];
 globalThis.fetch = async (url, init) => {
   if (url.includes("/models?")) return Response.json({ models: google.map((n) => ({ name: "models/" + n, supportedGenerationMethods: ["generateContent"] })) });
@@ -34,6 +35,7 @@ console.log(JSON.stringify({ out, asked }));
 GEMINI = {"GEMINI_API_KEY": "g"}
 BOTH = {**GEMINI, "GROQ_API_KEY": "q"}
 GROQ = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+GEMMA = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
 FULL, LITE = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-flash-preview"], ["gemini-3.5-flash-lite"]
 
 
@@ -58,6 +60,11 @@ class SiteAI(unittest.TestCase):
         out, asked = self.ask({LITE[0]: 429, FULL[0]: 503, FULL[1]: "hang"}, keys=GEMINI)
         self.assertEqual(out, [{"reply": FULL[2]}] * 2)
         self.assertEqual(asked, LITE + FULL + FULL)  # the used-up one isn't asked a second time
+
+    def test_gemma_when_all_the_others_are_used_up(self):
+        out, asked = self.ask(dict.fromkeys(GROQ + LITE + FULL, 429))
+        self.assertEqual(out, [{"reply": GEMMA[0]}] * 2)
+        self.assertEqual(asked, GROQ + LITE + FULL + [GEMMA[0]] * 2)
 
     def test_the_fast_ones_first(self):
         self.assertEqual(self.ask({})[1], [GROQ[0]] * 2)

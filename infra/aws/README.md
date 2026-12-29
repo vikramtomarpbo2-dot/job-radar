@@ -13,7 +13,8 @@ Account `080201949367`. Everything is tagged `app=seekers-rest`.
 | Artifacts | S3 `seekers-rest-artifacts-080201949367` (private) | Lambda code. |
 
 Run a scan by hand: Lambda console → `seekers-rest-scan-trigger` → Test with `{"scan": "quick", "mode": "dry-run"}`
-(prints, sends nothing) or `{"scan": "full"}`. Three more modes print to the log and send and save nothing: `test-replies`
+(prints, sends nothing) or `{"scan": "full"}`. To see how every AI service does (an invented candidate, 30 real postings), run the task
+with `MODE` set to `test-ai`. Three more modes print to the log and send and save nothing: `test-replies`
 (recruiter messages and the answers they would get), `test-apply` (fresh scores for 20 jobs and three applications with their CVs) and `test-contacts`
 (hiring addresses on company websites). To try a branch, run the task with `CODE_REF` set to its name.
 
@@ -23,7 +24,8 @@ Amplify's free plan gives the backend 100 BCU-hours a month (the database uses 0
 minutes after the last question) and 1 GB. When either is used up AWS **pauses the whole backend, the website's data and the scans**, until the
 month ends or the plan is changed; then `aws amplifygen3 backend resume --app job-radar` wakes it up. A scan every hour of day and
 night would need about 150 hours, so `radar/pace.py` leaves out five hours at night (the next scan runs their searches), the scan does as much as
-it can side by side, and it skips more scans when the month's share runs out too fast. The Usage page shows the hours left.
+it can side by side (postings are scored while the slower sites are still being read, `radar/intake.py`), and it skips more scans when the
+month's share runs out too fast; their searches move to the next one. The Usage page shows the hours left.
 
 With the Pro plan (Amplify console → the app → Manage plan; $20 a month, AWS credits can pay it) there are 300: then choose "Pro" in
 Settings → Free max. The clean-up every morning (`cleanup_jobs`) keeps the database far below 1 GB.
@@ -56,12 +58,40 @@ Settings → Auto-apply sets the most a day (up to 300). The scanner starts lowe
 mails in 24 hours; a free Gmail account stops at 500. What usually limits the number is how many postings have a usable
 address, so every scan reads 80 more company websites for one.
 
+When more than 6% of three days' mails bounce the number stops growing. Addresses read off a company's website bounce more than
+those in postings, so only what the site shows its visitors counts (`addresses()` in `radar/company_site.py`), and careers@ and free
+mailboxes that only a website shows get at most a twentieth of a day's mails (`UNPROVEN_SHARE` in `radar/mailer.py`).
+
 ## AI on Amazon Bedrock
 
 The scanner asks `openai.gpt-oss-120b-1:0` in its own region first (`BEDROCK_MODEL` and `BEDROCK_REGION` change that, `AWS_AI=off`
 turns it off). It needs two things: the role `seekers-rest-scanner-task` must allow `bedrock:InvokeModel`, and AWS must have
 opened Bedrock for the account (a new account's calls fail with "Operation not allowed" until support lifts it). Until then
 the first refusal skips it for the rest of the scan, and Groq and Gemini do the work.
+
+## Free AI
+
+What each service gives a day, read on their own pages on 28 December 2026 (Google shows its numbers only in AI Studio, so those come from
+two sites that copied them there). They change often: `radar/ai.py` finds out by itself when one is used up and asks the next.
+Together they score about 12,000 new jobs a day (an estimate: on 28 December the two Flash-Lites and Groq did 8,437, before Gemma and before
+two batches went into one question). Your own fields go first, and what is left over waits for the next scan. Gemma is slow when many people
+use it: in the evening of 28 December it scored 40 of 118 jobs in five minutes on its own.
+
+| Service | Free | What it does with what it reads | Turn it on |
+|---|---|---|---|
+| Gemini Flash-Lite | 500 answers on each of two models | Google may use it to improve its products, and people may read it | `GEMINI_API_KEY` |
+| Gemma 4 (Google) | 14,400 answers on each of two models, 16,000 tokens a minute | the same | the same key |
+| Groq | 100 answers and 200,000 tokens on each of three models | not used for training | `GROQ_API_KEY` |
+| Cloudflare Workers AI | 10,000 neurons: about 85 batches of 10 scores | not kept, not used for training | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` |
+| OpenRouter | 50 answers | only hosts that keep nothing are asked | `OPENROUTER_API_KEY` |
+
+The email address, the phone number and the LinkedIn address are taken out of the CV before any of them reads it.
+
+To add a key: GitHub → the repo's Settings → Secrets and variables → Actions → New repository secret, then Actions → AWS setup → Run
+workflow. The next scan uses it. `AI_OFF=gemma` in the scanner's environment leaves services out.
+
+Left out: Cerebras and SambaNova want a card, Mistral no longer answers without paying, Cohere's and NVIDIA's free keys are for trying out only,
+and OVHcloud, which needs no key, refused every question after the first one until the next month (tried on 28 December 2026).
 
 The move from Supabase finished on 24 December 2026. `copy_data.py`, `check_db.py` and `create_owner.mjs` did it; the workflow that ran
 them is gone (it could have written old data over new).

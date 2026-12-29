@@ -11,6 +11,7 @@ import traceback
 
 _EMAIL = re.compile(r"[\w.+%'-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+")
 _PHONE = re.compile(r"(?<![\w/=-])\+?\d[\d ()-]{7,16}\d(?![\w-])")
+_LINKEDIN = re.compile(r"(?:https?://)?(?:[\w-]+\.)?linkedin\.com/\S*", re.I)
 _KEY = re.compile(r"\b\d{8,10}:[\w-]{30,}|\b(?:AIza|gsk_|sb_secret_|AKIA|ASIA|ghp_|github_pat_|eyJ)[\w.-]{12,}|(?<=Bearer )\S+")
 
 
@@ -30,6 +31,12 @@ def hide(text) -> str:
     """The text without addresses, numbers and keys, in a public log; unchanged elsewhere."""
     text = str(text)
     return _PHONE.sub(_phone, _EMAIL.sub("[email]", _KEY.sub("[key]", text))) if public_log() else text
+
+
+def no_contacts(text) -> str:
+    """The text without email addresses, phone numbers and LinkedIn addresses: what an AI service reads of a CV."""
+    text = _LINKEDIN.sub("", _EMAIL.sub("", str(text or "")))
+    return _PHONE.sub(lambda m: "" if _phone(m) == "[phone]" else m.group(0), text)
 
 
 class _Formatter(logging.Formatter):

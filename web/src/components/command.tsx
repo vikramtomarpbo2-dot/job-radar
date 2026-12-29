@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutDashboard, BriefcaseBusiness, SquareKanban, ContactRound, ChartNoAxesColumn, Gauge, UserRound, SlidersHorizontal, Bell, Search,
-  Inbox, Bookmark, Sparkles, Radar, LogOut, CornerDownLeft, Bot, BellRing } from "lucide-react";
+  Inbox, Bookmark, Sparkles, Radar, LogOut, CornerDownLeft, Bot, BellRing, Palette } from "lucide-react";
 import { createClient } from "@/lib/db/client";
 import { cn } from "@/lib/format";
 import { askSky } from "./companion";
@@ -58,6 +58,7 @@ export function CommandPalette() {
     { id: "notes", group: "Go to", label: "Notifications", icon: Bell, run: go("/notifications") },
     { id: "profile", group: "Go to", label: "Profile & CV", icon: UserRound, run: go("/profile") },
     { id: "settings", group: "Go to", label: "Settings", hint: "What and where to search", icon: SlidersHorizontal, run: go("/settings") },
+    { id: "look", group: "Go to", label: "Change background", hint: "Black, white, transparent", icon: Palette, run: go("/settings#background") },
     { id: "apply", group: "Go to", label: "Auto-apply settings", icon: Bot, run: go("/settings#auto-apply") },
     { id: "prefs", group: "Go to", label: "Notification preferences", icon: BellRing, run: go("/settings#notifications") },
     { id: "sky", group: "Actions", label: "Ask Sky", hint: "Your AI assistant", icon: Sparkles, run: () => { close(); askSky(q.trim() || undefined); } },
@@ -108,7 +109,7 @@ export function CommandPalette() {
                     <button onMouseEnter={() => setSel(i)} onClick={() => it.run()}
                       className={cn("flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] transition-colors",
                         i === sel ? "bg-[rgba(139,92,246,0.16)] text-ink" : "text-muted")}>
-                      <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-[10px] border", i === sel ? "border-[rgba(167,139,250,0.4)] text-[#d8ceff]" : "border-[var(--stroke)]")}>
+                      <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-[10px] border", i === sel ? "border-[rgba(167,139,250,0.4)] text-[var(--tint)]" : "border-[var(--stroke)]")}>
                         <it.icon size={16} />
                       </span>
                       <span className="min-w-0 flex-1 truncate font-medium">{it.label}{it.hint && <span className="ml-2 font-normal text-faint">{it.hint}</span>}</span>

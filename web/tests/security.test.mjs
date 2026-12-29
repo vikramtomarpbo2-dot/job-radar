@@ -273,6 +273,19 @@ describe("mail and files", () => {
   });
 });
 
+test("the chosen background is in the page from the start, renewed on opening, and nothing else gets in through its cookie", async () => {
+  const open = (bg, headers = { "sec-fetch-dest": "document" }) => call("/login", { headers: { ...headers, cookie: `sr-bg=${bg}` } });
+  for (const bg of ["black", "white", "clear"]) {
+    const r = await open(bg);
+    assert.match(await r.text(), new RegExp(`<html[^>]* data-bg="${bg}"`));
+    assert.match(r.headers.get("set-cookie"), new RegExp(`^sr-bg=${bg}; Path=/; .*Max-Age=34560000`));
+  }
+  assert.equal((await open("white", {})).headers.get("set-cookie"), null); // not the page itself: an old answer can't undo a new choice
+  const odd = await open("x%22%3E%3Cscript%3E");
+  assert.match(await odd.text(), /<html[^>]* data-bg="black"/);
+  assert.equal(odd.headers.get("set-cookie"), null);
+});
+
 test("odd requests get an answer, not a crash", async () => {
   for (const [method, route] of routes().filter(([m, r]) => m === "POST" && !/profile\/cv|push\/test|backfill|salary|skills|from-cv|\/scan$/.test(r))) {
     for (const body of ["null", "[]", "1", "\"x\"", "{", "{\"jobId\":{\"a\":1},\"messages\":\"x\",\"ids\":\"x\",\"kind\":\"constructor\"}", "{\"ids\":[\"x\"],\"jobId\":\"" + JOB + "\",\"kind\":\"__proto__\"}"]) {

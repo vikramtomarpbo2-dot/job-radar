@@ -23,7 +23,7 @@ export function WelcomeHero({ name, hello, headline, subtitle, quote, toReview, 
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(34,211,238,0.14),transparent_65%)] blur-2xl" />
       <div className="relative grid gap-7 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] xl:items-center">
         <div>
-          <p className="reveal eyebrow !text-[#b9a6ff]">{hello}{name ? `, ${name}` : ""}</p>
+          <p className="reveal eyebrow !text-lagoon">{hello}{name ? `, ${name}` : ""}</p>
           <h1 className="reveal mt-2.5 text-balance font-display text-[1.7rem] leading-[1.05] md:mt-3 md:text-[2.8rem]" style={{ "--d": 1 } as React.CSSProperties}>{headline}</h1>
           <p className="reveal mt-2.5 max-w-xl text-[14px] text-muted md:mt-3 md:text-[16px]" style={{ "--d": 2 } as React.CSSProperties}>{subtitle}</p>
           <div className="reveal mt-5 flex items-center gap-2.5 md:mt-6 md:gap-3" style={{ "--d": 3 } as React.CSSProperties}>
@@ -63,7 +63,7 @@ export function Section({ title, sub, href, cta = "See all", children, id, class
           <h2 className="font-display text-[18px] leading-tight md:text-[20px]">{title}</h2>
           {sub && <p className="mt-0.5 text-[13px] text-muted">{sub}</p>}
         </div>
-        {href && <Link href={href} className="shrink-0 text-[13px] font-medium text-[#b9a6ff] hover:text-white">{cta} →</Link>}
+        {href && <Link href={href} className="shrink-0 text-[13px] font-medium text-lagoon hover:text-hero">{cta} →</Link>}
       </div>
       {children}
     </section>
@@ -119,7 +119,7 @@ export function JobsHub({ tabs }: { tabs: HubTab[] }) {
             </button>
           ))}
         </div>
-        <Link href={tab.href} className="shrink-0 text-[13px] font-medium text-[#b9a6ff] hover:text-white">See all →</Link>
+        <Link href={tab.href} className="shrink-0 text-[13px] font-medium text-lagoon hover:text-hero">See all →</Link>
       </div>
       {tab.jobs.length ? (
         <div key={tab.key} className="page-enter grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
@@ -142,7 +142,7 @@ export function CompanyList({ items }: { items: { name: string; n: number; best:
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] border border-[var(--stroke)] bg-[var(--glass)] text-[13px] font-semibold">{c.name.charAt(0).toUpperCase()}</span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center justify-between gap-2 text-[14px]"><span className="truncate font-medium">{c.name}</span><span className="shrink-0 text-xs tabular text-muted">{c.n} · best {c.best}%</span></span>
-              <span className="mt-1 block h-1 overflow-hidden rounded-full bg-[var(--track)]"><span className="block h-full rounded-full [background-image:var(--grad)]" style={{ width: `${(c.n / max) * 100}%` }} /></span>
+              <span className="mt-1 block h-1 overflow-hidden rounded-full bg-[var(--track)]"><span className="block h-full rounded-full [background-image:var(--meter)]" style={{ width: `${(c.n / max) * 100}%` }} /></span>
             </span>
           </Link>
         </li>
