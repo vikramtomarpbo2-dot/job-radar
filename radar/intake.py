@@ -88,6 +88,8 @@ class Sieve:
         self.waiting += [j for j in fresh if self.kinds[j.uid]]
         self.waiting.sort(key=lambda j: (self.kinds[j.uid] == "own", fields.focus(j.title), j.score), reverse=True)
         full = len(self.waiting) // ai.BATCH * ai.BATCH  # only full batches: each question counts against the free quota
+        if full < ai.BATCH * len(ai.LANES):  # and enough for every model at once: one batch at a time used up the scan's ten minutes, and
+            return                           # on 29 December 2026 about 50 new jobs a scan got no score
         now, self.waiting = self.waiting[:full], self.waiting[full:]
         self._score(now)
 

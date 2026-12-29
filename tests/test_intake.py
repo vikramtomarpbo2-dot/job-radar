@@ -47,6 +47,7 @@ class Reading(unittest.TestCase):
         self.assertEqual(list(intake.read({})), [])
 
 
+@mock.patch.object(ai, "LANES", ("gemini",))
 class Scoring(unittest.TestCase):
     def sieve(self, known=(), limit=500, **kw):
         self.asked = []
@@ -68,6 +69,16 @@ class Scoring(unittest.TestCase):
         self.assertEqual((s.fetched, len(new), s.scored), (16, 14, 14))
         one = next(j for j in new if j.title == "Data Analyst 1")
         self.assertEqual((one.emails, one.description), (["careers@fabrikam-consulting.com"], "Long text with more in it, careers@fabrikam-consulting.com"))
+
+    def test_waits_until_every_model_has_a_batch(self):
+        with mock.patch.object(ai, "LANES", ("gemini", "gemma", "gemma")):
+            s = self.sieve()
+            s.add([post(f"Data Analyst {i}") for i in range(25)])
+            self.assertEqual(self.asked, [])
+            s.add([post(f"MIS Analyst {i}") for i in range(10)])
+            self.assertEqual([len(x) for x in self.asked], [3 * ai.BATCH])
+            self.assertEqual(len(s.finish()), 35)
+        self.assertEqual([len(x) for x in self.asked], [3 * ai.BATCH, 5])
 
     def test_your_fields_first_and_odd_titles_last(self):
         s = self.sieve(limit=12)
