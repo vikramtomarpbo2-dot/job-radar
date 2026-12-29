@@ -109,6 +109,9 @@ class FromPostings(unittest.TestCase):
 
     def test_a_domain_in_a_safety_notice_is_no_address(self):
         self.assertEqual(process.emails("Always verify that email communications come from an @ contoso.com address."), [])
+        self.assertEqual(process.emails("All official communications will come from an @contoso.com email address."), [])
+        self.assertFalse(mailer.usable("an@contoso.com"))  # saved with a job before this rule
+        self.assertTrue(all(mailer.usable(f"{n}@contoso.com") for n in ("ana", "ian", "theo", "anita")))
         self.assertEqual(process.emails("Our recruiters write from official @ contoso.com only. CV to hr @ contoso.com"), ["hr@contoso.com"])
         self.assertEqual(process.emails("Send your CV to asha @ contoso.com"), ["asha@contoso.com"])
 

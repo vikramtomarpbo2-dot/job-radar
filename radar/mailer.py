@@ -42,7 +42,9 @@ NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|mailer-daemon|notifications?@|a
                       r"acc?omm?odat|accessib|disabilit|hr.?help|help.?desk|privacy|legal|compliance|ethics|security|abuse|unsubscribe|fraud|"
                       # help desks for people already applying online, and staff-only HR service inboxes (leave, payroll)
                       r"assistance|candidate.?support|ta.?support|support.?cent|hrsc|leaves?\b|payroll|reception|grievance|"
-                      r"^(?:sales\d*|marketing|support|helpdesk|billing|press|media|investors?|ir|webmaster|postmaster|benefits?)@", re.I)
+                      r"^(?:sales\d*|marketing|support|helpdesk|billing|press|media|investors?|ir|webmaster|postmaster|benefits?|"
+                      # "mails come from an @ acme.com address": jobs saved before process.emails knew better still hold these
+                      r"an|the|from|our|your)@", re.I)
 # a local part that starts or ends with _ . - is a scraping fragment (e.g. "_india@" from "careers_india@"), never real
 MANGLED = re.compile(r"^[._-]|[._-]@|\.\.|^([^@]+)-\1@")  # also "name-name@", a doubled scrape
 MAX_ATTEMPTS = 3
