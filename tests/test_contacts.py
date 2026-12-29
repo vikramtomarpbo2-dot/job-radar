@@ -107,6 +107,25 @@ class FromPostings(unittest.TestCase):
                            ("HR@CONTOSO.CO.IN", "hr@contoso.co.in"), ("hr [at] contoso [dot] com", "hr@contoso.com")]:
             self.assertEqual(process.emails(text), [want], text)
 
+    def test_a_domain_in_a_safety_notice_is_no_address(self):
+        self.assertEqual(process.emails("Always verify that email communications come from an @ contoso.com address."), [])
+        self.assertEqual(process.emails("Our recruiters write from official @ contoso.com only. CV to hr @ contoso.com"), ["hr@contoso.com"])
+        self.assertEqual(process.emails("Send your CV to asha @ contoso.com"), ["asha@contoso.com"])
+
+    def test_the_inbox_for_help_with_applying_gets_no_application(self):
+        for text in ("Individuals seeking an accommodation for the application or interview process should email Benefits@contoso.com .",
+                     "You may request a reasonable accommodation because of your disability by sending an email to asha@contoso.com",
+                     "If you need an accommodation during the hiring process, write to help.us@contoso.com"):
+            self.assertEqual(process.emails(text), [], text)
+        for text, want in [("Free accommodation in Muscat and transport. Contact asha@contoso.om", "asha@contoso.om"),
+                           ("Salary 300 OMR, accommodation provided. Mail asha@contoso.om", "asha@contoso.om"),
+                           ("Reasonable accommodation is available on request. Send your CV to asha@contoso.com", "asha@contoso.com"),
+                           ("Reasonable accommodation is available: careers@contoso.com", "careers@contoso.com"),
+                           ("We hire without regard to age, race or disability. Contact asha@contoso.com", "asha@contoso.com")]:
+            self.assertEqual(process.emails(text), [want], text)
+        self.assertFalse(mailer.usable("benefits@contoso.com"))
+        self.assertTrue(mailer.usable("hr@contoso.com"))
+
     def test_symbols_around_a_title(self):
         for title, want in [("#*D2C Business Analyst*#", "D2C Business Analyst"), ("** MIS Executive !!", "MIS Executive"), ("C# Developer", "C# Developer"), ("Analyst #2", "Analyst #2")]:
             j = Job(title=title)

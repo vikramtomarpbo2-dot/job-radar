@@ -71,14 +71,29 @@ def unglue(raw: str) -> str:
     return raw[:m.start()] + "." + m.group(1)
 
 
+# "our mails come from an @ acme.com address" names a domain, not the inbox an@acme.com
+_NOT_A_NAME = re.compile(r"\b(?:an?|the|from|your|our|any|with|in|to|is|are|or|and|by|of|on|for|via|official|valid|corporate)\s@\s", re.I)
+# the inbox for people who need help to apply because of a disability; nobody reads applications there. Housing that comes with
+# the job ("accommodation provided, CV to ...") is not meant.
+_HELP_TO_APPLY = re.compile(r"reasonable accommodation|(?:request|seek)\w*\s(?:\w+\s){0,2}accommodation|"
+                            r"accommodations?\s(?:for|during|in|to)\s(?:\w+\s){0,3}(?:appl|interview|recruit|hiring|selection)|"
+                            r"(?:due to|because of)\s(?:a|an|any|your)\s(?:\w+\s)?disabilit", re.I)
+_SEND_CV = re.compile(r"\b(?:cvs?|resumes?|résumés?|curriculum|portfolio)\b", re.I)
+_HIRING_BOX = re.compile(r"hr|career|job|recruit|talent|hiring|resume|cv|apply|people", re.I)
+
+
 def emails(text: str) -> list[str]:
     """Emails in a posting, including disguised ones like "hr [at] acme [dot] com" or "hr @ acme.com"."""
     out = []
-    text = _DOT.sub(".", _AT.sub("@", text or ""))
-    for m in EMAIL_RE.findall(text):
-        m = unglue(m)
-        if not SKIP_EMAIL.search(m) and m not in out:
-            out.append(m)
+    text = _DOT.sub(".", _AT.sub("@", _NOT_A_NAME.sub("; ", text or "")))
+    for hit in EMAIL_RE.finditer(text):
+        m = unglue(hit.group())
+        if SKIP_EMAIL.search(m) or m in out:
+            continue
+        before = text[max(0, hit.start() - 160):hit.start()]
+        if _HELP_TO_APPLY.search(before) and not _SEND_CV.search(before[-80:]) and not _HIRING_BOX.search(m.split("@")[0]):
+            continue
+        out.append(m)
     return out[:3]
 
 
