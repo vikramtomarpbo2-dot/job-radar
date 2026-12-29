@@ -1,5 +1,6 @@
 """Security: nobody can get the app to email your phone number and salary by writing in a recruiter's name."""
 import datetime as dt
+import email
 import unittest
 from unittest import mock
 
@@ -173,6 +174,18 @@ class Bounces(unittest.TestCase):
         self.assertFalse(self.bounce("mailer-daemon.x@gmail.com", "mx.google.com; dkim=pass header.i=@gmail.com; dmarc=pass header.from=gmail.com"))
         self.assertFalse(self.bounce("postmaster@evil.example", None, "Message-ID: <another@example.org>"))
         self.assertFalse(bounces.proven(message("postmaster@evil.example", "x").as_bytes(), "hr@fabrikam.example", set()))
+
+    def test_a_delay_is_no_bounce(self):
+        """Gmail's "Delivery incomplete" says that it goes on trying; its last word comes in a mail of its own."""
+        def dsn(action, status):
+            return email.message_from_string(
+                'From: mailer-daemon@googlemail.com\nSubject: Delivery Status Notification\nMIME-Version: 1.0\n'
+                'Content-Type: multipart/report; boundary="b"; report-type=delivery-status\n\n--b\nContent-Type: text/plain; charset="UTF-8"\n\n'
+                'There was a problem delivering your message to hr@fabrikam.example.\n--b\nContent-Type: message/delivery-status\n\n'
+                'Reporting-MTA: dns; googlemail.com\n\nFinal-Recipient: rfc822; hr@fabrikam.example\n'
+                f'Action: {action}\nStatus: {status}\n\n--b--\n')
+        self.assertEqual(bounces.failed_recipients(dsn("delayed", "4.4.2")), set())
+        self.assertEqual(bounces.failed_recipients(dsn("failed", "5.1.1")), {"hr@fabrikam.example"})
 
     def test_a_fake_one_blocks_nobody(self):
         """The whole check, with a mailbox that holds one real and one fake bounce."""

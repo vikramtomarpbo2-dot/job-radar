@@ -30,8 +30,13 @@ def _since(d: dt.date) -> str:
     return f"{d.day:02d}-{_MONTHS[d.month - 1]}-{d.year}"
 
 
+_DELAYED = re.compile(r"^Action:\s*delayed\b", re.I | re.M)
+_FAILED = re.compile(r"^Action:\s*failed\b", re.I | re.M)
+
+
 def failed_recipients(msg) -> set:
-    """Addresses a bounce message says could not be reached."""
+    """Addresses a bounce message says could not be reached. None for "Delivery incomplete": Gmail still tries that one for
+    three days and writes again if it gives up."""
     found = set()
     for h in msg.get_all("X-Failed-Recipients") or []:
         found.update(a.lower() for a in re.findall(ADDR, h))
@@ -45,6 +50,8 @@ def failed_recipients(msg) -> set:
             if payload:
                 texts.append(payload.decode(part.get_content_charset() or "utf-8", errors="replace")[:20000])
     text = re.sub(r"<[^>]+>", " ", "\n".join(texts))
+    if _DELAYED.search(text) and not _FAILED.search(text):
+        return set()
     for p in PATTERNS:
         found.update(m.lower().strip(".") for m in p.findall(text))
     return found

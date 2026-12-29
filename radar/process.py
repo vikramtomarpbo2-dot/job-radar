@@ -62,9 +62,14 @@ _REAL_TLD = set("com net org biz edu gov global group tech online services solut
 _STUCK = re.compile(r"\.(com|net|org|co\.in|in)\.?([a-z]{2,})$")
 
 
+# the word before stuck to it: "share your CV tohr@acme.com"
+STUCK_BEFORE = re.compile(r"^(?:mailto|to|e?mail(?:id)?)(?=(?:hr\d*|hrd|careers?|jobs?|info|recruit(?:ment|er|ing)?|resumes?|cvs?|hiring|contact|talent)@)")
+
+
 def unglue(raw: str) -> str:
-    """An address without the word that stuck to its end."""
+    """An address without the words that stuck to its start or end."""
     raw = re.sub(r"(\.(?:com|net|org|in))\.?[A-Z][a-z]\w*$", r"\1", raw).lower().rstrip(".")
+    raw = STUCK_BEFORE.sub("", raw)
     m, last = _STUCK.search(raw), raw.rsplit(".", 1)[-1]
     if not m or len(last) == 2 or last in _REAL_TLD:  # acme.com, acme.com.sa, acme.co.in, acme.company
         return raw

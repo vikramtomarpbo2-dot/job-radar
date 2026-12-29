@@ -107,6 +107,13 @@ class FromPostings(unittest.TestCase):
                            ("HR@CONTOSO.CO.IN", "hr@contoso.co.in"), ("hr [at] contoso [dot] com", "hr@contoso.com")]:
             self.assertEqual(process.emails(text), [want], text)
 
+    def test_a_word_stuck_before_an_address(self):
+        for text, want in [("may share their CV tohr@contoso.com Please mention", "hr@contoso.com"), ("CV toHR2@contoso.com", "hr2@contoso.com"), ("emailcareers@contoso.com", "careers@contoso.com"),
+                           ("tom@contoso.com", "tom@contoso.com"), ("tohrani@contoso.com", "tohrani@contoso.com"), ("mail to hr@contoso.com", "hr@contoso.com"), ("mail@contoso.com", "mail@contoso.com")]:
+            self.assertEqual(process.emails(text), [want], text)
+        self.assertFalse(mailer.usable("tohr@contoso.com"))  # saved with a job before this rule
+        self.assertTrue(mailer.usable("tohrani@contoso.com"))
+
     def test_a_domain_in_a_safety_notice_is_no_address(self):
         self.assertEqual(process.emails("Always verify that email communications come from an @ contoso.com address."), [])
         self.assertEqual(process.emails("All official communications will come from an @contoso.com email address."), [])
