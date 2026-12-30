@@ -13,6 +13,9 @@ EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-
 SKIP_EMAIL = re.compile(
     r"^(?:no-?reply|donotreply|do-not-reply|privacy|abuse|unsubscribe|support)@|@(?:example|sentry)\.|"
     r"\.(?:png|jpe?g|gif|webp|svg)$", re.I)
+# a pattern and nobody's inbox: "our mails come from accounts formatted as name@acme.com"
+PLACEHOLDER = re.compile(r"^(?:your[._-]?)?(?:(?:first|last|full|user|sur)?[._-]?name|e-?mail[._-]?(?:id|address))@|"
+                         r"^first(?:[._-]?name)?[._-]?last(?:[._-]?name)?@|^(?:your[._-]?(?:e?mail|id)|someone|somebody|sample|xyz|xxx+)@", re.I)
 # +91 India, +968 Oman, +971 UAE, +966 KSA, +974 Qatar, +965 Kuwait, +973 Bahrain
 PHONE_INTL_RE = re.compile(r"(?<![\w+])(?:\+|00)(?:91|968|971|966|974|965|973)[\s-]?\d(?:[\s-]?\d){6,10}(?!\d)")
 PHONE_IN_RE = re.compile(r"(?<![\d+])[6-9]\d{4}[\s-]?\d{5}(?!\d)")
@@ -93,7 +96,7 @@ def emails(text: str) -> list[str]:
     text = _DOT.sub(".", _AT.sub("@", _NOT_A_NAME.sub("; ", text or "")))
     for hit in EMAIL_RE.finditer(text):
         m = unglue(hit.group())
-        if SKIP_EMAIL.search(m) or m in out:
+        if SKIP_EMAIL.search(m) or PLACEHOLDER.search(m) or m in out:
             continue
         before = text[max(0, hit.start() - 160):hit.start()]
         if _HELP_TO_APPLY.search(before) and not _SEND_CV.search(before[-80:]) and not _HIRING_BOX.search(m.split("@")[0]):

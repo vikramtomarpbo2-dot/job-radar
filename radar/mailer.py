@@ -98,7 +98,7 @@ def blocked() -> set:
 
 def usable(e) -> bool:
     e = str(e or "").strip().lower()
-    return bool(EMAIL_RE.match(e)) and not NO_REPLY.search(e) and not MANGLED.search(e) and not process.STUCK_BEFORE.search(e) and e not in blocked()
+    return bool(EMAIL_RE.match(e)) and not any(p.search(e) for p in (NO_REPLY, MANGLED, process.STUCK_BEFORE, process.PLACEHOLDER)) and e not in blocked()
 
 
 def recruiter_email(emails):

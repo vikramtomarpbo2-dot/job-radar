@@ -114,6 +114,14 @@ class FromPostings(unittest.TestCase):
         self.assertFalse(mailer.usable("tohr@contoso.com"))  # saved with a job before this rule
         self.assertTrue(mailer.usable("tohrani@contoso.com"))
 
+    def test_a_pattern_is_no_address(self):
+        self.assertEqual(process.emails('Legitimate recruiting mails come from accounts formatted as " name@contoso.com " email address.'), [])
+        self.assertEqual(process.emails("We write from firstname.lastname@contoso.com only. CV to hr@contoso.com"), ["hr@contoso.com"])
+        for local in ("name", "yourname", "your.name", "first.last", "firstname_lastname", "firstname", "username", "youremail", "someone", "xyz"):
+            self.assertFalse(mailer.usable(f"{local}@contoso.com"), local)
+        for local in ("hr", "mail", "email", "info", "vinay", "naman", "lastra", "firstsource.hr", "hrteam"):
+            self.assertTrue(mailer.usable(f"{local}@contoso.com"), local)
+
     def test_a_domain_in_a_safety_notice_is_no_address(self):
         self.assertEqual(process.emails("Always verify that email communications come from an @ contoso.com address."), [])
         self.assertEqual(process.emails("All official communications will come from an @contoso.com email address."), [])
