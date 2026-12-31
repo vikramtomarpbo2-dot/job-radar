@@ -1,4 +1,5 @@
 """Other job boards and employers' own career sites. Invented postings; nothing is fetched."""
+import datetime as dt
 import json
 import unittest
 from unittest import mock
@@ -35,10 +36,11 @@ class Boards(unittest.TestCase):
         self.assertEqual((b.salary, process.phones(b.description)), ("", []))  # a number the recruiter keeps to himself is not shown
 
     def test_shine(self):
+        today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")  # older ones are left out
         rows, more = self.ask("shine", {"next": None, "results": [{"jJT": "Process Analyst", "jCName": "Northwind", "jLoc": ["Pune", "Mumbai"], "jSlug": "process-analyst/northwind/1",
-                                                                   "jJD": "<p>Six Sigma</p>", "jPDate": "2026-12-27T10:00:00", "jExp": "2 to 5 Yrs"}]})
+                                                                   "jJD": "<p>Six Sigma</p>", "jPDate": f"{today}T10:00:00", "jExp": "2 to 5 Yrs"}]})
         self.assertFalse(more)
-        self.assertEqual((rows[0].url, rows[0].location, rows[0].exp_months, rows[0].posted), ("https://www.shine.com/jobs/process-analyst/northwind/1", "Pune, Mumbai", 24, "2026-12-27"))
+        self.assertEqual((rows[0].url, rows[0].location, rows[0].exp_months, rows[0].posted), ("https://www.shine.com/jobs/process-analyst/northwind/1", "Pune, Mumbai", 24, today))
 
     def test_apna_and_internshala(self):
         (a,), _ = self.ask("apna", APNA)
