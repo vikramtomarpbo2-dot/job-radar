@@ -62,8 +62,14 @@ def guesses(company: str) -> list[str]:
     return [f"{n}.{t}" for n in names[:4] for t in ("com", "in", "co.in")]
 
 
-SURE = (90, 60)     # confidence of a hiring address and of a general one
-OLD_SURE = (80, 50)  # the same, found before 29 Dec 2026, when a page's code counted too (contacts.recheck)
+SURE = (90, 65)          # confidence of a hiring address and of a general one
+OLD_SURE = (80, 50, 60)  # found under weaker rules: 80 and 50 when a page's code counted too, 60 before LOCAL (contacts.recheck reads them again)
+# a place where you look for work, on the website or in its address: without one, the general inbox may be a namesake's abroad
+LOCAL = re.compile(r"\b(?:india|bharat|pvt|oman|uae|emirates|qatar|kuwait|bahrain|gcc|middle east|saudi arabia|ksa|muscat|sohar|dubai|abu dhabi|sharjah|riyadh|jeddah|dammam|doha|manama|"
+                   r"mumbai|delhi|noida|gurgaon|gurugram|faridabad|ghaziabad|bengaluru|bangalore|hyderabad|secunderabad|chennai|pune|kolkata|ahmedabad|jaipur|indore|kochi|cochin|coimbatore|"
+                   r"surat|vadodara|rajkot|nagpur|nashik|lucknow|kanpur|chandigarh|mohali|bhopal|thane|visakhapatnam|bhubaneswar|goa|gujarat|maharashtra|telangana|karnataka|tamil ?nadu|"
+                   r"kerala|haryana|rajasthan|punjab|uttar pradesh|madhya pradesh|west bengal|odisha|andhra pradesh)\b|\+\s?(?:91|968|971|966|974|965|973)\b", re.I)
+_LOCAL_HOST = re.compile(r"\.(?:in|om|ae|sa|qa|kw|bh)$|india", re.I)
 _NO_NAME = re.compile(r"\b(?:leading|confidential|reputed|undisclosed|anonymous|client|mnc|hiring|company founded|jobs?\.com)\b", re.I)
 
 
@@ -221,6 +227,7 @@ def find(company: str, search=None, known: str | None = None) -> tuple[str | Non
     if not site:
         return None, None, None
     host, found, calls = _host(site), addresses(page), numbers(page)
+    local = bool(_LOCAL_HOST.search(host) or LOCAL.search(page))
     best = pick(found, host, company)
     if not best or best["confidence"] < SURE[0]:
         links = []
@@ -233,9 +240,12 @@ def find(company: str, search=None, known: str | None = None) -> tuple[str | Non
             _, text = _get(u, 7)
             found += addresses(text)
             calls += numbers(text)
+            local = local or bool(LOCAL.search(text))
             best = pick(found, host, company)
             if best and best["confidence"] >= SURE[0]:
                 break
+    if best and best["confidence"] < SURE[0] and not local:  # "Matrix USA" hiring in Hyderabad isn't the Matrix USA of matrixusa.com
+        best = None
     usage.hit("company_site", 1 if best else 0)
     return host, best, calls[0] if calls else None
 

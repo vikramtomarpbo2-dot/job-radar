@@ -75,6 +75,20 @@ class CompanySite(unittest.TestCase):
             self.assertEqual(cs.find("Fabrikam Specialty Gases", known="fabrikamgases.com")[1]["email"], "hr@fabrikamgases.com")
             self.assertEqual(cs.find("Moon Pharma", known="examplepharmajobs.com"), (None, None, None))
 
+    def test_a_namesake_abroad_gets_no_application(self):
+        """A firm with exactly the same name in a country where you don't look: nothing on its website names a place here."""
+        about = "Contoso USA builds bridges between software makers in the U.S. and Japan. " * 10
+        pages = {"https://contosousa.com": f'{about}<a href="/contact">Contact</a> info@contosousa.com', "https://contosousa.com/contact": "Boston and Tokyo. info@contosousa.com"}
+        with mock.patch.object(cs, "_get", lambda url, timeout=7: (url, pages[url]) if url in pages else ("", "")), mock.patch.object(cs.usage, "hit"):
+            self.assertEqual(cs.find("Contoso USA"), ("contosousa.com", None, None))
+            for contact in ("Offices in Boston and Hyderabad. info@contosousa.com", "Call +91 40 2712 3456 info@contosousa.com", "Our office in Muscat"):
+                pages["https://contosousa.com/contact"] = contact
+                self.assertEqual(cs.find("Contoso USA")[1]["email"], "info@contosousa.com", contact)
+            pages["https://contosousa.com/contact"] = "Boston and Tokyo. Applications: careers@contosousa.com"  # a hiring inbox passes a CV on
+            self.assertEqual(cs.find("Contoso USA")[1]["email"], "careers@contosousa.com")
+            pages["https://tailspintoys.in"] = "Tailspin Toys makes wooden toys for children. " * 10 + "info@tailspintoys.in"  # its address says where it is
+            self.assertEqual(cs.find("Tailspin Toys")[1]["email"], "info@tailspintoys.in")
+
     def test_a_searched_site_must_carry_the_name(self):
         self.assertTrue(cs.host_fits("Hygienic Example Institute", "heiindia.com"))
         self.assertTrue(cs.host_fits("Fabrikam Pharmatech Pvt Ltd", "fabrikamppl.com"))
